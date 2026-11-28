@@ -14,7 +14,8 @@ Meep has no Windows build, but it runs in the WSL Ubuntu already on this machine
     tar -xjf mm.tar.bz2 bin/micromamba && install -m 755 bin/micromamba ~/.local/bin/
     export MAMBA_ROOT_PREFIX=~/.mamba
     micromamba create -y -n meep -c conda-forge pymeep numpy scipy
-    micromamba run -n meep python /mnt/c/Users/kubew/pta/meep/epoch1.py --resolution 10
+    cd /path/to/pta                      # the repository root; the paths below are relative to it
+    micromamba run -n meep python meep/epoch1.py --resolution 10
 
 That installs pymeep 1.35.1, a serial (`nompi`) build: one core, ~25 M cell-updates/s here.
 Measured on this laptop at 500 periods per task: 100 nm grid (60x60 weights) 222-373 s per solve,
