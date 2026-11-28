@@ -1,0 +1,237 @@
+meep 1.35.1 | resolution 10.00 px/um (cell 12.0 x 14.0 x 2.8 um, weights (60, 60, 3)) | solid design region
+-----------
+Initializing structure...
+time for choose_chunkdivision = 0.000277042 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 1.16503 s
+-----------
+MPB solved for frequency_1(1.27742,0,0) = 0.689205 after 30 iters
+MPB solved for frequency_1(1.18398,0,0) = 0.645027 after 13 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 8 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 1 iters
+Meep progress: 7.550000000000001/775.0 = 1.0% done in 4.0s, 407.7s to go
+on time step 151 (time=7.55), 0.0265616 s/step
+Meep progress: 15.600000000000001/775.0 = 2.0% done in 8.0s, 390.7s to go
+on time step 312 (time=15.6), 0.0249297 s/step
+Meep progress: 25.6/775.0 = 3.3% done in 12.0s, 352.1s to go
+on time step 512 (time=25.6), 0.0200028 s/step
+Meep progress: 34.6/775.0 = 4.5% done in 16.0s, 343.4s to go
+on time step 692 (time=34.6), 0.0223236 s/step
+Meep progress: 44.550000000000004/775.0 = 5.7% done in 20.0s, 328.7s to go
+on time step 892 (time=44.6), 0.0200823 s/step
+Meep progress: 54.0/775.0 = 7.0% done in 24.0s, 321.1s to go
+on time step 1081 (time=54.05), 0.021189 s/step
+Meep progress: 64.4/775.0 = 8.3% done in 28.1s, 309.6s to go
+on time step 1290 (time=64.5), 0.0192214 s/step
+Meep progress: 75.5/775.0 = 9.7% done in 32.1s, 297.2s to go
+on time step 1511 (time=75.55), 0.0181333 s/step
+Meep progress: 84.95/775.0 = 11.0% done in 36.1s, 293.2s to go
+on time step 1700 (time=85), 0.0212337 s/step
+Meep progress: 96.05000000000001/775.0 = 12.4% done in 40.1s, 283.5s to go
+on time step 1922 (time=96.1), 0.0180659 s/step
+Meep progress: 106.0/775.0 = 13.7% done in 44.1s, 278.4s to go
+on time step 2122 (time=106.1), 0.0201008 s/step
+Meep progress: 115.05000000000001/775.0 = 14.8% done in 48.1s, 276.0s to go
+on time step 2303 (time=115.15), 0.0221332 s/step
+Meep progress: 124.05000000000001/775.0 = 16.0% done in 52.1s, 273.6s to go
+on time step 2482 (time=124.1), 0.0224187 s/step
+Meep progress: 133.55/775.0 = 17.2% done in 56.2s, 269.7s to go
+on time step 2672 (time=133.6), 0.0210803 s/step
+Meep progress: 142.85/775.0 = 18.4% done in 60.2s, 266.2s to go
+on time step 2858 (time=142.9), 0.021557 s/step
+Meep progress: 152.6/775.0 = 19.7% done in 64.2s, 261.8s to go
+on time step 3053 (time=152.65), 0.0205731 s/step
+Meep progress: 160.3/775.0 = 20.7% done in 68.2s, 261.5s to go
+on time step 3207 (time=160.35), 0.0260441 s/step
+Meep progress: 169.5/775.0 = 21.9% done in 72.2s, 257.9s to go
+on time step 3391 (time=169.55), 0.0217495 s/step
+Meep progress: 178.75/775.0 = 23.1% done in 76.2s, 254.2s to go
+on time step 3576 (time=178.8), 0.0216457 s/step
+Meep progress: 188.25/775.0 = 24.3% done in 80.2s, 250.0s to go
+on time step 3766 (time=188.3), 0.0210779 s/step
+Meep progress: 196.85000000000002/775.0 = 25.4% done in 84.2s, 247.4s to go
+on time step 3938 (time=196.9), 0.0233456 s/step
+Meep progress: 206.4/775.0 = 26.6% done in 88.2s, 243.1s to go
+on time step 4129 (time=206.45), 0.0209534 s/step
+Meep progress: 215.8/775.0 = 27.8% done in 92.2s, 239.0s to go
+on time step 4317 (time=215.85), 0.0213564 s/step
+Meep progress: 224.95000000000002/775.0 = 29.0% done in 96.2s, 235.3s to go
+on time step 4501 (time=225.05), 0.0218744 s/step
+Meep progress: 234.05/775.0 = 30.2% done in 100.2s, 231.7s to go
+on time step 4684 (time=234.2), 0.0219777 s/step
+Meep progress: 243.5/775.0 = 31.4% done in 104.3s, 227.6s to go
+on time step 4873 (time=243.65), 0.0211784 s/step
+Meep progress: 252.20000000000002/775.0 = 32.5% done in 108.3s, 224.4s to go
+on time step 5047 (time=252.35), 0.0231192 s/step
+Meep progress: 260.40000000000003/775.0 = 33.6% done in 112.3s, 221.9s to go
+on time step 5211 (time=260.55), 0.024485 s/step
+Meep progress: 268.40000000000003/775.0 = 34.6% done in 116.3s, 219.5s to go
+on time step 5372 (time=268.6), 0.0248919 s/step
+Meep progress: 278.25/775.0 = 35.9% done in 120.3s, 214.8s to go
+on time step 5568 (time=278.4), 0.0204862 s/step
+Meep progress: 287.65000000000003/775.0 = 37.1% done in 124.3s, 210.7s to go
+on time step 5756 (time=287.8), 0.021417 s/step
+Meep progress: 296.95/775.0 = 38.3% done in 128.3s, 206.6s to go
+on time step 5943 (time=297.15), 0.0214301 s/step
+Meep progress: 306.45/775.0 = 39.5% done in 132.4s, 202.4s to go
+on time step 6134 (time=306.7), 0.0210111 s/step
+Meep progress: 314.20000000000005/775.0 = 40.5% done in 136.4s, 200.0s to go
+on time step 6288 (time=314.4), 0.026089 s/step
+Meep progress: 323.5/775.0 = 41.7% done in 140.4s, 195.9s to go
+on time step 6474 (time=323.7), 0.0215223 s/step
+Meep progress: 332.70000000000005/775.0 = 42.9% done in 144.4s, 192.0s to go
+on time step 6657 (time=332.85), 0.0219029 s/step
+Meep progress: 342.20000000000005/775.0 = 44.2% done in 148.4s, 187.7s to go
+on time step 6848 (time=342.4), 0.0210511 s/step
+Meep progress: 351.20000000000005/775.0 = 45.3% done in 152.4s, 183.9s to go
+on time step 7030 (time=351.5), 0.0220894 s/step
+Meep progress: 360.55/775.0 = 46.5% done in 156.4s, 179.8s to go
+on time step 7216 (time=360.8), 0.0216288 s/step
+Meep progress: 369.8/775.0 = 47.7% done in 160.4s, 175.8s to go
+on time step 7404 (time=370.2), 0.0213856 s/step
+Meep progress: 378.85/775.0 = 48.9% done in 164.4s, 171.9s to go
+on time step 7585 (time=379.25), 0.0222051 s/step
+Meep progress: 388.35/775.0 = 50.1% done in 168.5s, 167.7s to go
+on time step 7774 (time=388.7), 0.0212303 s/step
+Meep progress: 397.95000000000005/775.0 = 51.3% done in 172.5s, 163.4s to go
+on time step 7967 (time=398.35), 0.020829 s/step
+Meep progress: 407.15000000000003/775.0 = 52.5% done in 176.5s, 159.4s to go
+on time step 8152 (time=407.6), 0.0216873 s/step
+Meep progress: 416.6/775.0 = 53.8% done in 180.5s, 155.3s to go
+on time step 8341 (time=417.05), 0.0212892 s/step
+Meep progress: 426.40000000000003/775.0 = 55.0% done in 184.5s, 150.8s to go
+on time step 8536 (time=426.8), 0.0205971 s/step
+Meep progress: 435.70000000000005/775.0 = 56.2% done in 188.5s, 146.8s to go
+on time step 8724 (time=436.2), 0.0213024 s/step
+Meep progress: 445.35/775.0 = 57.5% done in 192.5s, 142.5s to go
+on time step 8916 (time=445.8), 0.0209174 s/step
+Meep progress: 454.15000000000003/775.0 = 58.6% done in 196.5s, 138.8s to go
+on time step 9092 (time=454.6), 0.0227931 s/step
+Meep progress: 463.85/775.0 = 59.9% done in 200.5s, 134.5s to go
+on time step 9286 (time=464.3), 0.0207124 s/step
+Meep progress: 471.0/775.0 = 60.8% done in 204.6s, 132.0s to go
+on time step 9425 (time=471.25), 0.028993 s/step
+Meep progress: 474.25/775.0 = 61.2% done in 208.6s, 132.3s to go
+on time step 9488 (time=474.4), 0.0637288 s/step
+Meep progress: 476.40000000000003/775.0 = 61.5% done in 212.6s, 133.3s to go
+on time step 9530 (time=476.5), 0.0960794 s/step
+Meep progress: 478.40000000000003/775.0 = 61.7% done in 216.7s, 134.3s to go
+on time step 9570 (time=478.5), 0.101407 s/step
+Meep progress: 480.40000000000003/775.0 = 62.0% done in 220.7s, 135.4s to go
+on time step 9610 (time=480.5), 0.100576 s/step
+Meep progress: 482.3/775.0 = 62.2% done in 224.8s, 136.5s to go
+on time step 9647 (time=482.35), 0.108713 s/step
+Meep progress: 484.55/775.0 = 62.5% done in 228.9s, 137.2s to go
+on time step 9692 (time=484.6), 0.089022 s/step
+Meep progress: 490.05/775.0 = 63.2% done in 232.9s, 135.4s to go
+on time step 9803 (time=490.15), 0.0360436 s/step
+Meep progress: 497.75/775.0 = 64.2% done in 236.9s, 132.0s to go
+on time step 9957 (time=497.85), 0.0260175 s/step
+Meep progress: 506.05/775.0 = 65.3% done in 240.9s, 128.1s to go
+on time step 10123 (time=506.15), 0.0241614 s/step
+Meep progress: 514.75/775.0 = 66.4% done in 245.0s, 123.8s to go
+on time step 10297 (time=514.85), 0.0230551 s/step
+Meep progress: 523.9/775.0 = 67.6% done in 249.0s, 119.3s to go
+on time step 10480 (time=524), 0.0218875 s/step
+Meep progress: 533.85/775.0 = 68.9% done in 253.0s, 114.3s to go
+on time step 10679 (time=533.95), 0.0201748 s/step
+Meep progress: 543.25/775.0 = 70.1% done in 257.0s, 109.6s to go
+on time step 10867 (time=543.35), 0.0213418 s/step
+Meep progress: 552.95/775.0 = 71.3% done in 261.0s, 104.8s to go
+on time step 11061 (time=553.05), 0.0206665 s/step
+Meep progress: 561.75/775.0 = 72.5% done in 265.0s, 100.6s to go
+on time step 11237 (time=561.85), 0.0227479 s/step
+Meep progress: 571.75/775.0 = 73.8% done in 269.0s, 95.6s to go
+on time step 11438 (time=571.9), 0.0200307 s/step
+Meep progress: 582.6/775.0 = 75.2% done in 273.0s, 90.2s to go
+on time step 11655 (time=582.75), 0.0184866 s/step
+Meep progress: 591.8000000000001/775.0 = 76.4% done in 277.0s, 85.8s to go
+on time step 11838 (time=591.9), 0.0218933 s/step
+Meep progress: 600.95/775.0 = 77.5% done in 281.0s, 81.4s to go
+on time step 12022 (time=601.1), 0.0217802 s/step
+Meep progress: 608.5/775.0 = 78.5% done in 285.3s, 78.1s to go
+on time step 12170 (time=608.5), 0.0280028 s/step
+Meep progress: 616.2/775.0 = 79.5% done in 289.3s, 74.5s to go
+on time step 12324 (time=616.2), 0.0260503 s/step
+Meep progress: 624.1/775.0 = 80.5% done in 293.3s, 70.9s to go
+on time step 12482 (time=624.1), 0.0255087 s/step
+Meep progress: 632.45/775.0 = 81.6% done in 297.3s, 67.0s to go
+on time step 12649 (time=632.45), 0.0240712 s/step
+Meep progress: 641.4000000000001/775.0 = 82.8% done in 301.3s, 62.8s to go
+on time step 12828 (time=641.4), 0.022375 s/step
+Meep progress: 650.8000000000001/775.0 = 84.0% done in 305.3s, 58.3s to go
+on time step 13016 (time=650.8), 0.0213303 s/step
+Meep progress: 658.1500000000001/775.0 = 84.9% done in 309.4s, 54.9s to go
+on time step 13163 (time=658.15), 0.0272835 s/step
+Meep progress: 666.95/775.0 = 86.1% done in 313.4s, 50.8s to go
+on time step 13339 (time=666.95), 0.0227526 s/step
+Meep progress: 675.1500000000001/775.0 = 87.1% done in 317.4s, 46.9s to go
+on time step 13503 (time=675.15), 0.0247688 s/step
+Meep progress: 681.9000000000001/775.0 = 88.0% done in 321.4s, 43.9s to go
+on time step 13638 (time=681.9), 0.0297161 s/step
+Meep progress: 689.85/775.0 = 89.0% done in 325.5s, 40.2s to go
+on time step 13797 (time=689.85), 0.0252804 s/step
+Meep progress: 698.4000000000001/775.0 = 90.1% done in 329.5s, 36.1s to go
+on time step 13968 (time=698.4), 0.0233956 s/step
+Meep progress: 706.6500000000001/775.0 = 91.2% done in 333.5s, 32.3s to go
+on time step 14133 (time=706.65), 0.0243019 s/step
+Meep progress: 713.1500000000001/775.0 = 92.0% done in 337.5s, 29.3s to go
+on time step 14263 (time=713.15), 0.0309326 s/step
+Meep progress: 719.1/775.0 = 92.8% done in 341.5s, 26.5s to go
+on time step 14382 (time=719.1), 0.033889 s/step
+Meep progress: 725.5/775.0 = 93.6% done in 345.7s, 23.6s to go
+on time step 14510 (time=725.5), 0.0325204 s/step
+Meep progress: 732.1/775.0 = 94.5% done in 349.7s, 20.5s to go
+on time step 14642 (time=732.1), 0.0304956 s/step
+Meep progress: 739.1/775.0 = 95.4% done in 353.7s, 17.2s to go
+on time step 14782 (time=739.1), 0.0286497 s/step
+Meep progress: 746.35/775.0 = 96.3% done in 357.7s, 13.7s to go
+on time step 14927 (time=746.35), 0.0276365 s/step
+Meep progress: 753.95/775.0 = 97.3% done in 361.8s, 10.1s to go
+on time step 15079 (time=753.95), 0.0264026 s/step
+Meep progress: 761.1500000000001/775.0 = 98.2% done in 365.8s, 6.7s to go
+on time step 15223 (time=761.15), 0.0278009 s/step
+Meep progress: 768.3000000000001/775.0 = 99.1% done in 369.8s, 3.2s to go
+on time step 15366 (time=768.3), 0.0280937 s/step
+run 0 finished at t = 775.0 (15500 timesteps)
+MPB solved for frequency_1(1.27742,0,0) = 0.68819 after 26 iters
+MPB solved for frequency_1(1.18628,0,0) = 0.645032 after 13 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 7 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(1.27742,0,0) = 0.68819 after 26 iters
+MPB solved for frequency_1(1.18628,0,0) = 0.645032 after 13 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 7 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+  line0_in0: |a| [7.4512, 2.8257] norm 7.9689 ratio 0.3792 overlap 0.3144  (374.2 s)
+
+Elapsed run time = 374.3614 s
+{
+    "log_history": []
+}
+378.81 s wall, 205404 kB max RSS
