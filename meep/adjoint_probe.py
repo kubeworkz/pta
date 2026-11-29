@@ -12,7 +12,10 @@ output ports in `meep.adjoint`'s differentiable `EigenmodeCoefficient`, and time
 separately, counting timesteps through a `step_funcs` tap so the decay-stopped length can be
 compared with the 500 optical periods `epoch1.py` runs.
 
-It is not an epoch driver: no density update, no checkpoint, one task, one solve pair.
+It is not an epoch driver: no density update, no checkpoint, one task, one solve pair. The
+norm printed here is a cost figure, not evidence that the gradient is right; `meep/grad_check.py`
+reuses this file's `build`, objective, ports and design region and grades the gradient against
+Meep's own central differences and against finite differences along density directions.
 `--solid` and the plain port monitors are deliberately left out, because those belong to the
 forward-calibration story in `epoch1.py` and `meep/solid_probe.py`. The comparison it prints is
 looked up from the committed `meep/*.log` record of the same task on the same grid, so running
@@ -136,6 +139,60 @@ def build(task: str, resolution: float, checkpoint: Path, beta: float, monitor_w
     return line, index, sim, grid[0], weights, dropped
 
 
+def make_design_region(grid, weights_shape, resolution: float):
+    """The design region over the MaterialGrid, sized from the grid rather than from T_SIN.
+
+    `build_simulation` sizes the Block from `nz / resolution`, and `nz = round(T_SIN * resolution)`
+    is only exactly 0.3 um when the resolution is a multiple of 10/3 (10 px/um gives nz = 3).
+    Deriving the region from the same integers keeps the adjoint's design volume and the material
+    block on the same cells at every resolution; at 10 px/um this is 6 x 6 x 0.3 either way.
+    """
+    nx, ny, nz = weights_shape
+    return mpa.DesignRegion(
+        design_parameters=grid,
+        center=mp.Vector3(0.0, 0.0, 0.0),
+        size=mp.Vector3(nx / resolution, ny / resolution, nz / resolution),
+    )
+
+
+def make_ports(sim, monitor_width: float):
+    """The two output ports as differentiable `EigenmodeCoefficient`s."""
+    return [
+        mpa.EigenmodeCoefficient(
+            sim,
+            mp.Volume(
+                center=mp.Vector3(e1.DESIGN_LX / 2 + 1.0, e1.port_y(out), 0.0),
+                size=mp.Vector3(0.0, monitor_width, e1.T_SIN + 1.5),
+            ),
+            mode=1,
+            forward=True,
+        )
+        for out in range(e1.N)
+    ]
+
+
+def make_objective(target: np.ndarray):
+    """The epoch-1 objective: phase/gain-invariant overlap minus a throughput shortfall.
+
+    Module level so `meep/grad_check.py` finite-differences this exact function instead of a copy
+    that could drift away from it.
+    """
+    target_norm2 = float(np.sum(np.abs(target) ** 2))
+
+    def objective(c0, c1):
+        import autograd.numpy as anp
+
+        measured = anp.stack([anp.sum(c0), anp.sum(c1)])
+        inner = anp.sum(anp.conj(target) * measured)
+        norm2 = anp.sum(anp.abs(measured) ** 2)
+        overlap = anp.abs(inner) ** 2 / (target_norm2 * norm2 + 1e-30)
+        unit = anp.sqrt(norm2) / INCIDENT
+        shortfall = anp.maximum(0.0, THROUGHPUT_FLOOR * ALPHA_SCALE * float(np.sqrt(target_norm2)) - unit)
+        return overlap - THROUGHPUT_WEIGHT * shortfall**2 / (ALPHA_SCALE**2 * target_norm2 + 1e-30)
+
+    return objective
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", default="line0_in0", help="task to time, e.g. line0_in0")
@@ -154,37 +211,9 @@ def main(argv=None):
     period = 1.0 / freq                       # one optical period in Meep time units (= lambda)
     fixed_periods = e1.PERIODS                # what epoch1.py runs: 500 periods
     target = e1.targets()[line][:, index]
-    target_norm2 = float(np.sum(np.abs(target) ** 2))
-
-    region = mpa.DesignRegion(
-        design_parameters=grid,
-        center=mp.Vector3(0.0, 0.0, 0.0),
-        size=mp.Vector3(e1.DESIGN_LX, e1.DESIGN_LY, e1.T_SIN),
-    )
-    ports = [
-        mpa.EigenmodeCoefficient(
-            sim,
-            mp.Volume(
-                center=mp.Vector3(e1.DESIGN_LX / 2 + 1.0, e1.port_y(out), 0.0),
-                size=mp.Vector3(0.0, args.monitor_width, e1.T_SIN + 1.5),
-            ),
-            mode=1,
-            forward=True,
-        )
-        for out in range(e1.N)
-    ]
-
-    def objective(c0, c1):
-        """The epoch-1 objective: phase/gain-invariant overlap minus a throughput shortfall."""
-        import autograd.numpy as anp
-
-        measured = anp.stack([anp.sum(c0), anp.sum(c1)])
-        inner = anp.sum(anp.conj(target) * measured)
-        norm2 = anp.sum(anp.abs(measured) ** 2)
-        overlap = anp.abs(inner) ** 2 / (target_norm2 * norm2 + 1e-30)
-        unit = anp.sqrt(norm2) / INCIDENT
-        shortfall = anp.maximum(0.0, THROUGHPUT_FLOOR * ALPHA_SCALE * float(np.sqrt(target_norm2)) - unit)
-        return overlap - THROUGHPUT_WEIGHT * shortfall**2 / (ALPHA_SCALE**2 * target_norm2 + 1e-30)
+    region = make_design_region(grid, weights.shape, args.resolution)
+    ports = make_ports(sim, args.monitor_width)
+    objective = make_objective(target)
 
     phase = {"name": None}
     steps = {"forward": 0, "adjoint": 0}

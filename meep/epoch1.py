@@ -227,7 +227,15 @@ def build_simulation(
         medium2=mp.Medium(epsilon=N_SIN**2),
         weights=weights,
         grid_type="U_MEAN",                     # pymeep 1.35 takes the name, not an enum
-        do_averaging=True,
+        # Subpixel averaging is off on purpose. MaterialGrid averaging is degenerate where the
+        # projected density is flat, which makes eps a discontinuous function of the weights and
+        # the density-side gradient unusable instead of merely inaccurate: at line0_in0 a 1e-9
+        # weight change moved eps by 2.3e-2 across 2775 cells, and no density step between 3e-3
+        # and 3e-4 agreed with the chain rule. With it off the eps map is linear in the weights
+        # and the direction check matches to 4% (meep/grad_check.py). The cost is a different
+        # discretisation: the base objective at 6 px/um moves 0.48395 -> 0.49830, so records
+        # made before this line used averaging on and are not comparable with these.
+        do_averaging=False,
     )
     geometry.append(
         mp.Block(
