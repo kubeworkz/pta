@@ -31,8 +31,10 @@ Where the 10-20% goes, measured rather than guessed:
 * The design map is not the cause. --solid fills the region solid (density 1) and reads no
   checkpoint: the norm then matches STRAIGHT_NORM to 0.5% and the strong port to 1.6%, while the
   split reads 0.3792 at 1550 nm and 0.3803 at 1555 nm against tidy3d's 0.3453 / 0.3467.
-* Resolution is not the cause. At 71 nm line0_in1 reads 0.3250 against tidy3d's 0.2689 (+21%),
-  worse than the +19.5% at 100 nm.
+* Resolution is not the cause. All four tasks at 71 nm (meep/res14_*.json, 6 MPI ranks) read
+  0.3224 / 0.3250 / 0.2922 / 0.4031 against tidy3d's 0.3003 / 0.2689 / 0.2713 / 0.3458, i.e.
+  +7.4 / +20.9 / +7.7 / +16.6%: 13.2% in sum against 13.4% at 100 nm. The per-task gaps move both
+  ways (-2.8 to +2.1 points), so the grid redistributes this error without removing it.
 * The port window is. On the solid slab only 91% of the flux through lane 0's 2 um window and 38%
   of lane 1's is the detected mode, and widening the window 2.0 -> 3.0 um grows the strong lane
   +11.3% against the weak lane's +1.4%: the split is window-limited, unevenly per lane. The energy
