@@ -1,0 +1,41 @@
+{
+ "committed_record": {
+  "file": "smoke_res10_line1_in0.log",
+  "resolution": 10.0,
+  "seconds": 249.3,
+  "overlap": 0.2997
+ },
+ "task": "line1_in0",
+ "resolution": 10.0,
+ "weights_shape": [
+  60,
+  60,
+  3
+ ],
+ "design_params": 10800,
+ "decay_by": 1e-11,
+ "fixed_periods": 500.0,
+ "period_time": 1.555,
+ "timestep": 0.05,
+ "build_seconds": 0.0008341549983015284,
+ "forward_seconds": 167.09326863300157,
+ "adjoint_seconds": 186.59860432300047,
+ "gradient_seconds": 6.359497338999063,
+ "total_seconds": 360.0522044499994,
+ "pair_seconds": 353.69187295600204,
+ "forward_steps": 5474,
+ "adjoint_steps": 6306,
+ "forward_periods": 176.0128617363344,
+ "adjoint_periods": 202.76527331189712,
+ "peak_rss_mb": 227.23828125,
+ "vm_hwm_mb": 227.23828125,
+ "amplitudes": [
+  8.453624986222964,
+  2.9846710611135236
+ ],
+ "overlap": 0.29961908988465985,
+ "grad_norm": 0.06121730535425463,
+ "grad_shape": [
+  10800
+ ]
+}

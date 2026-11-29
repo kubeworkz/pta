@@ -1,0 +1,162 @@
+/home/kubew/.mamba/envs/meep/lib/python3.14/site-packages/meep/geom.py:598: UserWarning: The weights parameter of MaterialGrid must be in the range [0,1].
+  warnings.warn(
+meep 1.35.1 | task line1_in0 | resolution 10.00 px/um | weights (60, 60, 3) (10800 design params) | decay_by 1e-11
+  dropped 2 plain port monitor(s); EigenmodeCoefficient supplies its own
+-----------
+Initializing structure...
+time for choose_chunkdivision = 0.001122 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 2.05865 s
+-----------
+MPB solved for frequency_1(1.27331,0,0) = 0.687269 after 30 iters
+MPB solved for frequency_1(1.1796,0,0) = 0.64295 after 13 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 8 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 1 iters
+on time step 51 (time=2.55), 0.078932 s/step
+on time step 197 (time=9.85), 0.0274628 s/step
+on time step 352 (time=17.6), 0.0259053 s/step
+on time step 500 (time=25), 0.0270684 s/step
+on time step 659 (time=32.95), 0.0252299 s/step
+on time step 786 (time=39.3), 0.0316985 s/step
+on time step 929 (time=46.45), 0.0280623 s/step
+on time step 1066 (time=53.3), 0.0293213 s/step
+on time step 1178 (time=58.9), 0.035733 s/step
+on time step 1295 (time=64.75), 0.0343751 s/step
+on time step 1400 (time=70), 0.0386374 s/step
+on time step 1501 (time=75.05), 0.0396306 s/step
+on time step 1607 (time=80.35), 0.0379478 s/step
+on time step 1701 (time=85.05), 0.0427592 s/step
+on time step 1840 (time=92), 0.0289476 s/step
+on time step 1961 (time=98.05), 0.0333602 s/step
+on time step 2081 (time=104.05), 0.0335567 s/step
+on time step 2222 (time=111.1), 0.0284864 s/step
+on time step 2350 (time=117.5), 0.0312523 s/step
+on time step 2487 (time=124.35), 0.0292141 s/step
+on time step 2594 (time=129.7), 0.0375873 s/step
+on time step 2727 (time=136.35), 0.0302362 s/step
+on time step 2857 (time=142.85), 0.0308312 s/step
+on time step 3012 (time=150.6), 0.0258899 s/step
+on time step 3171 (time=158.55), 0.0252546 s/step
+on time step 3315 (time=165.75), 0.0278876 s/step
+on time step 3470 (time=173.5), 0.0258065 s/step
+on time step 3618 (time=180.9), 0.0271652 s/step
+on time step 3754 (time=187.7), 0.0295266 s/step
+on time step 3911 (time=195.55), 0.0255782 s/step
+on time step 4034 (time=201.7), 0.032598 s/step
+on time step 4191 (time=209.55), 0.0254935 s/step
+on time step 4356 (time=217.8), 0.0243353 s/step
+on time step 4503 (time=225.15), 0.0272726 s/step
+on time step 4655 (time=232.75), 0.026396 s/step
+on time step 4795 (time=239.75), 0.0285789 s/step
+on time step 4942 (time=247.1), 0.0273425 s/step
+on time step 5078 (time=253.9), 0.0295851 s/step
+on time step 5205 (time=260.25), 0.0315865 s/step
+on time step 5343 (time=267.15), 0.0290756 s/step
+on time step 5467 (time=273.35), 0.0324831 s/step
+run 0 finished at t = 273.65000000000003 (5473 timesteps)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(-0.643087,0,0) = 0.376036 after 21 iters
+MPB solved for frequency_1(-1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(-1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 1 iters
+MPB solved for frequency_1(-0.643087,0,0) = 0.376036 after 21 iters
+MPB solved for frequency_1(-1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(-1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 1 iters
+on time step 135 (time=6.75), 0.0296385 s/step
+on time step 272 (time=13.6), 0.0293584 s/step
+on time step 418 (time=20.9), 0.0274123 s/step
+on time step 550 (time=27.5), 0.0332048 s/step
+on time step 679 (time=33.95), 0.0310522 s/step
+on time step 818 (time=40.9), 0.0287905 s/step
+on time step 951 (time=47.55), 0.0302386 s/step
+on time step 1085 (time=54.25), 0.0299156 s/step
+on time step 1233 (time=61.65), 0.0270352 s/step
+on time step 1370 (time=68.5), 0.029301 s/step
+on time step 1512 (time=75.6), 0.0282548 s/step
+on time step 1643 (time=82.15), 0.0305653 s/step
+on time step 1776 (time=88.8), 0.0301885 s/step
+on time step 1939 (time=96.95), 0.0246755 s/step
+on time step 2071 (time=103.55), 0.0303503 s/step
+on time step 2216 (time=110.8), 0.0276868 s/step
+on time step 2364 (time=118.2), 0.0271835 s/step
+on time step 2510 (time=125.5), 0.0274751 s/step
+on time step 2677 (time=133.85), 0.0248098 s/step
+on time step 2830 (time=141.5), 0.0262854 s/step
+on time step 2953 (time=147.65), 0.0326844 s/step
+on time step 3071 (time=153.55), 0.0341106 s/step
+on time step 3224 (time=161.2), 0.0262484 s/step
+on time step 3362 (time=168.1), 0.0291191 s/step
+on time step 3504 (time=175.2), 0.0283072 s/step
+on time step 3652 (time=182.6), 0.0270323 s/step
+on time step 3750 (time=187.5), 0.0408631 s/step
+on time step 3866 (time=193.3), 0.0346702 s/step
+on time step 4002 (time=200.1), 0.0295077 s/step
+on time step 4093 (time=204.65), 0.0441234 s/step
+on time step 4228 (time=211.4), 0.0296472 s/step
+on time step 4376 (time=218.8), 0.027098 s/step
+on time step 4537 (time=226.85), 0.0248747 s/step
+on time step 4704 (time=235.2), 0.023969 s/step
+on time step 4809 (time=240.45), 0.0381016 s/step
+on time step 4936 (time=246.8), 0.0315046 s/step
+on time step 5076 (time=253.8), 0.0285833 s/step
+on time step 5201 (time=260.05), 0.0322809 s/step
+on time step 5292 (time=264.6), 0.0440965 s/step
+on time step 5399 (time=269.95), 0.0375621 s/step
+on time step 5525 (time=276.25), 0.0318877 s/step
+on time step 5629 (time=281.45), 0.0386388 s/step
+on time step 5762 (time=288.1), 0.0301188 s/step
+on time step 5912 (time=295.6), 0.0268075 s/step
+on time step 6063 (time=303.15), 0.0266587 s/step
+on time step 6213 (time=310.65), 0.0268315 s/step
+run 1 finished at t = 315.25 (6305 timesteps)
+  dt 0.05 | forward 167.1 s, 5474 steps = 176.0 periods (273.7 Meep time), 0.0305 s/step
+  adjoint 186.6 s, 6306 steps = 202.8 periods, 0.0296 s/step
+  decay stopped before 500 periods: 0.35x the fixed run
+  |a| [8.4536, 2.9847] | overlap 0.2996 vs committed 0.2997 (smoke_res10_line1_in0.log)
+  gradient 6.4 s, shape [10800], norm 0.06121730535425463
+  fixed 500 periods = 500 periods = 777.5 Meep time
+  peak RSS 227 MB (ru_maxrss), VmHWM 227 MB
+  pair 353.7 s vs 2 x line1_in0's committed forward 249.3 s (smoke_res10_line1_in0.log) = 498.6 s: 0.71x
+
+Elapsed run time = 368.2313 s
+{
+    "log_history": []
+}
