@@ -21,7 +21,7 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Seven steps are measured (steps 2-8, betas 2.333 ... 3.702, lr 0.05 throughout). Each step's gain is
+Eight steps are measured (steps 2-9, betas 2.333 ... 3.998, lr 0.05 throughout). Each step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
 the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
@@ -44,20 +44,21 @@ twice, because the last step's own-beta score *is* the endpoint.
     6     3.174   +0.164321    0.152716   0.929                3.313e-2
     7     3.428   +0.140238    0.128178   0.914                2.943e-2
     8     3.702   +0.112268    0.102121   0.910                2.588e-2
+    9     3.998   +0.087683    0.080444   0.917                2.425e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
 noise floor above (largest 7e-6, at step 5), which is what says the record is scoring the same map
 the table describes.
 
-Every task rises at every step and the total keeps climbing, 1.384546 -> 2.589559 across the seven.
-The per-step gain turns over at step 4: 0.1629, 0.1736, **0.1765**, 0.1697, 0.1527, 0.1282, 0.1021.
-It rises for three steps and then falls 3.9%, 13.5%, 27.4% and 42.1% below that peak. The first-order
-prediction turns over at the same step and falls faster (0.1818 -> 0.1123, -38%), while |g_rho| peaks
-one step later at 3.509e-2 and is 26% lower by step 8. So the lost gain is mostly the design
-saturating rather than the step leaving the linear regime -- the ratio only reaches 0.910 -- and the
-decline is still steepening when the run stops, which is what makes a further step worth measuring
-rather than extrapolating.
+Every task rises at every step and the total keeps climbing, 1.384546 -> 2.682915 across the eight.
+The per-step gain turns over at step 4: 0.1629, 0.1736, **0.1765**, 0.1697, 0.1527, 0.1282, 0.1021,
+0.0804. It rises for three steps and then falls 3.9%, 13.5%, 27.4%, 42.1% and 54.4% below that peak,
+and it is still steepening: step 8 -> 9 is -21.2% against step 7 -> 8's -20.3%. The first-order
+prediction falls faster still (0.1818 -> 0.0877, -52%), while |g_rho| peaks one step later at
+3.509e-2 and is 31% lower by step 9. So the lost gain is the design saturating rather than the step
+leaving the linear regime: the ratio bottoms at 0.910 on step 8 and recovers to 0.917 on step 9, and
+the map keeps binarising over that last step (fraction_grey 0.988 -> 0.972, mean 0.5814 -> 0.6026).
 
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
 to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
@@ -328,7 +329,8 @@ def main(argv=None):
                         help="merge this run's epochs into an existing --json by step number instead "
                         "of overwriting it. A step that is already there is recomputed and replaced, "
                         "and the difference from the stored total is printed: the solves are "
-                        "deterministic, so a nonzero difference here is a real warning")
+                        "deterministic, so a nonzero difference here is a real warning. "
+                        "`seconds_total` accumulates over the runs that take steps")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.tasks.split(",") if n.strip()]
@@ -431,6 +433,11 @@ def main(argv=None):
             "lr": lr,
             "objective_total": total,
             "jobs": jobs,
+            # The score of the map this step produced, at this step's own beta. Built into the entry
+            # rather than filled in afterwards: `fit_own_beta` searches `record["epochs"]`, and a
+            # step that is new has not been appended yet when its entry is built, so filling it in
+            # afterwards silently stored nothing for every step a fresh run took.
+            "own_beta": {"beta": beta, "objective_total": own_total, "jobs": own_jobs},
             "gradient_norm": grad_norm,
             "first_order_prediction": predicted,
             "update_max_abs": float(np.abs(update).max()),
@@ -440,7 +447,6 @@ def main(argv=None):
             "seconds": time.perf_counter() - t0,
         }
         previous = [e for e in record["epochs"] if e["step"] == step]
-        fit_own_beta(record, step, beta, own_total, own_jobs)
         if previous:
             stored = previous[0]["objective_total"]
             print(f"  epoch {step} was already in the record: recomputed total differs by "
@@ -491,9 +497,12 @@ def main(argv=None):
         print(f"  -> keeping the recorded endpoint after step {recorded_end}: this run scored an "
               f"earlier map, not the end of the chain", flush=True)
     if plan:
-        # A scoring probe (`--epochs 0`) is not a stretch of the trajectory, so it must not rewrite
-        # how long the recorded chain took.
-        record["seconds_total"] = time.perf_counter() - t_start
+        # `--append` extends one record over several runs, so this is the time spent solving *for the
+        # record*, not the time of the run that happened to write last (a one-step append was
+        # replacing 3298.9 s with its own 670 s). A probe (`--epochs 0`) adds nothing, because it
+        # scores a stored map rather than taking a step of the trajectory.
+        record["seconds_total"] = (record.get("seconds_total", 0.0)
+                                   + time.perf_counter() - t_start)
     if args.json and mp.am_master():
         # Rank-guarded like the in-loop write: eight ranks writing here at once interleaves the
         # bytes, and the record then cannot be parsed at all (`}}3` in the tail was exactly this).
