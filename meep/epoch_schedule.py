@@ -113,6 +113,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -288,6 +289,53 @@ def fit_own_beta(record: dict, step: int, beta: float, total: float, jobs: dict)
     return False
 
 
+def merge_record(disk: dict, ours: dict) -> dict:
+    """Fold this run's record into the one on disk now, step by step.
+
+    `--append` reads the record once, before the first solve, and every write used to dump that
+    snapshot: a step another run appended while this one was solving (11 min at 10 px/um) was
+    deleted by the next write, and the endpoint rolled back with it. Merging at write time keeps it.
+    Steps this run recomputed still replace the stored ones -- that is what `--append` promises --
+    and the endpoint is whichever copy reached further.
+    """
+    merged = dict(disk)
+    steps = {entry["step"]: entry for entry in disk.get("epochs", [])}
+    for entry in ours.get("epochs", []):
+        steps[entry["step"]] = entry
+    merged["epochs"] = [steps[s] for s in sorted(steps)]
+    if (disk.get("tasks"), disk.get("resolution")) != (ours.get("tasks"), ours.get("resolution")):
+        print("  ! the record on disk was written for a different task list or resolution: "
+              "the entries merged into it are not comparable", flush=True)
+    if ours.get("final", {}).get("after_step", -1) >= disk.get("final", {}).get("after_step", -1):
+        merged["final"] = ours["final"]
+    # Both copies added their own solve time to whatever they loaded, so the two totals cannot be
+    # summed; the larger one undercounts a genuinely concurrent append and never double-counts it.
+    merged["seconds_total"] = max(disk.get("seconds_total", 0.0), ours.get("seconds_total", 0.0))
+    return merged
+
+
+def write_record(path: Path, record: dict, append: bool) -> dict:
+    """Write the record, merging with the file's current contents for an `--append` run.
+
+    Returns what was written, so the caller's copy carries another run's steps instead of reverting
+    them on its next write. Rank-guarded by the caller, like every other write, which is also what
+    keeps the read-modify-write safe to do here.
+
+    The bytes go to a temporary file beside the record and are renamed into place: `write_text`
+    truncates first, so a run killed mid-write leaves a record that cannot be parsed at all -- the
+    same failure eight interleaved ranks produced (`}}3` past the last field), one process at a time.
+    `os.replace` is atomic within a directory, so a reader sees the old record or the new one, never
+    half of either. A kill during the temporary write leaves that file behind (named for the pid) and
+    the record untouched.
+    """
+    if append and path.exists():
+        record = merge_record(json.loads(path.read_text()), record)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(record, indent=1, default=float))
+    os.replace(tmp, path)
+    return record
+
+
 def density_summary(density: np.ndarray) -> dict:
     """How binarised the map is, which is what the projection is there to do."""
     return {
@@ -330,7 +378,8 @@ def main(argv=None):
                         "of overwriting it. A step that is already there is recomputed and replaced, "
                         "and the difference from the stored total is printed: the solves are "
                         "deterministic, so a nonzero difference here is a real warning. "
-                        "`seconds_total` accumulates over the runs that take steps")
+                        "`seconds_total` accumulates over the runs that take steps, and each write "
+                        "re-reads the file, so a step another run appended meanwhile is kept")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.tasks.split(",") if n.strip()]
@@ -464,7 +513,7 @@ def main(argv=None):
             # Under `mpiexec -n 8` every rank reaches this line; eight writers of the same bytes can
             # still leave a truncated file, so only rank 0 writes. The map itself goes next to the
             # record: with it, a probe from any epoch costs one gradient instead of the trajectory.
-            args.json.write_text(json.dumps(record, indent=1, default=float))
+            record = write_record(args.json, record, args.append)
             save_map(args.json.with_name(f"{args.json.stem}_step{step:02d}.npz"), density, step, state)
     # The trajectory's endpoint is the last map at its own beta, which the loop has already measured
     # for that step's `own_beta`: same map, same beta, so it is not solved a second time.
@@ -506,7 +555,7 @@ def main(argv=None):
     if args.json and mp.am_master():
         # Rank-guarded like the in-loop write: eight ranks writing here at once interleaves the
         # bytes, and the record then cannot be parsed at all (`}}3` in the tail was exactly this).
-        args.json.write_text(json.dumps(record, indent=1, default=float))
+        record = write_record(args.json, record, args.append)
     print(f"total {time.perf_counter() - t_start:.0f} s", flush=True)
     return 0
 
