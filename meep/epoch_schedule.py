@@ -21,7 +21,8 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Nine steps are measured (steps 2-10, betas 2.333 ... 4.318, lr 0.05 throughout). Each step's gain is
+Ten steps are measured (steps 2-11). Steps 2-10 run at lr 0.05 with beta rising 2.333 ... 4.318;
+step 11 is the schedule's break, where beta drops to the held 3.2 and lr to 0.03. Each step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
 the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
@@ -46,6 +47,7 @@ twice, because the last step's own-beta score *is* the endpoint.
     8     3.702   +0.112268    0.102121   0.910                2.588e-2
     9     3.998   +0.087683    0.080444   0.917                2.425e-2
    10     4.318   +0.070291    0.065315   0.929                2.452e-2
+   11     3.200   +0.047408    0.034000   0.717                2.225e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
@@ -63,9 +65,16 @@ gain is the design saturating rather than the step leaving the linear regime: th
 (fraction_grey 0.972 -> 0.325, mean 0.5921 -> 0.6128, min 0.046 -> 0.000), so step 10 is the first
 whose pixels are pinned at both bounds.
 
-Step 11 is not comparable with these nine: at that step `beta_schedule` drops from 4.318 to the held
-3.2 and `lr_schedule` from 0.05 to 0.03, so its gain would measure a different budget as well as a
-different map.
+Step 11 is the schedule's break rather than a tenth point on the same curve. Beta enters through the
+projection of the density into epsilon, not as a penalty, so dropping it to the held 3.2 reshapes the
+problem: the step-10 map scores 2.743675 at beta 3.2 against 2.754252 at 4.318. Its gain is
++0.034000, 47.9% below step 10's, but most of that is the budget rather than the map -- the
+first-order prediction falls 32.6% for the same reason (lr's 0.6 factor, and |g_rho| 2.452e-2 ->
+2.225e-2) -- so the two gains are not like-for-like. What is comparable inside the step is the
+ratio, and it breaks the pattern: 0.717 against the 0.910-1.008 band of steps 2-10, so at beta 3.2
+the step buys far less than its first-order prediction. The map keeps binarising (fraction_grey
+0.325 -> 0.289, mean 0.6136, min 0.0, max 1.0) and the objective at beta 3.2 still climbs,
+2.743675 -> 2.777675.
 
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
 to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
