@@ -1,0 +1,432 @@
+"""Re-baseline the two-line schedule on this machine: the notebook's Adam step, Meep's objective.
+
+`notebooks/inverse_design_multi_two_line.ipynb` hands each epoch to tidy3d, takes one gradient per
+job and steps the 150 x 150 density with Adam at `lr = 0.05`, rebuilding the design at the next
+epoch's `beta`. The committed checkpoint carries the map, not the optimizer's moments or tidy3d's
+gradients, so that exact trajectory cannot be continued here. What this file does instead is start
+again from the checkpoint with fresh Adam state and the notebook's own schedule, and measure what
+the map does -- which is the question the trajectory has to answer: at 10 px/um with the
+MaterialGrid built the way `epoch1.build_simulation` now builds it, does the objective go up?
+
+One epoch is four forward solves and four adjoints (`line0_in0`, `line0_in1`, `line1_in0`,
+`line1_in1`), each stopping at exactly 500 periods like `epoch1.py`, and one Adam step on the
+density. Each epoch prints the objective it measures at its own starting density, so `--epochs 3`
+reports four points: the checkpoint, and the map after each of the three steps.
+
+Measured, from the epoch-1 checkpoint at 10 px/um (`meep/epoch_schedule_epoch01_10px.{log,json}`,
+which `--append` extends step by step instead of overwriting): the four-task objective starts at
+**1.384546** (0.338465 / 0.331589 / 0.309521 / 0.404971, the checkpoint's map rebuilt at epoch 2's
+beta 2.333) and one Adam step at lr 0.05 raises it to **1.547490** -- +0.162944 measured against
+**+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
+0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
+
+Four steps are measured (steps 2-5, betas 2.333 / 2.519 / 2.721 / 2.939, lr 0.05 throughout). Each
+step's gain is scored at *its own* beta, which is the only like-for-like way to set it against that
+step's first-order prediction; the per-epoch `objective_total` in the record is the same map scored
+at the *next* epoch's beta, so differencing those would mix in the beta change:
+
+    step  beta    predicted    measured   measured/predicted   |g_rho|
+    2     2.333   +0.161721    0.162944   1.008                2.994e-2
+    3     2.519   +0.175360    0.173618   0.990                3.278e-2
+    4     2.721   +0.181849    0.176477   0.970                3.478e-2
+    5     2.939   +0.178645    0.169669   0.950                3.509e-2
+
+Every task rises at every step, and the totals go 1.384546 -> 1.547490 -> 1.733798 -> 1.930909 ->
+2.127765 when each is scored at its own beta. So the +0.163 of the first step does hold up and grows
+to +0.176 by step 4 -- but the ratio has fallen monotonically since step 2, and by step 5 the
+measured gain is 5% below first order: the step has left the strictly linear regime (second-order
+term -0.0017, -0.0054, -0.0090, growing roughly linearly in the step number) while the gradient
+norm flattens (+9.5%, +6.1%, +0.9%). That is the first sign of saturation rather than a forecast of
+where the trajectory stops.
+
+Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
+to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
+at 8 MPI ranks, so the record can be extended wherever the solves run; two 8-rank scorings of one
+saved map agreed to 7e-6, which is the noise floor these comparisons sit on. The two totals of the
+first step bracket it taken the other way, which is how the sign was caught: subtracting it gave
+0.309926 and 0.282311 on the two line-0 tasks while adding it gives 0.367126 and 0.384892. The
+throughput shortfall stays inactive at this map, so it never shaped a step.
+
+Each epoch writes its map next to the record (`<record>_stepNN.npz`, rank 0 only), which is what
+makes the per-step scoring above cheap: a probe from any epoch now costs one gradient instead of the
+whole trajectory back to the checkpoint. Those files carry Adam's moments too, and `--from-map`
+continues from one of them with those moments, which is the difference between resuming the
+schedule and restarting Adam.
+
+How much the moments are worth is measured, not assumed. Replaying step 5 from the step-4 map with
+*zeroed* moments (`--fresh-moments`, record `meep/epoch_schedule_fresh_moments_step05.{log,json}`)
+takes a different step from the chain's: final total **2.136648** against **2.127765** (+0.42%),
+first-order prediction +0.184141 against +0.178645, and the resulting maps differ by 0.0062 on
+average with 17% of pixels more than 0.005 apart and a worst pixel by 0.088 -- more than one step's
+0.05, because two updates can point opposite ways. With zero moments Adam's first step is exactly
+`lr * sign(g)` (`update_max_abs` 0.0500, 22247 pixels moved), whereas the chain's step is the
+momentum-smoothed one. So the moments are part of the state that defines the trajectory: saving the
+map alone would let a resumed run be called a continuation when it is not.
+
+Two things this is not:
+
+* It is not the notebook's objective. The notebook's total adds an
+  `ErosionDilationPenalty(weight=1.0)` and its `objective` field is not the sum of the four
+  overlaps either; here the objective is the one `adjoint_probe.make_objective` defines -- the
+  phase/gain-invariant overlap minus the throughport shortfall -- summed over the four tasks.
+  Those are the numbers `meep/grad_check.py` grades, and the epoch-1 value at 10 px/um is
+  0.337549 for `line0_in0` alone.
+* It is not a fabricable result. Nothing checks the 140 nm rule or the connectivity of the four
+  port landings the way the notebook's `geometry_report` does, and no mask is exported.
+
+    micromamba run -n meep python meep/epoch_schedule.py --dry-run          # the schedule, no solves
+    micromamba run -n meep python meep/epoch_schedule.py --epochs 2 --resolution 10
+    micromamba run -n meep python meep/epoch_schedule.py --epochs 3 --append --resolution 10 \
+        --json meep/epoch_schedule_epoch01_10px.json   # extends the record, keeps steps 2 and 3
+    micromamba run -n meep python meep/epoch_schedule.py --epochs 1 \
+        --from-map <record>_stepNN.npz     # continue from a saved map with its Adam moments
+                                           # (a map saved before the moments were written loads
+                                           #  them as zero and says so)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import adjoint_probe as ap  # noqa: E402
+import epoch1 as e1  # noqa: E402
+import grad_check as gc  # noqa: E402
+
+import meep as mp  # noqa: E402
+import meep.adjoint as mpa  # noqa: E402
+
+# The notebook's schedule, verbatim: `beta_for(epoch) = BETA_START * BETA_GROWTH**epoch` for the
+# epochs already on disk, then a hold at 3.2 with a gentler step, then an anneal to 5.0.
+BETA_START, BETA_GROWTH = 2.0, 1.08
+CHECKPOINT_STEP = 10
+HOLD_BETA, HOLD_EPOCHS, HOLD_LR = 3.2, 10, 0.03
+ANNEAL_STEPS, ANNEAL_STEP, BETA_MAX = 5, 0.4, 5.0
+EPOCHS = CHECKPOINT_STEP + HOLD_EPOCHS + ANNEAL_STEPS
+
+# tidy3d's Adam, the defaults its optimizer uses; `lr` comes from the schedule.
+ADAM_BETA1, ADAM_BETA2, ADAM_EPS = 0.9, 0.999, 1e-8
+
+
+def beta_for(epoch: int) -> float:
+    """Projection steepness at optimizer epoch `epoch` (1-based)."""
+    return BETA_START * BETA_GROWTH**epoch
+
+
+def beta_schedule(step: int) -> float:
+    """Projection steepness at continuation step `step` (1-based, absolute)."""
+    if step <= CHECKPOINT_STEP:
+        return beta_for(step)
+    if step <= CHECKPOINT_STEP + HOLD_EPOCHS:
+        return HOLD_BETA
+    return min(HOLD_BETA + ANNEAL_STEP * (step - CHECKPOINT_STEP - HOLD_EPOCHS), BETA_MAX)
+
+
+def lr_schedule(step: int) -> float:
+    """Adam step size: gentler while beta is held, back to 0.05 for the anneal."""
+    if step <= CHECKPOINT_STEP:
+        return 0.05
+    if step <= CHECKPOINT_STEP + HOLD_EPOCHS:
+        return HOLD_LR
+    return 0.05
+
+
+def epochs_on_disk(checkpoint: Path) -> int:
+    """Which epoch `epoch_07.npz` is, so the schedule continues rather than restarting.
+
+    The checkpoint is the only record of where the notebook's run stopped, and every printed line
+    carries the number it gives; a name it cannot read raises rather than starting the schedule
+    over at step 1, which would silently overwrite the notebook's epoch numbering.
+    """
+    return int(checkpoint.stem.split("_")[-1])
+
+
+def evaluate(
+    density: np.ndarray,
+    tasks: list[tuple[str, int, int]],
+    resolution: float,
+    checkpoint: Path,
+    beta: float,
+    monitor_width: float,
+    maximum_run_time: float,
+    gradient: bool,
+):
+    """Every task at one density: objectives, and the summed density gradient if asked.
+
+    The forward solve and the adjoint share one `OptimizationProblem`, so a task that needs its
+    gradient costs one extra solve, not two. `chain_gradient` is the same filter^T proj' resample^T
+    that `grad_check.py` verified against finite differences at this resolution.
+    """
+    freq_of_task = {}
+    jobs, total = {}, 0.0
+    g_rho = np.zeros_like(density) if gradient else None
+    for name, line, index in tasks:
+        sim_freq = float(e1.FREQS_MEEP[line])
+        freq_of_task[name] = sim_freq
+        line_out, index_out, sim, grid, weights, dropped = ap.build(
+            name, resolution, checkpoint, beta, monitor_width, density
+        )
+        target = e1.targets()[line][:, index]
+        objective = ap.make_objective(target)
+        region = ap.make_design_region(grid, weights.shape, resolution)
+        ports = ap.make_ports(sim, monitor_width)
+        opt = mpa.OptimizationProblem(
+            simulation=sim,
+            objective_functions=[objective],
+            objective_arguments=ports,
+            design_regions=[region],
+            frequencies=[sim_freq],
+            decay_by=1e-30,                     # never met: every solve runs to the cap
+            maximum_run_time=maximum_run_time,
+        )
+        t0 = time.perf_counter()
+        opt.prepare_forward_run()
+        opt.forward_run()
+        results = [m() for m in opt.objective_arguments]
+        value = float(np.real(objective(*results)))
+        amps = np.array([complex(np.asarray(c).ravel()[0]) for c in results])
+        seconds = time.perf_counter() - t0
+        entry = {
+            "objective": value,
+            "overlap": float(e1.overlap(target, amps)),
+            "amplitudes": [float(abs(c)) for c in amps],
+            "seconds_forward": seconds,
+        }
+        if gradient:
+            t1 = time.perf_counter()
+            opt.adjoint_run()
+            opt.calculate_gradient()            # stores `opt.gradient`, returns None
+            g_w = np.asarray(opt.gradient, dtype=float).ravel().reshape(weights.shape)
+            g_rho += gc.chain_gradient(g_w, density, beta)
+            entry["seconds_adjoint"] = time.perf_counter() - t1
+        jobs[name] = entry
+        total += value
+        print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
+              f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
+              f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
+              flush=True)
+    return jobs, total, g_rho
+
+
+def adam_step(density, g_rho, state, lr):
+    """One tidy3d-style Adam step, clipped to the density's [0, 1] range.
+
+    tidy3d's optimizers *ascend* the objective, so the update is added, not subtracted. That sign
+    is the difference between a rising and a falling trajectory, and at this map it is not subtle:
+    subtracting the step dropped every task on the first epoch (line0_in0 0.338465 -> 0.309926,
+    line0_in1 0.331589 -> 0.282311), which is how this was caught.
+    """
+    step = state["step"] + 1
+    state["m"] = ADAM_BETA1 * state["m"] + (1 - ADAM_BETA1) * g_rho
+    state["v"] = ADAM_BETA2 * state["v"] + (1 - ADAM_BETA2) * g_rho**2
+    m_hat = state["m"] / (1 - ADAM_BETA1**step)
+    v_hat = state["v"] / (1 - ADAM_BETA2**step)
+    update = lr * m_hat / (np.sqrt(v_hat) + ADAM_EPS)
+    state["step"] = step
+    return np.clip(density + update, 0.0, 1.0), update
+
+
+def save_map(path: Path, density: np.ndarray, step: int, state: dict) -> None:
+    """The map *and* Adam's state, next to the record.
+
+    The moments are what make a later `--from-map` the schedule's next step rather than a fresh
+    Adam run: with `m = v = 0` the bias correction cancels to `m_hat / sqrt(v_hat) = sign(g)`, so
+    the step becomes a full `lr` in the gradient's direction for every pixel, which is a different
+    step from the one the recorded chain would have taken. `adam_step` is the bias-correction
+    counter, which is *not* the schedule step (`step`).
+    """
+    np.savez(path, density=density, step=step, adam_step=state["step"],
+             adam_m=state["m"], adam_v=state["v"])
+
+
+def density_summary(density: np.ndarray) -> dict:
+    """How binarised the map is, which is what the projection is there to do."""
+    return {
+        "mean": float(density.mean()),
+        "fraction_grey": float(np.mean((density > 0.05) & (density < 0.95))),
+        "min": float(density.min()),
+        "max": float(density.max()),
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path,
+                        default=Path("two_line_checkpoints_0101/epoch_01.npz"))
+    parser.add_argument("--epochs", type=int, default=2, help="Adam steps to take")
+    parser.add_argument("--resolution", type=float, default=10.0)
+    parser.add_argument("--monitor-width", type=float, default=2.0)
+    parser.add_argument("--periods", type=float, default=e1.PERIODS)
+    parser.add_argument("--tasks", default="line0_in0,line0_in1,line1_in0,line1_in1",
+                        help="comma-separated tasks; fewer tasks is a cheaper, different objective")
+    parser.add_argument("--lr", type=float, default=None,
+                        help="override the schedule's Adam step size")
+    parser.add_argument("--dry-run", action="store_true", help="print the schedule, run no solve")
+    parser.add_argument("--json", type=Path, default=None)
+    parser.add_argument("--from-map", type=Path, default=None,
+                        help="start from a map this driver saved (its `*_stepNN.npz`) instead of the "
+                             "checkpoint's; Adam's moments are loaded from the same file when it "
+                             "carries them, which is what makes the step the chain's next one")
+    parser.add_argument("--from-step", type=int, default=None,
+                        help="the schedule step --from-map's map is the result of, for a file that "
+                             "does not record it")
+    parser.add_argument("--fresh-moments", action="store_true",
+                        help="zero Adam's moments even when the map file carries them. This is not a "
+                             "continuation of the recorded chain; it exists to measure how far a "
+                             "fresh-moment restart lands from the real step")
+    parser.add_argument("--append", action="store_true",
+                        help="merge this run's epochs into an existing --json by step number instead "
+                        "of overwriting it. A step that is already there is recomputed and replaced, "
+                        "and the difference from the stored total is printed: the solves are "
+                        "deterministic, so a nonzero difference here is a real warning")
+    args = parser.parse_args(argv)
+
+    names = [n.strip() for n in args.tasks.split(",") if n.strip()]
+    tasks = []
+    for name in names:
+        line, index = ap.parse_task(name)
+        tasks.append((name, line, index))
+
+    start = epochs_on_disk(args.checkpoint)
+    density = np.load(args.checkpoint)["density"].astype(float)
+    state = {"m": np.zeros_like(density), "v": np.zeros_like(density), "step": 0}
+    source = f"checkpoint epoch {start}"
+    # Where the moments came from is part of the result: a run resumed with zero moments is a
+    # different trajectory from the one the record describes, and the record has to say which.
+    moments = "zero, as at the start of the schedule"
+    if args.from_map is not None:
+        payload = np.load(args.from_map)
+        if "density" not in payload.files:
+            raise SystemExit(f"{args.from_map} carries no density")
+        density = payload["density"].astype(float)
+        if args.from_step is not None:
+            start = args.from_step
+        elif "step" in payload.files:
+            start = int(payload["step"])
+        else:
+            raise SystemExit(f"{args.from_map} does not record its step; pass --from-step")
+        source = f"map {args.from_map} (after step {start})"
+        carries = {"adam_m", "adam_v", "adam_step"} <= set(payload.files)
+        if args.fresh_moments:
+            moments = "zero (--fresh-moments: not the recorded chain's next step)"
+        elif carries:
+            state["m"] = payload["adam_m"].astype(float)
+            state["v"] = payload["adam_v"].astype(float)
+            state["step"] = int(payload["adam_step"])
+            moments = f"loaded from the map (Adam step counter {state['step']})"
+        else:
+            moments = ("zero: this map predates moment saving, so Adam restarts at "
+                       "sign(g) * lr rather than continuing the chain")
+    print(f"meep {mp.__version__} | {source} | density {density.shape} "
+          f"| resolution {args.resolution:.2f} px/um | {len(tasks)} tasks | "
+          f"{args.periods:g} periods per solve | Adam lr from the notebook's schedule",
+          flush=True)
+    print(f"  map: {density_summary(density)}", flush=True)
+    print(f"  moments: {moments}", flush=True)
+
+    plan = []
+    for step in range(start + 1, start + args.epochs + 1):
+        lr = args.lr if args.lr is not None else lr_schedule(step)
+        plan.append((step, beta_schedule(step), lr))
+    if args.dry_run:
+        for step, beta, lr in plan:
+            print(f"  step {step:3d}  beta {beta:.3f}  lr {lr:.2f}")
+        return 0
+
+    maximum_run_time = args.periods / float(e1.FREQS_MEEP.min())
+    record = {
+        "checkpoint": str(args.checkpoint),
+        "checkpoint_epoch": epochs_on_disk(args.checkpoint),
+        "resolution": args.resolution,
+        "tasks": names,
+        "periods": args.periods,
+        "objective": "adjoint_probe.make_objective, summed over the tasks",
+        "lr_override": args.lr,
+        "from_map": str(args.from_map) if args.from_map is not None else None,
+        "moments": moments,
+        "epochs": [],
+    }
+    if args.append and args.json is not None and args.json.exists():
+        record = json.loads(args.json.read_text())
+        record.setdefault("epochs", [])
+        print(f"  appending to {args.json}: epochs already recorded "
+              f"{[e['step'] for e in record['epochs']]}", flush=True)
+    t_start = time.perf_counter()
+    for step, beta, lr in plan:
+        t0 = time.perf_counter()
+        print(f"  epoch {step} (beta {beta:.3f}, lr {lr:.2f}): objective at this epoch's starting "
+              f"map, then one Adam step", flush=True)
+        jobs, total, g_rho = evaluate(
+            density, tasks, args.resolution, args.checkpoint, beta,
+            args.monitor_width, maximum_run_time, gradient=True,
+        )
+        grad_norm = float(np.linalg.norm(g_rho))
+        before = density.copy()
+        density, update = adam_step(density, g_rho, state, lr)
+        moved = np.abs(density - before)
+        # What the gradient alone predicts for this step. The next epoch's measured total is the
+        # honest test of it; a sign or scale error shows up here before another epoch is spent.
+        predicted = float(np.sum(g_rho * update))
+        entry = {
+            "step": step,
+            "beta": beta,
+            "lr": lr,
+            "objective_total": total,
+            "jobs": jobs,
+            "gradient_norm": grad_norm,
+            "first_order_prediction": predicted,
+            "update_max_abs": float(np.abs(update).max()),
+            "density_change_max": float(moved.max()),
+            "density_changed_pixels": int(np.count_nonzero(moved > 1e-6)),
+            "density": density_summary(density),
+            "seconds": time.perf_counter() - t0,
+        }
+        previous = [e for e in record["epochs"] if e["step"] == step]
+        if previous:
+            stored = previous[0]["objective_total"]
+            print(f"  epoch {step} was already in the record: recomputed total differs by "
+                  f"{abs(stored - total):.2e} from {stored:.6f}", flush=True)
+            record["epochs"][record["epochs"].index(previous[0])] = entry
+        else:
+            record["epochs"].append(entry)
+        record["epochs"].sort(key=lambda e: e["step"])
+        print(f"  -> total {total:.6f} | |g_rho| {grad_norm:.3e} | step predicts "
+              f"{predicted:+.6f} to first order | density moved "
+              f"{entry['density_changed_pixels']} of {density.size} px, max {moved.max():.4f} "
+              f"| now {entry['density']} | {entry['seconds']:.0f} s", flush=True)
+        if args.json and mp.am_master():
+            # Under `mpiexec -n 8` every rank reaches this line; eight writers of the same bytes can
+            # still leave a truncated file, so only rank 0 writes. The map itself goes next to the
+            # record: with it, a probe from any epoch costs one gradient instead of the trajectory.
+            args.json.write_text(json.dumps(record, indent=1, default=float))
+            save_map(args.json.with_name(f"{args.json.stem}_step{step:02d}.npz"), density, step, state)
+    # One more forward pass scores the map the last step produced: the trajectory's endpoint.
+    last = plan[-1][0] if plan else start
+    print("  final: objective at the map after the last step", flush=True)
+    final_jobs, final_total, _ = evaluate(
+        density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
+        args.monitor_width, maximum_run_time, gradient=False,
+    )
+    # `after_step` names which step's map this endpoint is, so a record extended by --append cannot
+    # be misread as still describing the previous run's endpoint
+    record["final"] = {"after_step": last, "beta": beta_schedule(last),
+                       "objective_total": final_total, "jobs": final_jobs,
+                       "density": density_summary(density)}
+    print(f"  -> final total {final_total:.6f}", flush=True)
+    record["seconds_total"] = time.perf_counter() - t_start
+    if args.json:
+        args.json.write_text(json.dumps(record, indent=1, default=float))
+    print(f"total {record['seconds_total']:.0f} s", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

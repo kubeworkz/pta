@@ -18,6 +18,20 @@
 # A serial (nompi) build of the same job takes 374.2 s on the laptop, so the 1-rank row here also
 # says this host's core is ~1.43x the laptop's.
 #
+# Measured again on a 16-core aarch64 host (ARM, pymeep 1.35.1 `mpi_mpich`, 30 GB RAM), same command
+# and same amplitudes to all printed digits, so rank invariance holds on that board too:
+#
+#   ranks   wall     speedup
+#   1       251.1 s  1.00x
+#   2       140.3 s  1.79x
+#   4        78.8 s  3.19x
+#   8        55.9 s  4.49x
+#
+# That host ran the schedule itself (`epoch_schedule.py --epochs 1 --resolution 10`, 12 solves
+# including the endpoint) in 12 min at 8 ranks, against 100 min serial on the laptop, with every
+# solve 53-57 s and the recorded totals reproduced to 6 decimals (step-2 total differing by
+# 1.66e-12). This is where the 10 px/um epochs are cheap enough to extend by the handful.
+#
 # Rank-count invariance, the finding that makes the ranking usable at all: every rank count
 # returned the same amplitudes to all printed digits,
 #

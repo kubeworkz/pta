@@ -120,10 +120,16 @@ def committed_record(task: str, resolution: float, directory: Path | None = None
     return None
 
 
-def build(task: str, resolution: float, checkpoint: Path, beta: float, monitor_width: float):
-    """The same simulation `epoch1.py` measures, minus the plain port monitors."""
+def build(task: str, resolution: float, checkpoint: Path, beta: float, monitor_width: float,
+          density: np.ndarray | None = None):
+    """The same simulation `epoch1.py` measures, minus the plain port monitors.
+
+    `density` overrides the checkpoint's map, which is what `meep/epoch_schedule.py` needs in order
+    to rebuild the structure at a density it is stepping rather than at the one on disk.
+    """
     line, index = parse_task(task)
-    density = np.load(checkpoint)["density"]
+    if density is None:
+        density = np.load(checkpoint)["density"]
     projected = e1.project(e1.conic_filter(density, e1.FILTER_RADIUS / e1.PIXEL), beta=beta)
     weights = e1.resample(projected, resolution)
     sim, _plain = e1.build_simulation(line, index, weights, resolution, False, monitor_width)
