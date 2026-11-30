@@ -21,8 +21,9 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Ten steps are measured (steps 2-11). Steps 2-10 run at lr 0.05 with beta rising 2.333 ... 4.318;
-step 11 is the schedule's break, where beta drops to the held 3.2 and lr to 0.03. Each step's gain is
+Eleven steps are measured (steps 2-12). Steps 2-10 run at lr 0.05 with beta rising 2.333 ... 4.318;
+steps 11-12 are the schedule's break, where beta drops to the held 3.2 and lr to 0.03. Each step's
+gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
 the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
@@ -48,6 +49,7 @@ twice, because the last step's own-beta score *is* the endpoint.
     9     3.998   +0.087683    0.080444   0.917                2.425e-2
    10     4.318   +0.070291    0.065315   0.929                2.452e-2
    11     3.200   +0.047408    0.034000   0.717                2.225e-2
+   12     3.200   +0.045141    0.024078   0.533                2.157e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
@@ -77,9 +79,30 @@ the smaller update (lr 0.03, with |g_rho| 2.452e-2 -> 2.225e-2, whose first-orde
 (2.754252 -> 2.784879 at 4.318, 2.743675 -> 2.777675 at 3.2), so the climb is not an artefact of the
 projection change. What stays comparable inside the step is the ratio, and it breaks the pattern:
 0.717 against the 0.910-1.008 band of steps 2-10, so at beta 3.2 the step buys far less than its
-first-order prediction. The map keeps binarising (fraction_grey
-0.325 -> 0.289, mean 0.6136, min 0.0, max 1.0) and the objective at beta 3.2 still climbs,
-2.743675 -> 2.777675.
+first-order prediction.
+
+Scoring the same update at 4.318 moves the ratio to 0.861: the gradient there is |g_rho| 2.337e-2
+and sum(g_rho * update) is +0.035583, so the gain of +0.030627 buys 86% of first order rather than
+72%. The shortfall is therefore partly a property of the held beta, not only of the map. The
+prediction is *lower* at the higher beta even though |g_rho| is 5% larger, because the update is
+normalised per pixel by moments recorded at 3.2 and pixels pinned at 0 or 1 cannot move; those two
+effects were not separated here, so the 24.9% the prediction loses going up in beta is reported
+rather than explained. The run reproduced the map's forward total at 4.318 to six digits
+(2.784879), which is the check that this gradient was taken at the recorded beta with the recorded
+task list; it took eight solves and wrote nothing, being a throwaway script rather than a driver
+mode.
+
+Step 12, at the same held settings, deepens that rather than settling: +0.024078 measured against
++0.045141 predicted, so the ratio falls again to 0.533 and the gain is 29.2% below step 11's, with
+|g_rho| 2.225e-2 -> 2.157e-2. The held phase therefore buys about half of what first order promises
+where the rising-beta phase bought 0.91-1.01, so a smaller step at the lower beta is not
+proportionally safer. The map keeps binarising (fraction_grey 0.325 -> 0.289 -> 0.268, mean 0.6136
+-> 0.6119, min 0.0, max 1.0) and the objective at beta 3.2 keeps climbing, 2.743675 -> 2.777675 ->
+2.801753.
+
+The schedule has fifteen continuation steps (11-25, `EPOCHS` = 25): ten at the held beta 3.2 with
+lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05. Step 12 leaves thirteen
+of them unmeasured.
 
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
 to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
