@@ -21,7 +21,7 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Eight steps are measured (steps 2-9, betas 2.333 ... 3.998, lr 0.05 throughout). Each step's gain is
+Nine steps are measured (steps 2-10, betas 2.333 ... 4.318, lr 0.05 throughout). Each step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
 the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
@@ -45,20 +45,27 @@ twice, because the last step's own-beta score *is* the endpoint.
     7     3.428   +0.140238    0.128178   0.914                2.943e-2
     8     3.702   +0.112268    0.102121   0.910                2.588e-2
     9     3.998   +0.087683    0.080444   0.917                2.425e-2
+   10     4.318   +0.070291    0.065315   0.929                2.452e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
 noise floor above (largest 7e-6, at step 5), which is what says the record is scoring the same map
 the table describes.
 
-Every task rises at every step and the total keeps climbing, 1.384546 -> 2.682915 across the eight.
+Every task rises at every step and the total keeps climbing, 1.384546 -> 2.754252 across the nine.
 The per-step gain turns over at step 4: 0.1629, 0.1736, **0.1765**, 0.1697, 0.1527, 0.1282, 0.1021,
-0.0804. It rises for three steps and then falls 3.9%, 13.5%, 27.4%, 42.1% and 54.4% below that peak,
-and it is still steepening: step 8 -> 9 is -21.2% against step 7 -> 8's -20.3%. The first-order
-prediction falls faster still (0.1818 -> 0.0877, -52%), while |g_rho| peaks one step later at
-3.509e-2 and is 31% lower by step 9. So the lost gain is the design saturating rather than the step
-leaving the linear regime: the ratio bottoms at 0.910 on step 8 and recovers to 0.917 on step 9, and
-the map keeps binarising over that last step (fraction_grey 0.988 -> 0.972, mean 0.5814 -> 0.6026).
+0.0804, 0.0653. It rises for three steps and then falls 3.9%, 13.5%, 27.4%, 42.1%, 54.4% and 63.0%
+below that peak, though the fall eased on the last step (-18.8% against step 9's -21.2%). The
+first-order prediction falls faster still (0.1818 -> 0.0703, -61%), while |g_rho| peaks one step
+after the gain at 3.509e-2, dips to 2.425e-2 by step 9 and rises to 2.452e-2 on step 10. So the lost
+gain is the design saturating rather than the step leaving the linear regime: the ratio bottoms at
+0.910 on step 8 and recovers to 0.917 and 0.929, and the map binarises hard over the last step
+(fraction_grey 0.972 -> 0.325, mean 0.5921 -> 0.6128, min 0.046 -> 0.000), so step 10 is the first
+whose pixels are pinned at both bounds.
+
+Step 11 is not comparable with these nine: at that step `beta_schedule` drops from 4.318 to the held
+3.2 and `lr_schedule` from 0.05 to 0.03, so its gain would measure a different budget as well as a
+different map.
 
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
 to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
