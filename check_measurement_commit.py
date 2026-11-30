@@ -271,14 +271,16 @@ def slot_checks(source_text, facts, failures):
 
 # Each claim names a count word (or numeral) beside a keyword, and the count the record
 # derives for it. Adding a phrase here is how a new kind of claim becomes checkable.
+# A count word is hyphenated from twenty-one up (WORDS already holds them), so the token is
+# [\w-]+, not \w+: "twenty-one steps in all" read as "one" until step 21 needed it.
 CLAIMS = [
-    (r"(\w+|\d+)\s+falls\b", "falls", lambda f: len(f["falls"])),
-    (r"(\w+|\d+)\s+steps\s+measured", "steps measured", lambda f: len(f["held"])),
-    (r"(\w+|\d+)\s+held\s+steps?\b", "held steps", lambda f: len(f["held"])),
-    (r"(\w+|\d+)\s+steps\s+in\s+all", "steps in all", lambda f: f["remaining"]),
-    (r"(\w+|\d+)\s+steps\s+left", "steps left", lambda f: f["remaining"]),
-    (r"(?:records?|holds)\s+(\w+|\d+)\s+steps", "recorded steps", lambda f: len(f["steps"])),
-    (r"(\w+|\d+)\s+rising-beta\s+steps", "rising-beta steps", lambda f: f["spread_rise_count"]),
+    (r"([\w-]+|\d+)\s+falls\b", "falls", lambda f: len(f["falls"])),
+    (r"([\w-]+|\d+)\s+steps\s+measured", "steps measured", lambda f: len(f["held"])),
+    (r"([\w-]+|\d+)\s+held\s+steps?\b", "held steps", lambda f: len(f["held"])),
+    (r"([\w-]+|\d+)\s+steps\s+in\s+all", "steps in all", lambda f: f["remaining"]),
+    (r"([\w-]+|\d+)\s+steps\s+left", "steps left", lambda f: f["remaining"]),
+    (r"(?:records?|holds)\s+([\w-]+|\d+)\s+steps", "recorded steps", lambda f: len(f["steps"])),
+    (r"([\w-]+|\d+)\s+rising-beta\s+steps", "rising-beta steps", lambda f: f["spread_rise_count"]),
 ]
 
 
@@ -420,7 +422,7 @@ def main(argv=None):
         len(quoted_numbers(facts)), len(CLAIMS)))
     slot_checks(source_text, facts, failures)
     print("docstring slots: ratio, spread, mechanism, climb, remaining checked")
-    count_pattern = re.compile(r"(\w+|\d+)\s+steps\s+are\s+measured\s+\(steps (\d+)-(\d+)\)")
+    count_pattern = re.compile(r"([\w-]+|\d+)\s+steps\s+are\s+measured\s+\(steps (\d+)-(\d+)\)")
     match = count_pattern.search(norm(source_text))
     if not match:
         failures.append("docstring has no '<n> steps are measured (steps A-B)' count line")
