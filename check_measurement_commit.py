@@ -293,7 +293,8 @@ POSITIONAL = [
     (r"gain of ([+-]\d+(?:\.\d+)?) against ([+-]\d+(?:\.\d+)?) predicted", "gain and prediction",
      lambda f: ("%+.6f" % f["gain"], "%+.6f" % f["prediction"])),
     (r"touched (\d+) of (\d+) pixels", "pixels touched", lambda f: (str(f["entry"]["density_changed_pixels"]), "22500")),
-    (r"\\|g_rho\\|[^.]*?(\d+(?:\.\d+)?e[-+]?\d+)", "gradient", lambda f: ("%.3e" % f["entry"]["gradient_norm"],)),
+    # the decimal point is required: without it "2e767" would be scraped out of a commit hash
+    (r"\\|g_rho\\|[^.]*?(\d+\.\d+e[-+]?\d+)", "gradient", lambda f: ("%.3e" % f["entry"]["gradient_norm"],)),
     (r"climbs to (\d+(?:\.\d+)?)", "objective after the step", lambda f: ("%.6f" % f["entry"]["own_beta"]["objective_total"],)),
 ]
 
