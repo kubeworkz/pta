@@ -68,11 +68,16 @@ whose pixels are pinned at both bounds.
 Step 11 is the schedule's break rather than a tenth point on the same curve. Beta enters through the
 projection of the density into epsilon, not as a penalty, so dropping it to the held 3.2 reshapes the
 problem: the step-10 map scores 2.743675 at beta 3.2 against 2.754252 at 4.318. Its gain is
-+0.034000, 47.9% below step 10's, but most of that is the budget rather than the map -- the
-first-order prediction falls 32.6% for the same reason (lr's 0.6 factor, and |g_rho| 2.452e-2 ->
-2.225e-2) -- so the two gains are not like-for-like. What is comparable inside the step is the
-ratio, and it breaks the pattern: 0.717 against the 0.910-1.008 band of steps 2-10, so at beta 3.2
-the step buys far less than its first-order prediction. The map keeps binarising (fraction_grey
++0.034000, 47.9% below step 10's, and scoring both maps at one beta separates the two causes: the
+step-11 map rescored at beta 4.318 (`--from-step 10`, no record write) reaches 2.784879, so the same
+map change is worth +0.030627 there against +0.034000 at beta 3.2. The beta drop therefore *added*
+0.0034 -- it masks 10.8% of the fall rather than causing any part of it -- and 111% of the drop is
+the smaller update (lr 0.03, with |g_rho| 2.452e-2 -> 2.225e-2, whose first-order prediction falls
+32.6%); at a fixed beta the fall is 53.1%, not 47.9%. Both maps rank the same way at either beta
+(2.754252 -> 2.784879 at 4.318, 2.743675 -> 2.777675 at 3.2), so the climb is not an artefact of the
+projection change. What stays comparable inside the step is the ratio, and it breaks the pattern:
+0.717 against the 0.910-1.008 band of steps 2-10, so at beta 3.2 the step buys far less than its
+first-order prediction. The map keeps binarising (fraction_grey
 0.325 -> 0.289, mean 0.6136, min 0.0, max 1.0) and the objective at beta 3.2 still climbs,
 2.743675 -> 2.777675.
 
