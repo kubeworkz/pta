@@ -16,28 +16,48 @@ reports four points: the checkpoint, and the map after each of the three steps.
 Measured, from the epoch-1 checkpoint at 10 px/um (`meep/epoch_schedule_epoch01_10px.{log,json}`,
 which `--append` extends step by step instead of overwriting): the four-task objective starts at
 **1.384546** (0.338465 / 0.331589 / 0.309521 / 0.404971, the checkpoint's map rebuilt at epoch 2's
-beta 2.333) and one Adam step at lr 0.05 raises it to **1.547490** -- +0.162944 measured against
+beta 2.333) and one Adam step at lr 0.05 raises it to **1.547490** (`epochs[2].own_beta` in the
+record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Four steps are measured (steps 2-5, betas 2.333 / 2.519 / 2.721 / 2.939, lr 0.05 throughout). Each
-step's gain is scored at *its own* beta, which is the only like-for-like way to set it against that
-step's first-order prediction; the per-epoch `objective_total` in the record is the same map scored
-at the *next* epoch's beta, so differencing those would mix in the beta change:
+Seven steps are measured (steps 2-8, betas 2.333 ... 3.702, lr 0.05 throughout). Each step's gain is
+scored at *its own* beta, which is the only like-for-like way to set it against that step's
+first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
+the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
+right after the Adam step and stored on the step's entry (rank 0 only, like every other write). So
+the gain of step N is one subtraction inside the record, with the projection held fixed across it:
+
+    gain(N) = epochs[N].own_beta.objective_total - epochs[N].objective_total        (same beta)
+
+and the table below needs nothing but the record. `--epochs 0 --from-map <map>` re-derives a row
+from a saved map alone -- it scores that map at its own step's beta -- and with `--append` it fills
+the same `own_beta` field. The own-beta score costs one extra forward pass per task (4 solves, about
+230 s at 8 ranks), so a seven-step run is 84 solves rather than 60; the endpoint is not charged
+twice, because the last step's own-beta score *is* the endpoint.
 
     step  beta    predicted    measured   measured/predicted   |g_rho|
     2     2.333   +0.161721    0.162944   1.008                2.994e-2
     3     2.519   +0.175360    0.173618   0.990                3.278e-2
-    4     2.721   +0.181849    0.176477   0.970                3.478e-2
-    5     2.939   +0.178645    0.169669   0.950                3.509e-2
+    4     2.721   +0.181849    0.176475   0.970                3.478e-2
+    5     2.939   +0.178645    0.169676   0.950                3.509e-2
+    6     3.174   +0.164321    0.152716   0.929                3.313e-2
+    7     3.428   +0.140238    0.128178   0.914                2.943e-2
+    8     3.702   +0.112268    0.102121   0.910                2.588e-2
 
-Every task rises at every step, and the totals go 1.384546 -> 1.547490 -> 1.733798 -> 1.930909 ->
-2.127765 when each is scored at its own beta. So the +0.163 of the first step does hold up and grows
-to +0.176 by step 4 -- but the ratio has fallen monotonically since step 2, and by step 5 the
-measured gain is 5% below first order: the step has left the strictly linear regime (second-order
-term -0.0017, -0.0054, -0.0090, growing roughly linearly in the step number) while the gradient
-norm flattens (+9.5%, +6.1%, +0.9%). That is the first sign of saturation rather than a forecast of
-where the trajectory stops.
+The own-beta scores in that table were first measured by separate scoring runs; the record's
+values were then filled in through the same field from the same maps, and the two sets agree to the
+noise floor above (largest 7e-6, at step 5), which is what says the record is scoring the same map
+the table describes.
+
+Every task rises at every step and the total keeps climbing, 1.384546 -> 2.589559 across the seven.
+The per-step gain turns over at step 4: 0.1629, 0.1736, **0.1765**, 0.1697, 0.1527, 0.1282, 0.1021.
+It rises for three steps and then falls 3.9%, 13.5%, 27.4% and 42.1% below that peak. The first-order
+prediction turns over at the same step and falls faster (0.1818 -> 0.1123, -38%), while |g_rho| peaks
+one step later at 3.509e-2 and is 26% lower by step 8. So the lost gain is mostly the design
+saturating rather than the step leaving the linear regime -- the ratio only reaches 0.910 -- and the
+decline is still steepening when the run stops, which is what makes a further step worth measuring
+rather than extrapolating.
 
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
 to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
@@ -48,8 +68,8 @@ first step bracket it taken the other way, which is how the sign was caught: sub
 throughput shortfall stays inactive at this map, so it never shaped a step.
 
 Each epoch writes its map next to the record (`<record>_stepNN.npz`, rank 0 only), which is what
-makes the per-step scoring above cheap: a probe from any epoch now costs one gradient instead of the
-whole trajectory back to the checkpoint. Those files carry Adam's moments too, and `--from-map`
+makes the per-step scoring above cheap: a probe from any epoch now costs one forward pass (no
+adjoint) instead of the whole trajectory back to the checkpoint. Those files carry Adam's moments too, and `--from-map`
 continues from one of them with those moments, which is the difference between resuming the
 schedule and restarting Adam.
 
@@ -82,6 +102,10 @@ Two things this is not:
         --from-map <record>_stepNN.npz     # continue from a saved map with its Adam moments
                                            # (a map saved before the moments were written loads
                                            #  them as zero and says so)
+    micromamba run -n meep python meep/epoch_schedule.py --epochs 0 --append \
+        --json meep/epoch_schedule_epoch01_10px.json \
+        --from-map meep/epoch_schedule_epoch01_10px_step03.npz   # score that map at its own
+                                           # beta into epochs[].own_beta; takes no step
 """
 
 from __future__ import annotations
@@ -247,6 +271,22 @@ def save_map(path: Path, density: np.ndarray, step: int, state: dict) -> None:
              adam_m=state["m"], adam_v=state["v"])
 
 
+def fit_own_beta(record: dict, step: int, beta: float, total: float, jobs: dict) -> bool:
+    """Put one map's own-beta score on its step, where the turnover table reads it.
+
+    `objective_total` on that entry is the map *before* the step at this step's beta, so the
+    difference is the step's gain with the projection held fixed -- the pairing the first-order
+    prediction is comparable with. Used both by the loop (which measures the score in the same run)
+    and by `--epochs 0` (which scores a stored map), so a backfilled row has the same shape as a
+    live one. Returns whether the record had an entry for that step.
+    """
+    for entry in record["epochs"]:
+        if entry["step"] == step:
+            entry["own_beta"] = {"beta": beta, "objective_total": total, "jobs": jobs}
+            return True
+    return False
+
+
 def density_summary(density: np.ndarray) -> dict:
     """How binarised the map is, which is what the projection is there to do."""
     return {
@@ -261,7 +301,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path,
                         default=Path("two_line_checkpoints_0101/epoch_01.npz"))
-    parser.add_argument("--epochs", type=int, default=2, help="Adam steps to take")
+    parser.add_argument("--epochs", type=int, default=2,
+                        help="Adam steps to take; 0 scores the starting map at its own beta and "
+                             "takes no step (which is how one row of the table is re-derived)")
     parser.add_argument("--resolution", type=float, default=10.0)
     parser.add_argument("--monitor-width", type=float, default=2.0)
     parser.add_argument("--periods", type=float, default=e1.PERIODS)
@@ -375,6 +417,14 @@ def main(argv=None):
         # What the gradient alone predicts for this step. The next epoch's measured total is the
         # honest test of it; a sign or scale error shows up here before another epoch is spent.
         predicted = float(np.sum(g_rho * update))
+        # The map this step produced, at this step's own beta. `total` above is the previous map at
+        # the same beta, so the two together are the step's gain with the projection held fixed;
+        # without this the record would only hold each map at the *next* epoch's beta, which mixes
+        # the beta change into any difference and cannot be read as a turnover.
+        own_jobs, own_total, _ = evaluate(
+            density, tasks, args.resolution, args.checkpoint, beta,
+            args.monitor_width, maximum_run_time, gradient=False,
+        )
         entry = {
             "step": step,
             "beta": beta,
@@ -390,6 +440,7 @@ def main(argv=None):
             "seconds": time.perf_counter() - t0,
         }
         previous = [e for e in record["epochs"] if e["step"] == step]
+        fit_own_beta(record, step, beta, own_total, own_jobs)
         if previous:
             stored = previous[0]["objective_total"]
             print(f"  epoch {step} was already in the record: recomputed total differs by "
@@ -399,7 +450,8 @@ def main(argv=None):
             record["epochs"].append(entry)
         record["epochs"].sort(key=lambda e: e["step"])
         print(f"  -> total {total:.6f} | |g_rho| {grad_norm:.3e} | step predicts "
-              f"{predicted:+.6f} to first order | density moved "
+              f"{predicted:+.6f} to first order | own beta {beta:.3f}: {own_total:.6f} "
+              f"(gain {own_total - total:+.6f}) | density moved "
               f"{entry['density_changed_pixels']} of {density.size} px, max {moved.max():.4f} "
               f"| now {entry['density']} | {entry['seconds']:.0f} s", flush=True)
         if args.json and mp.am_master():
@@ -408,23 +460,45 @@ def main(argv=None):
             # record: with it, a probe from any epoch costs one gradient instead of the trajectory.
             args.json.write_text(json.dumps(record, indent=1, default=float))
             save_map(args.json.with_name(f"{args.json.stem}_step{step:02d}.npz"), density, step, state)
-    # One more forward pass scores the map the last step produced: the trajectory's endpoint.
+    # The trajectory's endpoint is the last map at its own beta, which the loop has already measured
+    # for that step's `own_beta`: same map, same beta, so it is not solved a second time.
     last = plan[-1][0] if plan else start
-    print("  final: objective at the map after the last step", flush=True)
-    final_jobs, final_total, _ = evaluate(
-        density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
-        args.monitor_width, maximum_run_time, gradient=False,
-    )
-    # `after_step` names which step's map this endpoint is, so a record extended by --append cannot
-    # be misread as still describing the previous run's endpoint
-    record["final"] = {"after_step": last, "beta": beta_schedule(last),
-                       "objective_total": final_total, "jobs": final_jobs,
-                       "density": density_summary(density)}
+    if plan:
+        final_jobs, final_total = own_jobs, own_total
+        print("  final: the last step's own-beta score (same map, same beta)", flush=True)
+    else:
+        print("  final: objective at the map after the last step", flush=True)
+        final_jobs, final_total, _ = evaluate(
+            density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
+            args.monitor_width, maximum_run_time, gradient=False,
+        )
+        # `--epochs 0` is how a stored map is scored at its own beta; the score belongs on its step,
+        # in the same field a live run writes, or a backfilled record would not be readable by the
+        # same subtraction.
+        if fit_own_beta(record, last, beta_schedule(last), final_total, final_jobs):
+            print(f"  -> own_beta of step {last}", flush=True)
+        else:
+            print(f"  -> no entry for step {last} in the record: score not stored", flush=True)
     print(f"  -> final total {final_total:.6f}", flush=True)
-    record["seconds_total"] = time.perf_counter() - t_start
-    if args.json:
+    recorded_end = record.get("final", {}).get("after_step", -1)
+    if last >= recorded_end:
+        # `after_step` names which step's map this endpoint is, so a record extended by --append
+        # cannot be misread as still describing the previous run's endpoint
+        record["final"] = {"after_step": last, "beta": beta_schedule(last),
+                           "objective_total": final_total, "jobs": final_jobs,
+                           "density": density_summary(density)}
+    else:
+        print(f"  -> keeping the recorded endpoint after step {recorded_end}: this run scored an "
+              f"earlier map, not the end of the chain", flush=True)
+    if plan:
+        # A scoring probe (`--epochs 0`) is not a stretch of the trajectory, so it must not rewrite
+        # how long the recorded chain took.
+        record["seconds_total"] = time.perf_counter() - t_start
+    if args.json and mp.am_master():
+        # Rank-guarded like the in-loop write: eight ranks writing here at once interleaves the
+        # bytes, and the record then cannot be parsed at all (`}}3` in the tail was exactly this).
         args.json.write_text(json.dumps(record, indent=1, default=float))
-    print(f"total {record['seconds_total']:.0f} s", flush=True)
+    print(f"total {time.perf_counter() - t_start:.0f} s", flush=True)
     return 0
 
 
