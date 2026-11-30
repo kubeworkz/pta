@@ -21,7 +21,7 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Seventeen steps are measured (steps 2-18). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
+Eighteen steps are measured (steps 2-19). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
 4.318; from step 11 the schedule holds beta at 3.2 and lr at 0.03. Each step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
@@ -55,6 +55,7 @@ twice, because the last step's own-beta score *is* the endpoint.
    16     3.200   +0.040214    0.016758   0.417                1.832e-2
    17     3.200   +0.038903    0.015512   0.399                1.738e-2
    18     3.200   +0.037573    0.014210   0.378                1.647e-2
+   19     3.200   +0.036272    0.012884   0.355                1.563e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
@@ -102,13 +103,13 @@ it fell 3.3% on step 14 and then 6.9% on step 15, so the slow-down did not persi
 phase shows so far, as endpoints rather than per-step chains (the table above holds the per-step
 values and predictions):
 
-    ratio       0.717 at step 11 -> 0.378 at step 18, down at every held step, 3.3%-25.6% a step
-    spread      0.38-0.53, against 0.910-1.008 for the ten rising-beta steps, so not converging
-    mechanism   the gain shrinks faster than the first-order prediction (8.4% against 3.4% on step
-                18) because the step reaches less of the map each time: pixels moved 22143 -> 5071
-                and fraction_grey 0.289 -> 0.195, monotone in both
-    climb       objective 2.777675 -> 2.908616 at beta 3.2, |g_rho| 2.225e-2 -> 1.647e-2
-    remaining   two held steps (19-20), then the anneal; seven steps in all
+    ratio       0.717 at step 11 -> 0.355 at step 19, down at every held step, 3.3%-25.6% a step
+    spread      0.36-0.53, against 0.910-1.008 for the ten rising-beta steps, so not converging
+    mechanism   the gain shrinks faster than the first-order prediction (9.3% against 3.5% on step
+                19) because the step reaches less of the map each time: pixels moved 22143 -> 5000
+                and fraction_grey 0.289 -> 0.190, monotone in both, the pixel drop now 1.4% a step
+    climb       objective 2.777675 -> 2.921500 at beta 3.2, |g_rho| 2.225e-2 -> 1.563e-2
+    remaining   one held step (20), then the anneal; six steps in all
 
 The schedule has fifteen continuation steps (11-25, `EPOCHS` = 25): ten at the held beta 3.2 with
 lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05.
