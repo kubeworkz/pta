@@ -21,9 +21,8 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Fourteen steps are measured (steps 2-15). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
-4.318; steps 11-15 are the schedule's break, where beta drops to the held 3.2 and lr to 0.03. Each
-step's gain is
+Fifteen steps are measured (steps 2-16). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
+4.318; from step 11 the schedule holds beta at 3.2 and lr at 0.03. Each step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
 the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
@@ -53,6 +52,7 @@ twice, because the last step's own-beta score *is* the endpoint.
    13     3.200   +0.043970    0.021625   0.492                2.094e-2
    14     3.200   +0.042812    0.020368   0.476                2.016e-2
    15     3.200   +0.041517    0.018391   0.443                1.926e-2
+   16     3.200   +0.040214    0.016758   0.417                1.832e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
@@ -95,19 +95,18 @@ rather than explained. The run reproduced the map's forward total at 4.318 to si
 task list; it took eight solves and wrote nothing, being a throwaway script rather than a driver
 mode.
 
-Steps 12-15, at the same held settings, have no settled ratio, and the reading that the shortfall was
-converging is withdrawn: it fell 3.3% on step 14 and then 6.9% on step 15, so the slow-down did not
-persist. What the held phase shows so far, as endpoints rather than per-step chains (the table above
-holds the per-step values and predictions):
+The held steps have no settled ratio, and the reading that the shortfall was converging is withdrawn:
+it fell 3.3% on step 14 and then 6.9% on step 15, so the slow-down did not persist. What the held
+phase shows so far, as endpoints rather than per-step chains (the table above holds the per-step
+values and predictions):
 
-    ratio       0.717 at step 11 -> 0.443 at step 15, down at every held step, 3.3%-25.6% a step
-    spread      0.44-0.53 across steps 12-15, against 0.910-1.008 for the ten rising-beta steps, so
-                not converging
-    mechanism   the gain shrinks faster than the first-order prediction (9.7% against 3.0% on step
-                15) because the step reaches less of the map each time: pixels moved 22143 -> 6449
-                and fraction_grey 0.289 -> 0.206, monotone in both
-    climb       objective 2.777675 -> 2.862137 at beta 3.2, |g_rho| 2.225e-2 -> 1.926e-2
-    remaining   five held steps (16-20), then the anneal; ten steps in all
+    ratio       0.717 at step 11 -> 0.417 at step 16, down at every held step, 3.3%-25.6% a step
+    spread      0.42-0.53, against 0.910-1.008 for the ten rising-beta steps, so not converging
+    mechanism   the gain shrinks faster than the first-order prediction (8.9% against 3.1% on step
+                16) because the step reaches less of the map each time: pixels moved 22143 -> 5414
+                and fraction_grey 0.289 -> 0.204, monotone in both
+    climb       objective 2.777675 -> 2.878895 at beta 3.2, |g_rho| 2.225e-2 -> 1.832e-2
+    remaining   four held steps (17-20), then the anneal; nine steps in all
 
 The schedule has fifteen continuation steps (11-25, `EPOCHS` = 25): ten at the held beta 3.2 with
 lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05.
