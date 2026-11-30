@@ -1,0 +1,702 @@
+Using MPI version 4.1, 8 processes
+meep 1.35.1 | map meep/epoch_schedule_epoch01_10px_step14.npz (after step 14) | density (150, 150) | resolution 10.00 px/um | 4 tasks | 500 periods per solve | Adam lr from the notebook's schedule
+  map: {'mean': 0.612075247938083, 'fraction_grey': 0.20995555555555556, 'min': 0.0, 'max': 1.0}
+  moments: loaded from the map (Adam step counter 13)
+  appending to meep/epoch_schedule_epoch01_10px.json: epochs already recorded [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+  epoch 15 (beta 3.200, lr 0.03): objective at this epoch's starting map, then one Adam step
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000671723 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.191587 s
+-----------
+MPB solved for frequency_1(1.27742,0,0) = 0.689205 after 30 iters
+MPB solved for frequency_1(1.18398,0,0) = 0.645027 after 13 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 8 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 1 iters
+on time step 466 (time=23.3), 0.00858834 s/step
+on time step 1664 (time=83.2), 0.00334024 s/step
+on time step 2871 (time=143.55), 0.00331445 s/step
+on time step 4090 (time=204.5), 0.003282 s/step
+on time step 5302 (time=265.1), 0.00330118 s/step
+on time step 6511 (time=325.55), 0.00331002 s/step
+on time step 7712 (time=385.6), 0.0033316 s/step
+on time step 8911 (time=445.55), 0.00333722 s/step
+on time step 10115 (time=505.75), 0.00332346 s/step
+on time step 11340 (time=567), 0.00326797 s/step
+on time step 12563 (time=628.15), 0.00327326 s/step
+on time step 13789 (time=689.45), 0.00326401 s/step
+on time step 15008 (time=750.4), 0.0032819 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(-0.645161,0,0) = 0.377134 after 21 iters
+MPB solved for frequency_1(-1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(-1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 1 iters
+MPB solved for frequency_1(-0.645161,0,0) = 0.377134 after 21 iters
+MPB solved for frequency_1(-1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(-1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 1 iters
+on time step 1154 (time=57.7), 0.00346695 s/step
+on time step 2338 (time=116.9), 0.00338067 s/step
+on time step 3514 (time=175.7), 0.00340154 s/step
+on time step 4695 (time=234.75), 0.00338966 s/step
+on time step 5887 (time=294.35), 0.00335847 s/step
+on time step 7067 (time=353.35), 0.00339134 s/step
+on time step 8241 (time=412.05), 0.0034079 s/step
+on time step 9425 (time=471.25), 0.00338023 s/step
+on time step 10617 (time=530.85), 0.00335648 s/step
+on time step 11804 (time=590.2), 0.0033722 s/step
+on time step 12996 (time=649.8), 0.00335761 s/step
+on time step 14180 (time=709), 0.00338059 s/step
+on time step 15364 (time=768.2), 0.00337952 s/step
+run 1 finished at t = 777.5500000000001 (15551 timesteps)
+    line0_in0: objective 0.608819 overlap 0.608819 |a| [6.1776, 3.9884] (54 s forward, 53 s adjoint)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000553082 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.218889 s
+-----------
+MPB solved for frequency_1(1.27742,0,0) = 0.689205 after 30 iters
+MPB solved for frequency_1(1.18398,0,0) = 0.645027 after 13 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 8 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 1 iters
+on time step 458 (time=22.9), 0.00873855 s/step
+on time step 1589 (time=79.45), 0.00353826 s/step
+on time step 2756 (time=137.8), 0.00342828 s/step
+on time step 3947 (time=197.35), 0.00335907 s/step
+on time step 5158 (time=257.9), 0.00330385 s/step
+on time step 6355 (time=317.75), 0.0033434 s/step
+on time step 7544 (time=377.2), 0.00336658 s/step
+on time step 8727 (time=436.35), 0.00338194 s/step
+on time step 9911 (time=495.55), 0.00338057 s/step
+on time step 11098 (time=554.9), 0.00337012 s/step
+on time step 12290 (time=614.5), 0.00335818 s/step
+on time step 13481 (time=674.05), 0.00335914 s/step
+on time step 14679 (time=733.95), 0.00334092 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(-0.645161,0,0) = 0.377134 after 21 iters
+MPB solved for frequency_1(-1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(-1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 1 iters
+MPB solved for frequency_1(-0.645161,0,0) = 0.377134 after 21 iters
+MPB solved for frequency_1(-1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(-1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(-1.18655,0,0) = 0.645161 after 1 iters
+on time step 1204 (time=60.2), 0.00332275 s/step
+on time step 2419 (time=120.95), 0.003294 s/step
+on time step 3584 (time=179.2), 0.00343371 s/step
+on time step 4747 (time=237.35), 0.00344175 s/step
+on time step 5928 (time=296.4), 0.00338783 s/step
+on time step 7116 (time=355.8), 0.00336827 s/step
+on time step 8317 (time=415.85), 0.00333123 s/step
+on time step 9516 (time=475.8), 0.00333618 s/step
+on time step 10691 (time=534.55), 0.00340563 s/step
+on time step 11875 (time=593.75), 0.0033801 s/step
+on time step 13061 (time=653.05), 0.00337374 s/step
+on time step 14258 (time=712.9), 0.00334278 s/step
+on time step 15459 (time=772.95), 0.00333298 s/step
+run 1 finished at t = 777.5500000000001 (15551 timesteps)
+    line0_in1: objective 0.797027 overlap 0.797027 |a| [3.7484, 5.7363] (55 s forward, 53 s adjoint)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000588082 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.218975 s
+-----------
+MPB solved for frequency_1(1.27331,0,0) = 0.687269 after 30 iters
+MPB solved for frequency_1(1.1796,0,0) = 0.64295 after 13 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 8 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 1 iters
+on time step 466 (time=23.3), 0.00858689 s/step
+on time step 1663 (time=83.15), 0.00334434 s/step
+on time step 2833 (time=141.65), 0.00341993 s/step
+on time step 4037 (time=201.85), 0.0033243 s/step
+on time step 5193 (time=259.65), 0.0034605 s/step
+on time step 6359 (time=317.95), 0.0034315 s/step
+on time step 7546 (time=377.3), 0.00337048 s/step
+on time step 8747 (time=437.35), 0.00333143 s/step
+on time step 9942 (time=497.1), 0.00334951 s/step
+on time step 11132 (time=556.6), 0.00336261 s/step
+on time step 12309 (time=615.45), 0.00339902 s/step
+on time step 13505 (time=675.25), 0.00334605 s/step
+on time step 14692 (time=734.6), 0.00337176 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(-0.643087,0,0) = 0.376036 after 21 iters
+MPB solved for frequency_1(-1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(-1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 1 iters
+MPB solved for frequency_1(-0.643087,0,0) = 0.376036 after 21 iters
+MPB solved for frequency_1(-1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(-1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 1 iters
+on time step 1187 (time=59.35), 0.00337069 s/step
+on time step 2369 (time=118.45), 0.00338597 s/step
+on time step 3556 (time=177.8), 0.00337126 s/step
+on time step 4747 (time=237.35), 0.00336108 s/step
+on time step 5926 (time=296.3), 0.00339327 s/step
+on time step 7110 (time=355.5), 0.00337899 s/step
+on time step 8285 (time=414.25), 0.0034071 s/step
+on time step 9462 (time=473.1), 0.00339875 s/step
+on time step 10642 (time=532.1), 0.00339021 s/step
+on time step 11818 (time=590.9), 0.00340137 s/step
+on time step 13011 (time=650.55), 0.00335461 s/step
+on time step 14189 (time=709.45), 0.00339815 s/step
+on time step 15384 (time=769.2), 0.0033486 s/step
+run 1 finished at t = 777.5500000000001 (15551 timesteps)
+    line1_in0: objective 0.579241 overlap 0.579241 |a| [6.1958, 4.0072] (55 s forward, 53 s adjoint)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000549683 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.219538 s
+-----------
+MPB solved for frequency_1(1.27331,0,0) = 0.687269 after 30 iters
+MPB solved for frequency_1(1.1796,0,0) = 0.64295 after 13 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 8 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 1 iters
+on time step 466 (time=23.3), 0.00858794 s/step
+on time step 1668 (time=83.4), 0.00333017 s/step
+on time step 2879 (time=143.95), 0.00330431 s/step
+on time step 4075 (time=203.75), 0.00334532 s/step
+on time step 5282 (time=264.1), 0.0033147 s/step
+on time step 6494 (time=324.7), 0.00330224 s/step
+on time step 7698 (time=384.9), 0.00332258 s/step
+on time step 8858 (time=442.9), 0.00344997 s/step
+on time step 10062 (time=503.1), 0.00332288 s/step
+on time step 11274 (time=563.7), 0.00330045 s/step
+on time step 12495 (time=624.75), 0.00327807 s/step
+on time step 13712 (time=685.6), 0.00328878 s/step
+on time step 14910 (time=745.5), 0.00333964 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(-0.643087,0,0) = 0.376036 after 21 iters
+MPB solved for frequency_1(-1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(-1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 1 iters
+MPB solved for frequency_1(-0.643087,0,0) = 0.376036 after 21 iters
+MPB solved for frequency_1(-1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(-1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(-1.18219,0,0) = 0.643087 after 1 iters
+on time step 1183 (time=59.15), 0.00338279 s/step
+on time step 2397 (time=119.85), 0.00329675 s/step
+on time step 3603 (time=180.15), 0.00331794 s/step
+on time step 4817 (time=240.85), 0.0032969 s/step
+on time step 6025 (time=301.25), 0.00331254 s/step
+on time step 7218 (time=360.9), 0.00335323 s/step
+on time step 8434 (time=421.7), 0.00329017 s/step
+on time step 9642 (time=482.1), 0.00331251 s/step
+on time step 10842 (time=542.1), 0.00333423 s/step
+on time step 12009 (time=600.45), 0.00342836 s/step
+on time step 13197 (time=659.85), 0.00336783 s/step
+on time step 14410 (time=720.5), 0.00329981 s/step
+run 1 finished at t = 777.5500000000001 (15551 timesteps)
+    line1_in1: objective 0.858658 overlap 0.858658 |a| [3.7687, 5.7393] (55 s forward, 52 s adjoint)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000563563 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.218457 s
+-----------
+MPB solved for frequency_1(1.27742,0,0) = 0.689205 after 30 iters
+MPB solved for frequency_1(1.18398,0,0) = 0.645027 after 13 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 8 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 1 iters
+on time step 470 (time=23.5), 0.00851131 s/step
+on time step 1652 (time=82.6), 0.00338463 s/step
+on time step 2812 (time=140.6), 0.00344959 s/step
+on time step 3988 (time=199.4), 0.00340406 s/step
+on time step 5143 (time=257.15), 0.00346539 s/step
+on time step 6309 (time=315.45), 0.00343186 s/step
+on time step 7488 (time=374.4), 0.00339526 s/step
+on time step 8669 (time=433.45), 0.00338962 s/step
+on time step 9854 (time=492.7), 0.00337684 s/step
+on time step 11045 (time=552.25), 0.00335857 s/step
+on time step 12207 (time=610.35), 0.00344503 s/step
+on time step 13359 (time=667.95), 0.00347428 s/step
+on time step 14544 (time=727.2), 0.00337639 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+    line0_in0: objective 0.614341 overlap 0.614341 |a| [6.0823, 4.0085] (56 s forward)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000550362 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.222227 s
+-----------
+MPB solved for frequency_1(1.27742,0,0) = 0.689205 after 30 iters
+MPB solved for frequency_1(1.18398,0,0) = 0.645027 after 13 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 8 iters
+MPB solved for frequency_1(1.18426,0,0) = 0.645161 after 1 iters
+on time step 461 (time=23.05), 0.00867915 s/step
+on time step 1646 (time=82.3), 0.00337639 s/step
+on time step 2817 (time=140.85), 0.00341614 s/step
+on time step 4019 (time=200.95), 0.0033304 s/step
+on time step 5224 (time=261.2), 0.00332192 s/step
+on time step 6446 (time=322.3), 0.00327335 s/step
+on time step 7680 (time=384), 0.00324244 s/step
+on time step 8896 (time=444.8), 0.00329133 s/step
+on time step 10087 (time=504.35), 0.00335947 s/step
+on time step 11288 (time=564.4), 0.00333276 s/step
+on time step 12495 (time=624.75), 0.00331638 s/step
+on time step 13669 (time=683.45), 0.00340816 s/step
+on time step 14828 (time=741.4), 0.00345138 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+MPB solved for frequency_1(0.645161,0,0) = 0.377134 after 22 iters
+MPB solved for frequency_1(1.15143,0,0) = 0.62845 after 15 iters
+MPB solved for frequency_1(1.1865,0,0) = 0.645137 after 12 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 5 iters
+MPB solved for frequency_1(1.18655,0,0) = 0.645161 after 1 iters
+Dominant planewave for band 1: (1.186553,-0.000000,0.000000)
+    line0_in1: objective 0.801010 overlap 0.801010 |a| [3.7759, 5.6949] (55 s forward)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000536882 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.221199 s
+-----------
+MPB solved for frequency_1(1.27331,0,0) = 0.687269 after 30 iters
+MPB solved for frequency_1(1.1796,0,0) = 0.64295 after 13 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 8 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 1 iters
+on time step 475 (time=23.75), 0.00842832 s/step
+on time step 1675 (time=83.75), 0.00333467 s/step
+on time step 2884 (time=144.2), 0.00330949 s/step
+on time step 4102 (time=205.1), 0.00328613 s/step
+on time step 5301 (time=265.05), 0.00333654 s/step
+on time step 6505 (time=325.25), 0.00332391 s/step
+on time step 7706 (time=385.3), 0.00333221 s/step
+on time step 8915 (time=445.75), 0.00330989 s/step
+on time step 10105 (time=505.25), 0.00336364 s/step
+on time step 11322 (time=566.1), 0.00328953 s/step
+on time step 12538 (time=626.9), 0.00329075 s/step
+on time step 13738 (time=686.9), 0.0033355 s/step
+on time step 14933 (time=746.65), 0.00334991 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+    line1_in0: objective 0.585319 overlap 0.585319 |a| [6.1004, 4.0275] (55 s forward)
+-----------
+Initializing structure...
+Splitting into 8 chunks by voxels
+time for choose_chunkdivision = 0.000605923 s
+Working in 3D dimensions.
+Computational cell is 12 x 14 x 2.8 with resolution 10
+     block, center = (-3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,-1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (-3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (3.75,1,0)
+          size (1.5,0.8,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (3.9204,3.9204,3.9204)
+     block, center = (0,0,0.35)
+          size (12,12,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+          dielectric constant epsilon diagonal = (4.88852,4.88852,4.57104)
+     block, center = (0,0,0)
+          size (6,6,0.3)
+          axes (1,0,0), (0,1,0), (0,0,1)
+time for set_epsilon = 0.218961 s
+-----------
+MPB solved for frequency_1(1.27331,0,0) = 0.687269 after 30 iters
+MPB solved for frequency_1(1.1796,0,0) = 0.64295 after 13 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 8 iters
+MPB solved for frequency_1(1.17989,0,0) = 0.643087 after 1 iters
+on time step 461 (time=23.05), 0.00868292 s/step
+on time step 1683 (time=84.15), 0.00327415 s/step
+on time step 2882 (time=144.1), 0.00333614 s/step
+on time step 4088 (time=204.4), 0.00331949 s/step
+on time step 5293 (time=264.65), 0.00332166 s/step
+on time step 6483 (time=324.15), 0.00336211 s/step
+on time step 7680 (time=384), 0.00334407 s/step
+on time step 8882 (time=444.1), 0.00333016 s/step
+on time step 10070 (time=503.5), 0.00336861 s/step
+on time step 11273 (time=563.65), 0.00332767 s/step
+on time step 12478 (time=623.9), 0.00331964 s/step
+on time step 13686 (time=684.3), 0.0033141 s/step
+on time step 14880 (time=744), 0.00335085 s/step
+run 0 finished at t = 777.5500000000001 (15551 timesteps)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+MPB solved for frequency_1(0.643087,0,0) = 0.376036 after 22 iters
+MPB solved for frequency_1(1.14714,0,0) = 0.626404 after 15 iters
+MPB solved for frequency_1(1.18213,0,0) = 0.643062 after 12 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 5 iters
+MPB solved for frequency_1(1.18219,0,0) = 0.643087 after 1 iters
+Dominant planewave for band 1: (1.182187,-0.000000,0.000000)
+    line1_in1: objective 0.861467 overlap 0.861467 |a| [3.7964, 5.6978] (55 s forward)
+  -> total 2.843746 | |g_rho| 1.926e-02 | step predicts +0.041517 to first order | own beta 3.200: 2.862137 (gain +0.018391) | density moved 6449 of 22500 px, max 0.0321 | now {'mean': 0.6121166083953073, 'fraction_grey': 0.20586666666666667, 'min': 0.0, 'max': 1.0} | 651 s
+  final: the last step's own-beta score (same map, same beta)
+  -> final total 2.862137
+total 651 s
+
+Elapsed run time = 651.4334 s
+{
+    "log_history": []
+}
