@@ -17,6 +17,9 @@ past a failure. Without `--push` it only reports.
     python check_measurement_commit.py --message-file m   # check a message before it is committed
     python check_measurement_commit.py --step 19          # check an older step than the last
 
+`refusal_matrix.py` breaks one claim at a time and requires this script to refuse it, so a pattern,
+a direction word or a count cannot regress unnoticed.
+
 Exit status: 0 every check held (and the push, if asked, succeeded); 1 a check failed and
 nothing was pushed; 2 the push itself failed.
 """
@@ -91,6 +94,10 @@ def derive(record, epochs):
     }
     if len(held) > 1:
         facts["ratio_first"] = ratio[held[0]]
+        # The slot block's endpoints are the held run's, not the latest step's: once the anneal
+        # starts those are different ratios, and pairing this step's with the held run's last
+        # step would be a number no step ever had.
+        facts["ratio_last"] = ratio[held[-1]]
         facts["fall_min"] = min(pct for _, pct in falls)
         facts["fall_max"] = max(pct for _, pct in falls)
         first = by_step(entries)[held[0]]
@@ -199,11 +206,11 @@ def quoted_numbers(facts):
     step, entry = facts["step"], facts["entry"]
     quoted = [
         ("ratio", "%.3f" % facts["ratio"]),
-        ("ratio fall", "%.1f%%" % (100 * (1 - facts["ratio"] / facts["ratio_prev"]))),
+        ("ratio change", "%.1f%%" % abs(100 * (1 - facts["ratio"] / facts["ratio_prev"]))),
         ("gain", "%+.6f" % facts["gain"]),
         ("prediction", "%+.6f" % facts["prediction"]),
-        ("gain rate", "%.1f%%" % (100 * (1 - facts["gain"] / facts["gain_prev"]))),
-        ("prediction rate", "%.1f%%" % (100 * (1 - facts["prediction"] / facts["prediction_prev"]))),
+        ("gain rate", "%.1f%%" % abs(100 * (1 - facts["gain"] / facts["gain_prev"]))),
+        ("prediction rate", "%.1f%%" % abs(100 * (1 - facts["prediction"] / facts["prediction_prev"]))),
         ("objective in", "%.6f" % entry["objective_total"]),
         ("objective out", "%.6f" % entry["own_beta"]["objective_total"]),
         ("pixels", str(entry["density_changed_pixels"])),
@@ -234,19 +241,22 @@ def slot_checks(source_text, facts, failures):
     first, last = facts["held"][0], facts["held"][-1]
     want = {
         "ratio": ["%.3f at step %d" % (facts["ratio_first"], first),
-                  "%.3f at step %d" % (facts["ratio"], last),
+                  "%.3f at step %d" % (facts["ratio_last"], last),
                   "%.1f%%-%.1f%%" % (facts["fall_min"], facts["fall_max"])],
         "spread": ["%.2f-%.2f" % (facts["spread_low"], facts["spread_high"]),
                    "%.3f-%.3f" % (facts["spread_rise_low"], facts["spread_rise_high"])
                    if facts["spread_rise_low"] is not None else "%.2f-%.2f" % (0, 0)],
         "mechanism": ["%.1f%% against %.1f%% on step" % (
-                          100 * (1 - facts["gain"] / facts["gain_prev"]),
-                          100 * (1 - facts["prediction"] / facts["prediction_prev"])),
+                          abs(100 * (1 - facts["gain"] / facts["gain_prev"])),
+                          abs(100 * (1 - facts["prediction"] / facts["prediction_prev"]))),
                       str(facts["pixels_first"]), str(facts["entry"]["density_changed_pixels"]),
                       "%.3f" % facts["grey_first"], "%.3f" % facts["entry"]["density"]["fraction_grey"],
                       "%.1f%% a step" % (100 * (1 - facts["entry"]["density_changed_pixels"] / facts["pixels_prev"]))],
         "climb": ["%.6f" % facts["objective_start"], "%.6f" % facts["entry"]["own_beta"]["objective_total"],
                   "%.3e" % facts["gradient_start"], "%.3e" % facts["entry"]["gradient_norm"]],
+        # its numbers are the count claims below, but the line itself has to be there: a deleted
+        # remaining line dropped its counts out of the check without saying so.
+        "remaining": [],
     }
     for name, strings in want.items():
         if name not in block:
@@ -266,6 +276,7 @@ CLAIMS = [
     (r"(\w+|\d+)\s+steps\s+measured", "steps measured", lambda f: len(f["held"])),
     (r"(\w+|\d+)\s+held\s+steps?\b", "held steps", lambda f: len(f["held"])),
     (r"(\w+|\d+)\s+steps\s+in\s+all", "steps in all", lambda f: f["remaining"]),
+    (r"(\w+|\d+)\s+steps\s+left", "steps left", lambda f: f["remaining"]),
     (r"(?:records?|holds)\s+(\w+|\d+)\s+steps", "recorded steps", lambda f: len(f["steps"])),
     (r"(\w+|\d+)\s+rising-beta\s+steps", "rising-beta steps", lambda f: f["spread_rise_count"]),
 ]
@@ -285,10 +296,19 @@ def count_checks(text, facts, failures, where):
 
 # A presence check cannot see a wrong-but-plausible value: "ratio falls to 0.355" quotes a real
 # ratio, just not this step's. These claims read the value out of the sentence and compare it.
+# Direction is a fact too: once the anneal starts the ratio can rise, so a step that rises and says
+# "falls" is refused, and the word is recomputed from the two ratios rather than taken on trust.
+def direction(facts):
+    """The verb the ratio's own two values earn."""
+    return "rises" if facts["ratio"] > facts["ratio_prev"] else "falls"
+
+
 POSITIONAL = [
-    (r"ratio falls to (\d+(?:\.\d+)?)", "ratio", lambda f: ("%.3f" % f["ratio"],)),
-    (r"(\d+(?:\.\d+)?)% below step (\d+)'s (\d+(?:\.\d+)?)", "fall against the previous step",
-     lambda f: ("%.1f" % (100 * (1 - f["ratio"] / f["ratio_prev"])), str(f["step"] - 1),
+    (r"ratio (falls|rises) to (\d+(?:\.\d+)?)", "ratio",
+     lambda f: (direction(f), "%.3f" % f["ratio"])),
+    (r"(\d+(?:\.\d+)?)% (below|above) step (\d+)'s (\d+(?:\.\d+)?)", "change against the previous step",
+     lambda f: ("%.1f" % abs(100 * (1 - f["ratio"] / f["ratio_prev"])),
+                "below" if direction(f) == "falls" else "above", str(f["step"] - 1),
                 "%.3f" % f["ratio_prev"])),
     (r"gain of ([+-]\d+(?:\.\d+)?) against ([+-]\d+(?:\.\d+)?) predicted", "gain and prediction",
      lambda f: ("%+.6f" % f["gain"], "%+.6f" % f["prediction"])),

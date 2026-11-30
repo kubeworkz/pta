@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Exercise the gate's own refusals, so a claim pattern or a count cannot silently regress.
+
+`check_measurement_commit.py` is only worth its refusals. Each one was written against a message
+that broke it once: a rising step called a fall, an old ratio quoted for this step, "ten falls" for
+nine. This script recomposes a message that must pass, then breaks one thing at a time and requires
+the refusal -- and the right refusal, not merely some refusal.
+
+Nothing here is hardcoded to one step: the fixture is composed from the record, and the claim
+patterns, direction words and counts are read out of the gate itself, so a step 22 run exercises
+step 22 and a claim added later is covered the moment it is listed in CLAIMS.
+
+The fixture message states every number the gate requires in its own sentence. Nothing is appended
+to satisfy a quote: a number the gate newly requires must be phrased here, or the run reports the
+fixture as missing it rather than dressing the message to pass. The gate's other leg -- the
+docstring table and the held-phase slot block -- is broken the same way, one row or one slot line
+at a time, since those are what a commit restates and what a step edit can quietly get wrong.
+
+    python refusal_matrix.py                 # exit 0 every case behaved, 1 a case regressed
+
+A claim the gate checks but the fixture never states is reported as uncovered rather than passed:
+an unexercised pattern is the thing this script exists to find.
+"""
+
+import importlib.util
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "check_measurement_commit", os.path.join(HERE, "check_measurement_commit.py"))
+C = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(C)
+
+NUMBERS = {value: word for word, value in C.WORDS.items()}
+
+
+def facts_for(step=None, record=None):
+    """The gate's facts for the last recorded step (or an earlier one), as main() builds them."""
+    record = record or C.load(os.path.join(HERE, C.RECORD))
+    if step is not None:
+        record = dict(record, epochs=[entry for entry in record["epochs"] if entry["step"] <= step])
+    with open(os.path.join(HERE, C.SOURCE), encoding="utf-8") as handle:
+        epochs = C.epochs_constant(handle.read())
+    facts = C.derive(record, epochs)
+    facts["record"] = record
+    return facts
+
+
+def compose(facts):
+    """A message that quotes every number the gate wants, in every sentence shape it reads."""
+    entry = facts["entry"]
+    step, previous = facts["step"], facts["step"] - 1
+    verb = C.direction(facts)
+    across = "above" if verb == "rises" else "below"
+    change = abs(100 * (1 - facts["ratio"] / facts["ratio_prev"]))
+    lines = [
+        "Step %d at beta %.3f and lr %s." % (step, entry["beta"], "%g" % entry["lr"]),
+        "The ratio %s to %.3f, %.1f%% %s step %d's %.3f."
+        % (verb, facts["ratio"], change, across, previous, facts["ratio_prev"]),
+        "The gain of %+.6f against %+.6f predicted is %.1f%% off step %d's, the prediction %.1f%%."
+        % (facts["gain"], facts["prediction"], abs(100 * (1 - facts["gain"] / facts["gain_prev"])),
+           previous, abs(100 * (1 - facts["prediction"] / facts["prediction_prev"]))),
+        "The objective goes %.6f in at beta %.3f and climbs to %.6f."
+        % (entry["objective_total"], entry["beta"], entry["own_beta"]["objective_total"]),
+        "|g_rho| %.3e is %.1f%% below step %d's, the step touched %d of 22500 pixels, %.1f%% fewer"
+        % (entry["gradient_norm"], 100 * (1 - entry["gradient_norm"] / facts["gradient_prev"]),
+           previous, entry["density_changed_pixels"],
+           100 * (1 - entry["density_changed_pixels"] / facts["pixels_prev"])),
+        "than step %d's, fraction_grey %.3f against %.3f, %.0f s and %.1f s in the record, map step%d.npz."
+        % (previous, entry["density"]["fraction_grey"], facts["grey_first"], entry["seconds"],
+           facts["record"]["seconds_total"], previous),
+        "The held spread was %.2f-%.2f over pixels %d."
+        % (facts["spread_low"], facts["spread_high"], facts["pixels_first"]),
+    ]
+    claims = "The record holds %d steps, %s steps measured at the held beta, %s held steps, %s falls, %s steps left, %s steps in all." % (
+        len(facts["steps"]), NUMBERS[len(facts["held"])], NUMBERS[len(facts["held"])],
+        NUMBERS[len(facts["falls"])], NUMBERS[facts["remaining"]], NUMBERS[facts["remaining"]])
+    if facts.get("spread_rise_count") is not None:
+        claims = claims.replace(
+            "held steps", "held steps, %s rising-beta steps"
+            % NUMBERS[facts["spread_rise_count"]])
+    lines.append(claims)
+    return " ".join(lines)
+
+
+def table_for(facts):
+    """The docstring table's expected cells for the recorded steps, as main() builds them."""
+    return {
+        entry["step"]: (round(entry["beta"], 3), round(entry["first_order_prediction"], 6),
+                        round(entry["own_beta"]["objective_total"] - entry["objective_total"], 6),
+                        round((entry["own_beta"]["objective_total"] - entry["objective_total"])
+                              / entry["first_order_prediction"], 3),
+                        float("%.3e" % entry["gradient_norm"]))
+        for entry in facts["record"]["epochs"]}
+
+
+def doc_failures(text, facts):
+    """What main() would collect from the docstring: its table rows and its slot block."""
+    failures = []
+    C.table_checks(text, dict(facts, table=table_for(facts)), failures)
+    C.slot_checks(text, facts, failures)
+    return failures
+
+
+def row_match(source, step):
+    """The docstring table row for a step."""
+    for match in C.TABLE_ROW.finditer(source):
+        if int(match.group(1)) == step:
+            return match
+    raise AssertionError("the docstring table has no row for step %d" % step)
+
+
+def swap(source, match, group, value):
+    """The source with one captured cell of one table row replaced."""
+    start, end = match.span(group)
+    return source[:start] + value + source[end:]
+
+
+def stated(facts):
+    """The count sentences the fixture writes, each with the number it means."""
+    word = lambda n: NUMBERS.get(n, str(n))
+    phrases = [("held steps", "%s held steps" % word(len(facts["held"])), len(facts["held"])),
+               ("steps measured", "%s steps measured" % word(len(facts["held"])), len(facts["held"])),
+               ("falls", "%s falls" % word(len(facts["falls"])), len(facts["falls"])),
+               ("steps left", "%s steps left" % word(facts["remaining"]), facts["remaining"]),
+               ("steps in all", "%s steps in all" % word(facts["remaining"]), facts["remaining"]),
+               ("record holdings", "holds %d steps" % len(facts["steps"]), len(facts["steps"]))]
+    if facts.get("spread_rise_count") is not None:
+        phrases.append(("rising-beta steps",
+                        "%s rising-beta steps" % word(facts["spread_rise_count"]),
+                        facts["spread_rise_count"]))
+    return phrases
+
+
+def checks(text, facts):
+    failures = []
+    C.number_checks(text, facts, failures, where="message", required=True)
+    return failures
+
+
+def replace_once(text, old, new):
+    assert text.count(old) == 1, "fixture should state %r exactly once" % old
+    return text.replace(old, new)
+
+
+RESULTS = []
+
+
+def report(label, got, expect, reason, needle):
+    right = expect == "pass" or (needle is not None and needle in reason)
+    ok = got == expect and right
+    RESULTS.append((label, ok))
+    print("%s %-44s -> %-6s %s" % ("OK  " if ok else "MISS", label, got, reason[:86]))
+    return ok
+
+
+def run(label, text, facts, expect, needle=None):
+    failures = checks(text, facts)
+    return report(label, "pass" if not failures else "refuse", expect, " | ".join(failures), needle)
+
+
+def run_doc(label, source, facts, expect, needle=None):
+    failures = doc_failures(source, facts)
+    return report(label, "pass" if not failures else "refuse", expect, " | ".join(failures), needle)
+
+
+def main():
+    facts = facts_for()
+    step, previous = facts["step"], facts["step"] - 1
+    verb = C.direction(facts)
+    opposite = "falls" if verb == "rises" else "rises"
+    across = "above" if verb == "rises" else "below"
+    other_across = "below" if across == "above" else "above"
+    change = abs(100 * (1 - facts["ratio"] / facts["ratio_prev"]))
+    base = compose(facts)
+    with open(os.path.join(HERE, C.SOURCE), encoding="utf-8") as handle:
+        source = handle.read()
+    print("fixture: step %d, ratio %s to %.3f (%+.4f against step %d)\n"
+          % (step, verb, facts["ratio"], facts["ratio"] - facts["ratio_prev"], previous))
+
+    # Every quote the gate requires has to be phrased by the fixture itself: a newly required
+    # number must be written into a sentence, not pasted on to satisfy the substring search.
+    quoted = C.quoted_numbers(facts)
+    missing = [label for label, string in quoted if C.norm(string) not in C.norm(base)]
+    report("fixture states every required quote", "pass" if not missing else "missing", "pass",
+           ", ".join(missing) or "all %d quoted" % len(quoted), None)
+
+    run("composed message", base, facts, "pass")
+    run("ratio direction reversed", replace_once(base, "ratio %s to" % verb, "ratio %s to" % opposite),
+        facts, "refuse", "ratio says")
+    run("ratio quoted for another step",
+        replace_once(base, "%s to %.3f" % (verb, facts["ratio"]), "%s to %.3f" % (verb, facts["ratio_prev"])),
+        facts, "refuse", "does not quote ratio")
+    run("ratio rounded to two figures",
+        replace_once(base, "%s to %.3f" % (verb, facts["ratio"]), "%s to %.2f" % (verb, facts["ratio"])),
+        facts, "refuse", "ratio says")
+    run("comparison direction reversed",
+        replace_once(base, "%.1f%% %s step" % (change, across), "%.1f%% %s step" % (change, other_across)),
+        facts, "refuse", "change against the previous step says")
+    run("percentage of the previous step",
+        replace_once(base, "%.1f%% %s step" % (change, across),
+                     "%.1f%% %s step" % (abs(100 * (1 - facts["ratio_prev"] / facts["ratio_prev"])) or 1.0, across)),
+        facts, "refuse", "change against the previous step says")
+
+    # Every claim shape the gate knows, taken from CLAIMS rather than listed here: bumping the count
+    # in the fixture must be refused by that claim's own name.
+    for pattern, label, want in C.CLAIMS:
+        hit = None
+        for match in re.finditer(pattern, base):
+            if C.number(match.group(1)) is not None:  # "the ratio falls" is prose, not a count
+                hit = match
+                break
+        if hit is None:
+            RESULTS.append(("claim %r uncovered" % label, False))
+            print("MISS claim %-36r -> the fixture never states it" % label)
+            continue
+        value = C.number(hit.group(1))
+        bumped = base[:hit.start(1)] + str(value + 1) + base[hit.end(1):]
+        run("claim %r says %d not %d" % (label, value + 1, value), bumped, facts, "refuse",
+            "for %s" % label)
+        shrunk = base[:hit.start(1)] + str(max(value - 1, 0)) + base[hit.end(1):]
+        if value > 0:
+            run("claim %r says %d not %d" % (label, value - 1, value), shrunk, facts, "refuse",
+                "for %s" % label)
+
+    # A claim deleted from CLAIMS would leave its sentence unchecked and unreported, so the shapes
+    # this fixture deliberately states are required to be matched by some pattern, with the value
+    # that pattern derives.
+    for label, phrase, value in stated(facts):
+        if phrase not in base:
+            RESULTS.append(("shape %r" % label, False))
+            print("MISS %-44s -> the fixture never states %r" % (label, phrase))
+            continue
+        covered = [want(facts) for pattern, _, want in C.CLAIMS
+                   if re.search(pattern, phrase) and C.number(re.search(pattern, phrase).group(1)) == value]
+        ok = bool(covered)
+        RESULTS.append(("shape %r" % label, ok))
+        print("%s %-44s -> %-6s the fixture states %r and a pattern reads it as %s"
+              % ("OK  " if ok else "MISS", label, "covered" if ok else "unread", phrase,
+                 covered or "nothing"))
+
+    # The gate's other leg is the docstring: its table restates every recorded step and its slot
+    # block restates the held run. Both are broken here one cell or one slot line at a time, with
+    # every value taken from the record, so the case follows the step rather than a fixed number.
+    run_doc("docstring as committed", source, facts, "pass")
+    row = row_match(source, step)
+    run_doc("table row %d's measured value off" % step,
+            swap(source, row, 4, "%.6f" % (float(row.group(4)) + 0.001)), facts, "refuse",
+            "docstring table row %d: " % step)
+    run_doc("table row %d's ratio off" % step,
+            swap(source, row, 5, "%.3f" % (float(row.group(5)) + 0.001)), facts, "refuse",
+            "docstring table row %d: " % step)
+    run_doc("table row beyond the record",
+            swap(source, row, 1, str(step + 1)), facts, "refuse",
+            "docstring table row %d is not in the record" % (step + 1))
+    run_doc("table row deleted", source.replace(row.group(0) + "\n", "", 1), facts, "refuse",
+            "docstring table has")
+
+    first, last = facts["held"][0], facts["held"][-1]
+    if facts["ratio"] != facts["ratio_last"]:  # vacuous while the last step is the held run's last
+        run_doc("ratio slot pairs this step's ratio with the held run's last step",
+                replace_once(source, "%.3f at step %d" % (facts["ratio_last"], last),
+                             "%.3f at step %d" % (facts["ratio"], last)),
+                facts, "refuse", "slot 'ratio'")
+    run_doc("ratio slot's fall range off",
+            replace_once(source, "%.1f%%-%.1f%%" % (facts["fall_min"], facts["fall_max"]),
+                         "%.1f%%-%.1f%%" % (facts["fall_min"], facts["fall_max"] + 0.5)),
+            facts, "refuse", "slot 'ratio'")
+    run_doc("spread slot's held range off",
+            replace_once(source, "%.2f-%.2f" % (facts["spread_low"], facts["spread_high"]),
+                         "%.2f-%.2f" % (facts["spread_low"] - 0.01, facts["spread_high"])),
+            facts, "refuse", "slot 'spread'")
+    gain_rate = abs(100 * (1 - facts["gain"] / facts["gain_prev"]))
+    prediction_rate = abs(100 * (1 - facts["prediction"] / facts["prediction_prev"]))
+    run_doc("mechanism slot's gain rate off",
+            replace_once(source, "%.1f%% against" % gain_rate, "%.1f%% against" % (gain_rate + 0.1)),
+            facts, "refuse", "slot 'mechanism'")
+    run_doc("mechanism slot's prediction rate off",
+            replace_once(source, "%.1f%% on step" % prediction_rate,
+                         "%.1f%% on step" % (prediction_rate + 0.1)),
+            facts, "refuse", "slot 'mechanism'")
+    run_doc("mechanism slot's pixel count off",
+            replace_once(source, "%d -> %d" % (facts["pixels_first"],
+                                               facts["entry"]["density_changed_pixels"]),
+                         "%d -> %d" % (facts["pixels_first"] + 1,
+                                       facts["entry"]["density_changed_pixels"])),
+            facts, "refuse", "slot 'mechanism'")
+    run_doc("climb slot's start objective off",
+            replace_once(source, "objective %.6f -> %.6f" % (
+                             facts["objective_start"], facts["entry"]["own_beta"]["objective_total"]),
+                         "objective %.6f -> %.6f" % (
+                             facts["objective_start"] + 0.001,
+                             facts["entry"]["own_beta"]["objective_total"])),
+            facts, "refuse", "slot 'climb'")
+    left = "%s steps left" % NUMBERS[facts["remaining"]]
+    run_doc("remaining slot count bumped",
+            replace_once(source, left, "%s steps left" % NUMBERS[facts["remaining"] + 1]),
+            facts, "refuse", "slot 'remaining'")
+    run_doc("remaining slot line deleted",
+            re.sub(r"^ {4}remaining\s{2,}.*\n", "", source, count=1, flags=re.MULTILINE),
+            facts, "refuse", "slot block has no 'remaining' line")
+
+    # Direction is a fact about two numbers, not a word to be trusted: both answers, from hand-made
+    # facts, so this holds even in a stretch where every recorded step moves the same way.
+    for label, ratio, ratio_prev, want in [
+            ("direction with the ratio up", 0.500, 0.400, "rises"),
+            ("direction with the ratio down", 0.300, 0.400, "falls"),
+            ("direction with the ratio level", 0.400, 0.400, "falls")]:
+        got = C.direction({"ratio": ratio, "ratio_prev": ratio_prev})
+        ok = got == want
+        RESULTS.append((label, ok))
+        print("%s %-44s -> %-6s want %r" % ("OK  " if ok else "MISS", label, got, want))
+
+    failed = [label for label, ok in RESULTS if not ok]
+    print("\n%d/%d cases behaved%s" % (len(RESULTS) - len(failed), len(RESULTS),
+                                       "" if not failed else "; regressed: " + ", ".join(failed)))
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
