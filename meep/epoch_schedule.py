@@ -21,9 +21,9 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Twelve steps are measured (steps 2-13). Steps 2-10 run at lr 0.05 with beta rising 2.333 ... 4.318;
-steps 11-13 are the schedule's break, where beta drops to the held 3.2 and lr to 0.03. Each step's
-gain is
+Thirteen steps are measured (steps 2-14). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
+4.318; steps 11-14 are the schedule's break, where beta drops to the held 3.2 and lr to 0.03. Each
+step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
 the step at this step's beta, and `own_beta` is the map *after* the step at the same beta, measured
@@ -51,6 +51,7 @@ twice, because the last step's own-beta score *is* the endpoint.
    11     3.200   +0.047408    0.034000   0.717                2.225e-2
    12     3.200   +0.045141    0.024078   0.533                2.157e-2
    13     3.200   +0.043970    0.021625   0.492                2.094e-2
+   14     3.200   +0.042812    0.020368   0.476                2.016e-2
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
 values were then filled in through the same field from the same maps, and the two sets agree to the
@@ -93,18 +94,21 @@ rather than explained. The run reproduced the map's forward total at 4.318 to si
 task list; it took eight solves and wrote nothing, being a throwaway script rather than a driver
 mode.
 
-Steps 12 and 13, at the same held settings, deepen that rather than settling. Step 12 measures
-+0.024078 against +0.045141 predicted -- ratio 0.533, 29.2% below step 11's gain, |g_rho| 2.225e-2
--> 2.157e-2 -- and step 13 measures +0.021625 against +0.043970, ratio 0.492 and a further 10.2%
-down, |g_rho| 2.094e-2. So the ratio falls at every held step where the rising-beta phase held
-0.91-1.01: the held phase buys about half of what first order promises, and the shortfall is still
-growing rather than settling at some floor. The updates are also getting more local -- pixels moved
-22143 -> 12363 -> 8540 of 22500 -- while the map keeps binarising (fraction_grey 0.325 -> 0.289 ->
-0.268 -> 0.220, mean 0.6136 -> 0.6119 -> 0.6118, min 0.0, max 1.0) and the objective at beta 3.2
-keeps climbing, 2.743675 -> 2.777675 -> 2.801753 -> 2.823378.
+Steps 12-14, at the same held settings, show the ratio falling but decelerating. Step 12 measures
++0.024078 against +0.045141 predicted (ratio 0.533, 29.2% below step 11's gain), step 13 +0.021625
+against +0.043970 (0.492, a further 10.2% down) and step 14 +0.020368 against +0.042812 (0.476, a
+further 5.8%). In ratio terms those falls are 25.6%, 7.8% and 3.3%, against 0.910-1.008 for the ten
+rising-beta steps: the held phase buys under half of what first order promises and the shortfall is
+converging rather than collapsing, with six held steps left (15-20) to say whether it levels off. The
+updates keep getting more local (pixels moved 22143 -> 12363 -> 8540 -> 7194 of 22500) while the map
+binarises (fraction_grey 0.289 -> 0.268 -> 0.220 -> 0.210, mean 0.6136 -> 0.6119 -> 0.6118 ->
+0.6121, min 0.0, max 1.0) and the objective at beta 3.2 keeps climbing, 2.777675 -> 2.801753 ->
+2.823378 -> 2.843746. |g_rho| keeps shrinking too (2.225e-2 -> 2.157e-2 -> 2.094e-2 -> 2.016e-2),
+and the gain shrinks faster than the prediction over the last step (-5.8% against -2.6%), which is
+what moves the ratio down.
 
 The schedule has fifteen continuation steps (11-25, `EPOCHS` = 25): ten at the held beta 3.2 with
-lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05. Step 13 leaves twelve
+lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05. Step 14 leaves eleven
 of them unmeasured.
 
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
