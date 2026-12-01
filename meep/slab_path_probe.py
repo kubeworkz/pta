@@ -72,17 +72,20 @@ the total, and for them the whole excitation is slab-delivered, however their ou
 
 The connected lane is decomposed by amputating its landing, which the build's own rule makes well
 defined: clearing the pattern under OUT_0's 0.8 um stub out to the 0.6 um limit makes the port
-floating (`--amputate out0`, and the probe refuses to run if the port still lands). The clearing
-removes the whole 0.6 um reach the build requires, not OUT_0's actual 0.2 um landing: alongside
-the landing it deletes 0.4 um of slab where nothing ever landed. The measured 2.1-5.4 % is
-therefore an upper bound on what the landing is worth, and the 96.0 % that survives is a lower
-bound on the slab's share -- the true landing lies between nothing and 5.4 %, and the true slab
-share above 96.0 %. The hole is cleared after the conic filter (and after `e1.project`), not
-before it: the conic filter has a finite footprint, so filtering a cleared hole would smear slab
-material back into it, and clearing a filtered map is not the filter of a hole. The amputated map
-is the build's filtered, projected map with a hole cut in it. The TFLN slab spans the whole cell
-and the access stubs are separate SiN blocks, so an amputated port keeps its stub on the slab, and
-its monitor then measures slab-delivered power only.
+floating (`--amputate out0`, and the probe refuses to run if the port still lands).
+`--amputate-reach` sets how deep that clearing goes. The 0.2 um the build calls OUT_0's landing is
+the depth at which its 0.1 um^2 test first passes, not where the pattern ends: `join_um2_at_reach`
+is 0.4800 um^2, the full 0.8 x 0.6 um footprint, so the 0.4 um beyond the landing is patterned
+SiN, and a cut at 0.2 um leaves the port landing again at 0.40 um. The two cuts therefore bracket
+the landing from both sides: 0.6 um floats the port and bounds the landing from above, 0.2 um
+removes only the strip the rule calls the landing and leaves the material behind it conducting,
+which bounds it from below. The hole is cleared after the conic filter (and after
+`e1.project`), not before it: the conic filter has a finite footprint, so filtering a cleared
+hole would smear slab material back into it, and clearing a filtered map is not the filter of
+a hole. The amputated map is the build's filtered, projected map with a hole cut in it.
+The TFLN slab spans the whole cell and the access stubs are separate SiN blocks, so an
+amputated port keeps its stub on the slab, and its monitor then measures slab-delivered
+power only.
 
     micromamba run -n meep python meep/slab_path_probe.py --from-map meep/epoch_schedule_continuation_10px_step26.npz --beta 5.0 --amputate out0 --compare meep/slab_path_step26.json --json meep/slab_path_step26_amputated.json
 
@@ -98,9 +101,32 @@ Four tasks, four workers, 1831-1847 s per task. With no SiN within 0.6 um of any
 
 So with every port floating by the build's own rule the four tasks still score 0.6407 / 0.7906 /
 0.6236 / 0.8307, 96.0% of the original summed objective: the 2.0 um monitors are collecting
-slab-delivered power. The one landing the chip does have is worth 2.1-5.4% of each task's
-objective, and 97.1% of the summed numerator magnitude survives without it. The 0.376 above is
-the floating lane's share of the numerator, not a slab fraction of the connected lane.
+slab-delivered power. 97.1% of the summed numerator magnitude survives without the landing. The
+0.376 above is the floating lane's share of the numerator, not a slab fraction of the connected
+lane.
+
+The other side of the bracket cuts only the 0.2 um the build reports as the landing:
+
+    micromamba run -n meep python meep/slab_path_probe.py --from-map meep/epoch_schedule_continuation_10px_step26.npz --beta 5.0 --amputate out0 --amputate-reach 0.2 --compare meep/slab_path_step26.json --json meep/slab_path_step26_landing02.json
+
+Four tasks, four workers, 1742-1786 s per task. OUT_0's edge fill falls to 0.000 and its stub lands
+again at 0.40 um on the pattern behind the strip (join@0.6 0.4800 -> 0.3200), so this port is not
+floating and what survives it still carries guided power:
+
+    task        |N| before  |N| after   overlap before -> after    change
+    line0_in0      1.5643     1.5288     0.659745 -> 0.650749      -1.4%
+    line0_in1      2.7708     2.7595     0.830982 -> 0.813582      -2.1%
+    line1_in0      2.7204     2.6629     0.637159 -> 0.630391      -1.1%
+    line1_in1      2.9131     2.8972     0.878523 -> 0.857716      -2.4%
+    summed         9.9685     9.8484     3.006409 -> 2.952438      -1.8%
+
+So the one landing the chip has is worth 1.1-2.4% of each task's objective from below and 2.1-5.4%
+from above; summed, 1.8% to 4.0%, and the objective surviving is 98.2% for the strip cut against
+96.0% with the port floating. The 2.2 points between them are the patterned SiN from 0.2 to 0.6 um
+inside the stub footprint, which the build's 0.1 um^2 test never asks for: deleting it as well
+takes the summed numerator from 9.8484 to 9.6801, a further 1.7%. The slab's share of the
+objectives is bracketed too, between the 96.0% measured with nothing in reach and the 98.2%
+measured with only the landing strip cut, so 96.0% remains its lower bound rather than its value.
 
 How local the experiment is: the untouched lane's numerator moves by at most 0.8% (1.0952 ->
 1.1034 on line0_in0, 1.9756 -> 1.9901 on line1_in0), so the difference is the landing's and not a
@@ -108,7 +134,10 @@ global field change. Lane 0's own numerator falls 6.5% on the two `in0` tasks bu
 the two `in1` tasks: there the landing was subtracting from that lane, and the objective falls
 through the relative phase of the two lanes instead. It is a difference, not an additive budget:
 |N| is complex, so the removed part does not sum with what survives, and the overlap also
-divides by |a| (lane 1 moves +0.7% to -0.5%, lane 0 -6.5% to +3.9%).
+divides by |a| (lane 1 moves +0.7% to -0.5%, lane 0 -6.5% to +3.9%). The strip cut is more local
+still: the untouched lane's numerator moves by at most 0.2% there (1.0952 -> 1.0965 on line0_in0,
+1.9756 -> 1.9775 on line1_in0), and lane 0 falls 2.7% on the two `in0` tasks while rising 1.9% on
+the two `in1` tasks, the same pattern at about two fifths of the size.
 """
 
 from __future__ import annotations
@@ -195,10 +224,14 @@ def amputate(projected: np.ndarray, ports, reach: float = STUB_REACH_UM) -> np.n
     `port_connection` calls a port floating when its 0.8 um stub reaches `reach` without
     sharing ``MIN_STUB_JOIN_UM2`` with the pattern, so clearing the pattern under the whole
     reach makes the port floating by the build's own rule and leaves the rest of the map
-    untouched. In `epoch1.build_simulation` the access stub is a separate SiN block that is
-    always present and the TFLN slab spans the whole cell, so an amputated port still has its
-    stub and still sits on the slab: what its monitor then measures is delivered through the
-    slab alone, because there is no SiN left for the guided path to land on.
+    untouched. A `reach` shallower than the build's 0.6 um limit clears only the depth the
+    build reports as the landing and leaves the pattern behind it, so the port can land again
+    on material deeper than `reach`: that is a deliberate sub-landing cut, and `main` reports
+    where the port then lands instead of refusing the run. In `epoch1.build_simulation` the
+    access stub is a separate SiN block that is always present and the TFLN slab spans the
+    whole cell, so an amputated port still has its stub and still sits on the slab: what its
+    monitor then measures is delivered through the slab alone, because there is no SiN left
+    for the guided path to land on.
     """
     out = np.array(projected, dtype=float, copy=True)
     nx, ny = out.shape
@@ -372,6 +405,10 @@ def main(argv=None) -> int:
                              "test is rebuilt by the current code")
     parser.add_argument("--amputate", default=None,
                         help="ports whose SiN landing to remove before the run, e.g. out0 or out0,in1")
+    parser.add_argument("--amputate-reach", type=float, default=STUB_REACH_UM,
+                        help="depth in um the amputation clears (default 0.6, the build's own "
+                             "limit); a shallower reach cuts only the landing the build reports "
+                             "and reports where the port lands behind it")
     parser.add_argument("--compare", type=Path, default=None,
                         help="a previous record on the same map and beta (un-amputated) whose raw "
                              "amplitudes are split against this amputated run")
@@ -383,15 +420,23 @@ def main(argv=None) -> int:
     projected = e1.project(e1.conic_filter(density, e1.FILTER_RADIUS / e1.PIXEL), beta=args.beta)
     amputated = [] if args.amputate is None else [p.strip() for p in args.amputate.split(",") if p.strip()]
     if amputated:
-        projected = amputate(projected, amputated)
+        projected = amputate(projected, amputated, reach=args.amputate_reach)
     connection = port_connection(projected)
+    still_lands = {}
     for name in amputated:
-        if connection[name]["connected"]:
+        if not connection[name]["connected"]:
+            continue
+        still_lands[name] = connection[name]["landing_um"]
+        if args.amputate_reach >= STUB_REACH_UM:
             raise SystemExit(
                 f"amputating {name} left the port connected at "
                 f"{connection[name]['landing_um']} um: the cleared reach does not cover the "
                 f"build's {STUB_REACH_UM} um limit"
             )
+    if still_lands:
+        print(f"  clearing {args.amputate_reach:.2f} um leaves "
+              + ", ".join(f"{k} landing at {v:.2f} um" for k, v in still_lands.items())
+              + ": the pattern behind the landing still feeds the stub")
 
     print(f"map {args.from_map.name} (after step {step}) projected at beta {args.beta:.2f} | "
           f"resolution {args.resolution:.0f} px/um | monitors {args.monitor_width:.1f} um "
@@ -498,8 +543,9 @@ def main(argv=None) -> int:
             "from_map": str(args.from_map), "step": step, "beta": args.beta,
             "resolution": args.resolution, "periods": args.periods,
             "monitor_width": args.monitor_width, "connection": connection,
-            "amputation": {"ports": amputated, "reach_um": STUB_REACH_UM,
-                           "split": split} if amputated else None,
+            "amputation": {"ports": amputated, "reach_um": args.amputate_reach,
+                           "still_lands_um": still_lands, "split": split}
+                          if amputated else None,
             "tasks": summary, "raw": records,
         }, indent=1))
         print(f"  -> wrote {args.json}")
