@@ -98,17 +98,59 @@ def technology(cfg: AcceleratorConfig) -> pf.Technology:
 
 
 def install(cfg: AcceleratorConfig) -> pf.Technology:
-    """Make this technology the process-wide default and return it.
+    """Make this technology the process-wide default, and check that it took.
 
-    ``pf.Port(..., spec="SiN")`` resolves port specifications against
-    ``photonforge.config.default_technology``, so the default has to be installed before any
-    component is built.
+    Components are built with an explicit ``technology=`` and ports with a
+    :class:`photonforge.PortSpec`, so neither depends on the default any more. PhotonForge
+    still resolves layer, path and extrusion defaults through
+    ``photonforge.config.default_technology``, so it has to be ours before the first
+    component exists; :func:`require_installed` is the check that it is.
     """
     tech = technology(cfg)
     pf.config.default_technology = tech
+    require_installed(cfg)
     return tech
+
+
+def require_installed(cfg: AcceleratorConfig) -> pf.Technology:
+    """This configuration's technology, or a failure naming the missing :func:`install`.
+
+    A tree that never called :func:`install` used to surface as ``ValueError: Port
+    specification name not found in technology`` from the first :class:`pf.Port`, because
+    a port carrying ``spec="SiN"`` was looked up in PhotonForge's basic default (which
+    knows ``CPW``, ``Rib`` and ``Strip`` only). Every block component starts here, so a
+    forgotten install fails on the spot with that reason instead of after a solve.
+    """
+    tech = technology(cfg)
+    installed = pf.config.default_technology
+    if getattr(installed, "name", None) != tech.name:
+        raise RuntimeError(
+            f"pdk.install(cfg) was not called: the default technology is "
+            f"{getattr(installed, 'name', installed)!r}, not {tech.name!r}"
+        )
+    if PORT_SPEC not in tech.ports:
+        raise RuntimeError(
+            f"technology {tech.name!r} has no {PORT_SPEC!r} port specification"
+        )
+    return tech
+
+
+def _port_spec(cfg: AcceleratorConfig) -> pf.PortSpec:
+    """The SiN port specification of *this* configuration's technology.
+
+    Passed as an object rather than the name ``"SiN"``: a bare name is resolved against the
+    process-wide default technology, which is a different object (and in a run that skipped
+    :func:`install`, a different technology) from the one the component is built with.
+    """
+    tech = technology(cfg)
+    try:
+        return tech.ports[PORT_SPEC]
+    except KeyError:  # pragma: no cover - guarded by require_installed
+        raise RuntimeError(
+            f"technology {tech.name!r} has no {PORT_SPEC!r} port specification"
+        ) from None
 
 
 def port(cfg: AcceleratorConfig, center, direction: float, name: str | None = None) -> pf.Port:
     """Create a SiN strip port; ``direction`` is the angle of power entering the device."""
-    return pf.Port(center=center, input_direction=direction, spec=PORT_SPEC)
+    return pf.Port(center=center, input_direction=direction, spec=_port_spec(cfg))

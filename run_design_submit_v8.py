@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -43,6 +44,30 @@ tidy3d_dir.mkdir(parents=True, exist_ok=True)
 pdk.install(cfg)
 history_path = tidy3d_dir / "design_v8_history.hdf5"
 
+
+def gds_preflight(config) -> None:
+    """Build the post-solve GDS stage from the initial density, before any credits are spent.
+
+    The v8 run solved its adjoint steps and only then died in ``blocks.freeform_core``, on a
+    port path that no earlier stage had touched. The chain that failed -- density to
+    polygons, core component, GDS -- costs nothing, so it runs here against the pass's own
+    starting density: a port, layer or technology path that cannot be built fails in seconds
+    instead of after the last paid epoch.
+    """
+    density0 = t3d.design_initial_density(config)
+    core0 = build_core(config, density=density0, backend="tidy3d")
+    polygons0 = polygons.density_to_polygons(density0, config)
+    component0, landings0 = blocks.freeform_core(config, core0, polygons0, config.freqs_hz)
+    with tempfile.TemporaryDirectory() as scratch:
+        gds0 = layout_module.export_gds(component0, Path(scratch) / "preflight_core.gds")
+        gds_bytes = gds0.stat().st_size
+    print(
+        f"pre-flight: GDS stage builds from the initial density -- {len(polygons0)} polygons, "
+        f"stub landings {min(landings0.values()):.3f}-{max(landings0.values()):.3f} um, "
+        f"{gds_bytes} B GDS",
+        flush=True,
+    )
+
 core = build_core(cfg)
 design, objective = t3d.build_inverse_design(cfg, core.weights)
 t3d.validate_design(design)
@@ -54,6 +79,8 @@ print(
     flush=True,
 )
 print("tasks:", ", ".join(design.task_names), flush=True)
+
+gds_preflight(cfg)
 
 if os.environ.get("PTA_ESTIMATE_ONLY") == "1":
     probe = web.Job(simulation=design.simulations[0], task_name="pta_core_cost_probe")

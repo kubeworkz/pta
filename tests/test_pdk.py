@@ -1,0 +1,69 @@
+"""Where a forgotten ``pdk.install`` fails: the guard, not ``pf.Port``.
+
+The v8 adjoint run paid for its solved steps and only then died in
+``blocks.freeform_core`` with ``ValueError: Port specification name not found in
+technology``: ``pdk.port`` passed the name ``"SiN"``, PhotonForge resolved it against the
+process-wide default technology, and that tree had never installed its own. These tests lock
+both halves of the fix -- the port spec comes from the configured technology object, and a
+block refuses to build until that technology is the installed default.
+"""
+
+from __future__ import annotations
+
+import photonforge as pf
+import pytest
+import tidy3d as td
+
+from pta import blocks, pdk
+
+FOREIGN = "NOT_THE_PTA_TECHNOLOGY"
+
+
+@pytest.fixture
+def foreign_default():
+    """Make the process default a technology that is not the project's, then restore it.
+
+    Other tests install the project technology into this same process, so the un-installed
+    state is simulated rather than assumed: the previous default is saved, replaced by a
+    technology with neither the project's name nor an ``"SiN"`` port, and put back
+    afterwards. The guard compares names, so this is the state a run that skipped
+    ``pdk.install`` is in.
+    """
+    saved = pf.config.default_technology
+    pf.config.default_technology = pf.Technology(
+        FOREIGN,
+        "1.0",
+        layers={},
+        extrusion_specs=[],
+        ports={},
+        background_medium=td.Medium(permittivity=1.0),
+    )
+    try:
+        yield
+    finally:
+        pf.config.default_technology = saved
+
+
+def test_block_without_install_fails_in_the_guard(cfg, foreign_default):
+    """The old failure point is gone; the new one names the call that was skipped."""
+    # The name form is what used to break here. It still does -- that is the bug, kept
+    # visible so the test shows what the object form avoids.
+    with pytest.raises(ValueError, match="not found in technology"):
+        pf.Port(center=(0.0, 0.0), input_direction=0.0, spec=pdk.PORT_SPEC)
+
+    port = pdk.port(cfg, (0.0, 0.0), 0.0)
+    assert isinstance(port.spec, pf.PortSpec)
+    assert port.spec.width == pytest.approx(cfg.wg_width)
+
+    with pytest.raises(RuntimeError, match=r"pdk\.install\(cfg\) was not called") as info:
+        blocks.s_connector(cfg, "ROUTE_TEST", 100.0, 0.0, cfg.freqs_hz)
+    assert FOREIGN in str(info.value)
+    assert pdk.technology(cfg).name in str(info.value)
+
+
+def test_installed_block_builds(cfg):
+    """With the technology installed, the same block builds and carries it."""
+    tech = pdk.install(cfg)
+    route = blocks.s_connector(cfg, "ROUTE_TEST", 100.0, 0.0, cfg.freqs_hz)
+    assert route.technology.name == tech.name
+    assert set(route.ports) == {"A", "B"}

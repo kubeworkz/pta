@@ -105,7 +105,7 @@ def freeform_core(
     the design is not port-connected; a port with no island within the limit fails the
     build instead of shipping a floating waveguide.
     """
-    comp = pf.Component("FREEFORM_CORE")
+    comp = pf.Component("FREEFORM_CORE", technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     for points in polygons:
         comp.add(layer, pf.Polygon(points))
@@ -156,7 +156,7 @@ def freeform_core(
 
 def tfln_mzm(cfg: AcceleratorConfig, name: str, transmission: np.ndarray, freqs_hz: np.ndarray) -> pf.Component:
     """Push-pull TFLN Mach-Zehnder modulator with GSG travelling-wave electrodes."""
-    comp = pf.Component(name)
+    comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
     length = cfg.mod_length_um
@@ -224,7 +224,7 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
     downwards and exits on the left edge, with the ports ordered so the leftmost ring owns
     the highest port. That ordering keeps every drop path planar with no crossings.
     """
-    comp = pf.Component(name)
+    comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
     gap = cfg.drc_min_gap + 0.05  # 50 nm margin over the foundry rule
@@ -279,7 +279,7 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
 
 def homodyne_hybrid(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Component:
     """2x2 3 dB directional coupler acting as a 180 degree balanced homodyne hybrid."""
-    comp = pf.Component(name)
+    comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
     center_sep = width + cfg.drc_min_gap + 0.05
@@ -315,7 +315,7 @@ def lo_splitter(cfg: AcceleratorConfig, name: str, count: int, freqs_hz: np.ndar
     comb through per-hybrid fibre ports, which keeps the photonic layer crossing free. The
     splitter is DRC-checked and exported for the next revision.
     """
-    comp = pf.Component(name)
+    comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
     taper_len = 20.0
@@ -351,7 +351,7 @@ def s_connector(cfg: AcceleratorConfig, name: str, dx: float, dy: float, freqs_h
     Port ``A`` sits at the origin facing ``+x`` and port ``B`` at ``(dx, dy)`` facing ``-x``,
     so placing the reference at the start port lands ``B`` exactly on the target.
     """
-    comp = pf.Component(name)
+    comp = pf.Component(name, technology=pdk.require_installed(cfg))
     lead_in = min(60.0, 0.5 * max(dx, 1.0))
     path = pf.Path(origin=(0.0, 0.0), width=cfg.wg_width)
     path.segment(endpoint=(lead_in, 0.0))
