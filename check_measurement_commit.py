@@ -45,6 +45,11 @@ WORDS = dict(zip(
 NUMBERS = {value: word for word, value in WORDS.items()}
 
 
+def count_phrase(n, tail):
+    """A count the way the slot prose writes it: "one step left", "0 steps left"."""
+    return "%s step%s %s" % (NUMBERS.get(n, n), "" if n == 1 else "s", tail)
+
+
 def norm(text):
     """Collapse whitespace and price exponents so "1.563e-02" and "1.563e-2" compare equal."""
     text = re.sub(r"\s+", " ", text)
@@ -261,9 +266,11 @@ def slot_checks(source_text, facts, failures):
                       "%.1f%% a step" % (100 * (1 - facts["entry"]["density_changed_pixels"] / facts["pixels_prev"]))],
         "climb": ["%.6f" % facts["objective_start"], "%.6f" % facts["entry"]["own_beta"]["objective_total"],
                   "%.3e" % facts["gradient_start"], "%.3e" % facts["entry"]["gradient_norm"]],
-        # its numbers are the count claims below, but the line itself has to be there: a deleted
-        # remaining line dropped its counts out of the check without saying so.
-        "remaining": [],
+        # The line has to be there and state the count: a deleted remaining line dropped its counts
+        # out of the check without saying so, and at zero remaining an emptied line ("nothing
+        # scheduled") left no token for the count claims to read, so the smallest count was the one
+        # nothing checked.
+        "remaining": [count_phrase(facts["remaining"], "left")],
     }
     for name, strings in want.items():
         if name not in block:

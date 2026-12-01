@@ -226,10 +226,17 @@ def main():
         bumped = base[:hit.start(1)] + str(value + 1) + base[hit.end(1):]
         run("claim %r says %d not %d" % (label, value + 1, value), bumped, facts, "refuse",
             "for %s" % label)
-        shrunk = base[:hit.start(1)] + str(max(value - 1, 0)) + base[hit.end(1):]
         if value > 0:
+            shrunk = base[:hit.start(1)] + str(value - 1) + base[hit.end(1):]
             run("claim %r says %d not %d" % (label, value - 1, value), shrunk, facts, "refuse",
                 "for %s" % label)
+        else:
+            # At zero remaining there is no one-lower count to write, so a "value - 1" case would
+            # be skipped exactly where the count is smallest and the remaining claims are the only
+            # ones left. The word form is how the prose writes one, so a claim of one against none
+            # is exercised here under the claim's own label instead of dropping the case silently.
+            worded = base[:hit.start(1)] + "one" + base[hit.end(1):]
+            run("claim %r says one, not none" % label, worded, facts, "refuse", "for %s" % label)
 
     # A claim deleted from CLAIMS would leave its sentence unchecked and unreported, so the shapes
     # this fixture deliberately states are required to be matched by some pattern, with the value
@@ -313,6 +320,11 @@ def main():
     run_doc("remaining slot line deleted",
             re.sub(r"^ {4}remaining\s{2,}.*\n", "", source, count=1, flags=re.MULTILINE),
             facts, "refuse", "slot block has no 'remaining' line")
+    # A line that is there but has lost its count reads as prose and passed until the slot required
+    # the phrase: at zero remaining "nothing scheduled" was the whole claim, and nothing read it.
+    run_doc("remaining slot's count dropped from the line",
+            replace_once(source, left, "nothing scheduled"),
+            facts, "refuse", "slot 'remaining'")
 
     # Direction is a fact about two numbers, not a word to be trusted: both answers, from hand-made
     # facts, so this holds even in a stretch where every recorded step moves the same way.
