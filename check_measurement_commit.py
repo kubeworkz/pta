@@ -277,8 +277,10 @@ CLAIMS = [
     (r"([\w-]+|\d+)\s+falls\b", "falls", lambda f: len(f["falls"])),
     (r"([\w-]+|\d+)\s+steps\s+measured", "steps measured", lambda f: len(f["held"])),
     (r"([\w-]+|\d+)\s+held\s+steps?\b", "held steps", lambda f: len(f["held"])),
-    (r"([\w-]+|\d+)\s+steps\s+in\s+all", "steps in all", lambda f: f["remaining"]),
-    (r"([\w-]+|\d+)\s+steps\s+left", "steps left", lambda f: f["remaining"]),
+    # singular at the last step: the slot block writes "one step left", and a plural-only
+    # pattern would leave that count unmatched exactly when it is smallest.
+    (r"([\w-]+|\d+)\s+steps?\s+in\s+all", "steps in all", lambda f: f["remaining"]),
+    (r"([\w-]+|\d+)\s+steps?\s+left", "steps left", lambda f: f["remaining"]),
     (r"(?:records?|holds)\s+([\w-]+|\d+)\s+steps", "recorded steps", lambda f: len(f["steps"])),
     (r"([\w-]+|\d+)\s+rising-beta\s+steps", "rising-beta steps", lambda f: f["spread_rise_count"]),
 ]

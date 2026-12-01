@@ -48,6 +48,11 @@ def facts_for(step=None, record=None):
     return facts
 
 
+def plural(n, tail):
+    """A count the way the prose writes it: "one step left", "two steps left"."""
+    return "%s step%s %s" % (NUMBERS.get(n, str(n)), "" if n == 1 else "s", tail)
+
+
 def compose(facts):
     """A message that quotes every number the gate wants, in every sentence shape it reads."""
     entry = facts["entry"]
@@ -74,9 +79,10 @@ def compose(facts):
         "The held spread was %.2f-%.2f over pixels %d."
         % (facts["spread_low"], facts["spread_high"], facts["pixels_first"]),
     ]
-    claims = "The record holds %d steps, %s steps measured at the held beta, %s held steps, %s falls, %s steps left, %s steps in all." % (
+    claims = "The record holds %d steps, %s steps measured at the held beta, %s held steps, %s falls, %s, %s." % (
         len(facts["steps"]), NUMBERS[len(facts["held"])], NUMBERS[len(facts["held"])],
-        NUMBERS[len(facts["falls"])], NUMBERS[facts["remaining"]], NUMBERS[facts["remaining"]])
+        NUMBERS[len(facts["falls"])], plural(facts["remaining"], "left"),
+        plural(facts["remaining"], "in all"))
     if facts.get("spread_rise_count") is not None:
         claims = claims.replace(
             "held steps", "held steps, %s rising-beta steps"
@@ -124,8 +130,8 @@ def stated(facts):
     phrases = [("held steps", "%s held steps" % word(len(facts["held"])), len(facts["held"])),
                ("steps measured", "%s steps measured" % word(len(facts["held"])), len(facts["held"])),
                ("falls", "%s falls" % word(len(facts["falls"])), len(facts["falls"])),
-               ("steps left", "%s steps left" % word(facts["remaining"]), facts["remaining"]),
-               ("steps in all", "%s steps in all" % word(facts["remaining"]), facts["remaining"]),
+               ("steps left", plural(facts["remaining"], "left"), facts["remaining"]),
+               ("steps in all", plural(facts["remaining"], "in all"), facts["remaining"]),
                ("record holdings", "holds %d steps" % len(facts["steps"]), len(facts["steps"]))]
     if facts.get("spread_rise_count") is not None:
         phrases.append(("rising-beta steps",
@@ -294,9 +300,9 @@ def main():
                              facts["objective_start"] + 0.001,
                              facts["entry"]["own_beta"]["objective_total"])),
             facts, "refuse", "slot 'climb'")
-    left = "%s steps left" % NUMBERS[facts["remaining"]]
+    left = plural(facts["remaining"], "left")
     run_doc("remaining slot count bumped",
-            replace_once(source, left, "%s steps left" % NUMBERS[facts["remaining"] + 1]),
+            replace_once(source, left, plural(facts["remaining"] + 1, "left")),
             facts, "refuse", "slot 'remaining'")
     run_doc("remaining slot line deleted",
             re.sub(r"^ {4}remaining\s{2,}.*\n", "", source, count=1, flags=re.MULTILINE),
