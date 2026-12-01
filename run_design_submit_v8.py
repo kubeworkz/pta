@@ -24,6 +24,15 @@ from pathlib import Path
 
 sys.path.insert(0, "src")
 
+# Tidy3D's live display writes glyphs such as the upload arrow (U+2191), which cp1252 cannot
+# encode: with stdout redirected to a log on Windows the run died in rich's legacy renderer
+# after its task was already uploaded, unless the caller had set PYTHONIOENCODING. Take the
+# streams over as UTF-8 here, before tidy3d builds its console, so a logged run survives on
+# its own.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 import numpy as np
 
 CONFIG = Path.home() / ".config" / "tidy3d" / "config.toml"
