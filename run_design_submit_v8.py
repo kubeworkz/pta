@@ -91,12 +91,37 @@ print("tasks:", ", ".join(design.task_names), flush=True)
 
 gds_preflight(cfg)
 
+PROBE_NAME = "pta_core_cost_probe"
+
+
+def clear_probe_tasks() -> int:
+    """Delete the probe tasks earlier estimate runs left in the account.
+
+    A quote needs an uploaded task, so an estimate that kept its probe would leave one draft
+    behind per run; one interrupted between upload and delete leaves one too, which is how the
+    cp1252 console crash contributed. Clearing first, and deleting this run's probe when the
+    quote is read, leaves the account with none.
+    """
+    stale = [task for task in web.get_tasks() if task.get("taskName") == PROBE_NAME]
+    for task in stale:
+        web.delete(task["task_id"])
+    return len(stale)
+
+
 if os.environ.get("PTA_ESTIMATE_ONLY") == "1":
-    probe = web.Job(simulation=design.simulations[0], task_name="pta_core_cost_probe")
+    cleared = clear_probe_tasks()
+    if cleared:
+        print(f"estimate: cleared {cleared} probe task(s) from earlier runs", flush=True)
+    probe = web.Job(simulation=design.simulations[0], task_name=PROBE_NAME)
     probe.upload()
-    per_job = probe.estimate_cost()
+    task_id = probe.task_id
+    try:
+        per_job = probe.estimate_cost()
+    finally:
+        web.delete(task_id)
     print(f"estimate: {per_job} credits per simulation")
     print(f"          {per_job * len(design.simulations) * steps} credits for {steps} step(s)")
+    print(f"          probe task {task_id} deleted", flush=True)
     raise SystemExit(0)
 
 start_step = int(os.environ.get("PTA_START_STEP", "1"))
