@@ -21,7 +21,7 @@ record) -- +0.162944 measured against
 **+0.161721** predicted by `sum(g_rho * update)`, i.e. 0.8% apart. Every task rises (line0_in0
 0.367126, line0_in1 0.384892, line1_in0 0.336991, line1_in1 0.458481).
 
-Twenty-three steps are measured (steps 2-24). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
+Twenty-four steps are measured (steps 2-25). Steps 2-10 run at lr 0.05 with beta rising 2.333 ...
 4.318; from step 11 the schedule holds beta at 3.2 and lr at 0.03. Each step's gain is
 scored at *its own* beta, which is the only like-for-like way to set it against that step's
 first-order prediction. The record holds both halves of that: `objective_total` is the map *before*
@@ -61,6 +61,7 @@ twice, because the last step's own-beta score *is* the endpoint.
        22     4.000   +0.034929    0.012159   0.348                9.235e-3
     23     4.400   +0.025776    0.009125   0.354                6.996e-3
     24     4.800   +0.018850    0.006776   0.359                5.352e-3
+    25     5.000   +0.015225    0.005228   0.343                4.502e-3
 
 
 The own-beta scores in that table were first measured by separate scoring runs; the record's
@@ -111,12 +112,12 @@ values and predictions):
 
     ratio       0.717 at step 11 -> 0.329 at step 20, down at every held step, 3.3%-25.6% a step
     spread      0.33-0.53, against 0.910-1.008 for the nine rising-beta steps, so not converging
-    mechanism   on the anneal steps the gain and the prediction move together (25.7% against
-                26.9% on step 23) as beta rises, still reaching less of the map each time: pixels
-                moved 22143 -> 4279 and fraction_grey 0.289 -> 0.147, monotone in both, the pixel
-                drop now 3.7% a step
-    climb       objective 2.777675 -> 2.993017 (beta 3.2 then 4.8), |g_rho| 2.225e-2 -> 5.352e-3
-    remaining   the ten held steps are done; the anneal runs 21-25, one step left
+    mechanism   on the anneal steps the gain and the prediction move together (22.8% against
+                19.2% on step 24) as beta rises, still reaching less of the map each time: pixels
+                moved 22143 -> 4106 and fraction_grey 0.289 -> 0.129, monotone in both, the pixel
+                drop now 4.0% a step
+    climb       objective 2.777675 -> 2.999150 (beta 3.2 then 5.0), |g_rho| 2.225e-2 -> 4.502e-3
+    remaining   the ten held steps are done and so are the anneal's five, 0 steps left
 
 The schedule has fifteen continuation steps (11-25, `EPOCHS` = 25): ten at the held beta 3.2 with
 lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05.
