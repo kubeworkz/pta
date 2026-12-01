@@ -41,6 +41,10 @@ WORDS = dict(zip(
     list(range(1, 26))))
 
 
+# The counts read back the other way (9 -> "nine"), for slot prose that writes them as words.
+NUMBERS = {value: word for word, value in WORDS.items()}
+
+
 def norm(text):
     """Collapse whitespace and price exponents so "1.563e-02" and "1.563e-2" compare equal."""
     text = re.sub(r"\s+", " ", text)
@@ -245,7 +249,10 @@ def slot_checks(source_text, facts, failures):
                   "%.1f%%-%.1f%%" % (facts["fall_min"], facts["fall_max"])],
         "spread": ["%.2f-%.2f" % (facts["spread_low"], facts["spread_high"]),
                    "%.3f-%.3f" % (facts["spread_rise_low"], facts["spread_rise_high"])
-                   if facts["spread_rise_low"] is not None else "%.2f-%.2f" % (0, 0)],
+                   if facts["spread_rise_low"] is not None else "%.2f-%.2f" % (0, 0),
+                   # the rising-beta count is prose in this slot, and it sat at "ten" for nine steps
+                   "%s rising-beta steps" % NUMBERS.get(facts.get("spread_rise_count"), "")
+                   if facts.get("spread_rise_count") else ""],
         "mechanism": ["%.1f%% against %.1f%% on step" % (
                           abs(100 * (1 - facts["gain"] / facts["gain_prev"])),
                           abs(100 * (1 - facts["prediction"] / facts["prediction_prev"]))),
@@ -267,6 +274,7 @@ def slot_checks(source_text, facts, failures):
                 failures.append("slot %r does not quote %r" % (name, string))
     count_checks(block.get("remaining", ""), facts, failures, where="slot 'remaining'")
     count_checks(block.get("ratio", ""), facts, failures, where="slot 'ratio'")
+    count_checks(block.get("spread", ""), facts, failures, where="slot 'spread'")
 
 
 # Each claim names a count word (or numeral) beside a keyword, and the count the record

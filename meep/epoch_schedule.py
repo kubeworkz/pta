@@ -110,7 +110,7 @@ phase shows so far, as endpoints rather than per-step chains (the table above ho
 values and predictions):
 
     ratio       0.717 at step 11 -> 0.329 at step 20, down at every held step, 3.3%-25.6% a step
-    spread      0.33-0.53, against 0.910-1.008 for the ten rising-beta steps, so not converging
+    spread      0.33-0.53, against 0.910-1.008 for the nine rising-beta steps, so not converging
     mechanism   on the anneal steps the gain and the prediction move together (25.7% against
                 26.9% on step 23) as beta rises, still reaching less of the map each time: pixels
                 moved 22143 -> 4279 and fraction_grey 0.289 -> 0.147, monotone in both, the pixel

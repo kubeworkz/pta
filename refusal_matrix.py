@@ -278,6 +278,12 @@ def main():
             replace_once(source, "%.2f-%.2f" % (facts["spread_low"], facts["spread_high"]),
                          "%.2f-%.2f" % (facts["spread_low"] - 0.01, facts["spread_high"])),
             facts, "refuse", "slot 'spread'")
+    # The count in the spread slot is prose, so it needs the slot's own count check: "ten
+    # rising-beta steps" sat there while the record held nine before step 24's commit found it.
+    run_doc("spread slot's rising-beta count off",
+            replace_once(source, "%s rising-beta steps" % NUMBERS[facts["spread_rise_count"]],
+                         "%s rising-beta steps" % NUMBERS[facts["spread_rise_count"] + 1]),
+            facts, "refuse", "slot 'spread'")
     gain_rate = abs(100 * (1 - facts["gain"] / facts["gain_prev"]))
     prediction_rate = abs(100 * (1 - facts["prediction"] / facts["prediction_prev"]))
     run_doc("mechanism slot's gain rate off",
