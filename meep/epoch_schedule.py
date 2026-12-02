@@ -199,6 +199,21 @@ Two things this is not:
 * It is not a fabricable result. Nothing checks the 140 nm rule or the connectivity of the four
   port landings the way the notebook's `geometry_report` does, and no mask is exported.
 
+Three writes that lost a measurement quietly are refused now, so an `--append` run cannot erase a
+pass it did not measure and a plain write cannot replace a record it does not hold:
+
+* an `--append` plan that would recompute a step the record already stores a scoring pass on is
+  refused before the first solve, and on `--dry-run` as well, which is where a rerun is decided;
+* an `--append` write that would replace a scored step's entry with a stepless one is refused at
+  the write, which catches a pass another run stored while this one was solving;
+* a write without `--append` over a record that stores a pass is refused at startup too, because a
+  plain write replaces the record rather than merging and no step of the run restates the pass.
+
+The ways out are explicit, since a scoring pass is a measurement and not a number to re-derive:
+`--epochs 0 --append` scores the stored map again and restates the pass on its step, `--append`
+takes steps the record does not hold, a new `--json` path starts a record of its own, and removing
+the file says the record is being thrown away.
+
     micromamba run -n meep python meep/epoch_schedule.py --dry-run          # the schedule, no solves
     micromamba run -n meep python meep/epoch_schedule.py --epochs 2 --resolution 10
     micromamba run -n meep python meep/epoch_schedule.py --epochs 2 --resolution 10 --jobs 4
