@@ -1,0 +1,68 @@
+{
+  "record": "target_rescore_step40_thin",
+  "date": "2026-12-02",
+  "change": "epoch1.targets() now returns one Hadamard matrix 0.5*[[1,-1],[-1,1]] shared by both comb lines (per-line phi_ref kept as a global phase), instead of two independent random matrices 141% apart. The old pair is unrealizable: a passive core cannot match both.",
+  "existing_core_vs_new_target": {
+    "core": "meep/core_smatrix_step40_fix_thin.npz",
+    "1550_nm": {
+      "overlap": [
+        0.234,
+        0.877
+      ],
+      "matrix_residual": 0.727,
+      "ensemble_mvm": 3.998
+    },
+    "1555_nm": {
+      "overlap": [
+        0.232,
+        0.876
+      ],
+      "matrix_residual": 0.728,
+      "ensemble_mvm": 4.001
+    },
+    "mean_overlap": 0.555,
+    "old_target_mean_overlap": 0.722,
+    "why_low": "the core's transmission is nearly all-positive (|T| ~ [[0.69,0.38],[0.39,0.49]] with small element phases), while the Hadamard's first column is anti-phase, so that column only reaches 0.23; the second column already reaches 0.88."
+  },
+  "ceiling": {
+    "best_single_complex_matrix": [
+      [
+        0.49,
+        0.0739
+      ],
+      [
+        0.2131,
+        0.225
+      ]
+    ],
+    "matrix_residual_1550": 0.0016,
+    "matrix_residual_1555": 0.0016,
+    "per_line_gain": [
+      1.0,
+      0.9997
+    ],
+    "per_line_phase_rad": [
+      -2.999,
+      -2.767
+    ],
+    "reading": "the two lines differ by 0.23 rad of global phase and 0.03% of gain, not by a matrix change: the 23% Frobenius dispersion is a calibratable per-line phase. A single target is physically reachable at the 0.2% level by this core."
+  },
+  "gate_sanity": {
+    "synthetic_real_hadamard_core": {
+      "1550_nm": 0.0,
+      "1555_nm": 0.0
+    },
+    "step40_core_with_best_single_matrix_as_weights": {
+      "1550_nm": 1.4014,
+      "1555_nm": 3.354,
+      "note": "the stored weights are the real part of a complex matrix; verify and CoreModel.from_npz cast weights to float, so complex targets are not representable and the gate cannot see this ceiling."
+    },
+    "reading": "the gate, the 6x6 layout and the routing reproduce a real target exactly (0.00%), so the 140%/335% is the step-40 core's element phases, not the layout: the core implements a positive matrix, not a signed one."
+  },
+  "verdict": "the target change removes the impossible constraint and the 0.2% ceiling shows there is no dispersion barrier, so re-optimizing against the single real Hadamard target is the meaningful next step (option C): the objective and the gate agree for real targets. Expect 10-20 epochs at ~57 min each (9.5-19 h); the main work is flipping the first column's relative phase, not fighting dispersion.",
+  "caveats": [
+    "the recorded 40-epoch overlaps in meep/epoch_schedule_continuation_10px.json are against the old per-line targets and are not comparable to scores against the new target",
+    "the gate can only store real weights (core.py and verify.py cast to float); a complex target or characterized matrix is silently truncated, so that bug has to be fixed before any complex-target scoring",
+    "no EM run was made; the existing core's S-matrix is the only measurement used"
+  ]
+}

@@ -139,9 +139,21 @@ def seeded_density() -> np.ndarray:
 
 
 def targets() -> np.ndarray:
-    """The 0101 targets, identical to the notebook's WEIGHTS and PHI_REF."""
-    weights = np.random.default_rng(7).uniform(-0.5, 0.5, size=(K, N, N))
-    weights[1, 1, 1] *= -1.0
+    """The 0101 targets: one physically realizable matrix shared by every comb line.
+
+    This used to be two independent random matrices (seed 7, uniform +-0.5, one flipped
+    element), which differ by ``||W1 - W0|| / ||W0|| = 1.41`` while a passive core's own
+    line-to-line dispersion over the 5 nm comb is ``0.23``. No structure can realize both, so
+    the objective graded the core against a matrix it could never reach and the achievable
+    overlap was the 0.60-0.85 compromise. One Hadamard matrix (peak element 0.5, the chain's
+    own "uniform +-0.5 with one flipped element" made exact) is realizable at both lines; the
+    per-line ``phi_ref`` phase is a global phase that the LO lock absorbs, so it does not
+    change the overlap.
+    """
+    n = N
+    parity = (np.add.outer(np.arange(n), np.arange(n)) % 2).astype(float)
+    base = 0.5 * (1.0 - 2.0 * parity)          # n=2: [[0.5, -0.5], [-0.5, 0.5]]
+    weights = np.broadcast_to(base, (K, n, n)).copy()
     phi_ref = np.array([0.0, 0.35])[:K]
     return weights * np.exp(1j * phi_ref)[:, None, None]
 
