@@ -211,8 +211,10 @@ def recording_cases(record):
     This file otherwise only calls `total_checks`: a driver that stopped storing
     `seconds_scoring`, or one whose `write_record` carried a total instead of deriving it
     again, would leave every case here passing. The entries are the real record's, so the
-    steps are the ones the schedule writes; the records after that are synthetic, the way the
-    gate's cases are. Every sum is exact by construction (10.0 + 2.5), so the cases compare
+    steps are the ones the schedule writes -- step 25 already carries the pass the record
+    was fixed with, so the untimed case strips it from its copy, since what that call must
+    not add is the key and not a value the entry it copies may already hold. The records
+    after that are synthetic, the way the gate's cases are. Every sum is exact by construction (10.0 + 2.5), so the cases compare
     them with `==`, not the gate's 1e-9 relative bound.
     """
     D = driver()
@@ -226,7 +228,8 @@ def recording_cases(record):
     record_case("fit_own_beta stores the pass it times",
                 "seconds_scoring %r s on step %d" % (got, step), got == seconds)
 
-    live = {"epochs": [dict(entry)], "seconds_total": 0.0}
+    untimed = {key: value for key, value in entry.items() if key != "seconds_scoring"}
+    live = {"epochs": [dict(untimed)], "seconds_total": 0.0}
     D.fit_own_beta(live, step, 5.0, 3.5, {"step": step})
     got = "seconds_scoring" in live["epochs"][0]
     record_case("fit_own_beta without a timed pass stores none",
