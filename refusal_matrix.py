@@ -293,6 +293,24 @@ def recording_cases(record):
                     [e["step"] for e in stored["epochs"]] == [1, 2]
                     and stored["seconds_total"] == 35.0)
 
+        # A scored step is not erased by an append that recomputed it without a pass: the write is
+        # refused before it happens, so the file keeps 2.5 s it scored on step 1 and the 12.5 s
+        # total, rather than the 10.0 s the stepless entry alone would derive.
+        path.write_text(json.dumps({"epochs": [{"step": 1, "seconds": 10.0,
+                                                "seconds_scoring": 2.5}],
+                                    "seconds_total": 12.5}))
+        try:
+            written({"epochs": [{"step": 1, "seconds": 10.0}]}, append=True)
+            refused = "no refusal"
+        except SystemExit as stop:
+            refused = str(stop)
+        stored = json.loads(path.read_text())
+        record_case("append over a scored step is refused",
+                    "%s; file still total %.6f s"
+                    % (refused[:52], stored["seconds_total"]),
+                    "scoring pass" in refused and stored["seconds_total"] == 12.5
+                    and [e.get("seconds_scoring") for e in stored["epochs"]] == [2.5])
+
 
 RESULTS = []
 

@@ -486,12 +486,14 @@ def merge_record(disk: dict, ours: dict) -> dict:
     snapshot: a step another run appended while this one was solving (11 min at 10 px/um) was
     deleted by the next write, and the endpoint rolled back with it. Merging at write time keeps it.
     Steps this run recomputed still replace the stored ones -- that is what `--append` promises --
-    and the endpoint is whichever copy reached further. That replacement is also what loses a
+    and the endpoint is whichever copy reached further. That replacement is also what would lose a
     stored scoring pass: a rerun of a plan takes no `--epochs 0` scoring, so its stepless step
-    replaces the one the record had scored and `write_record` re-derives a total smaller by that
-    pass (222.07 s on step 25), a drop `check_measurement_commit.py` refuses by comparing the
-    record with HEAD's copy. The total is not folded here: `write_record` derives it from the
-    merged entries' step and scoring seconds.
+    would replace the one the record had scored and the total would be derived smaller by that
+    pass (222.07 s on step 25). Nothing is refused here -- the fold is mechanical -- but
+    `write_record` refuses that append against the file before calling this, and
+    `check_measurement_commit.py` refuses the loss if it reaches the record anyway, by comparing
+    with HEAD's copy. The total is not folded here: `write_record` derives it from the merged
+    entries' step and scoring seconds.
     """
     merged = dict(disk)
     steps = {entry["step"]: entry for entry in disk.get("epochs", [])}
@@ -519,6 +521,12 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     them on its next write. Rank-guarded by the caller, like every other write, which is also what
     keeps the read-modify-write safe to do here.
 
+    An `--append` write is checked against the file before it is merged: a step the record already
+    stores with `seconds_scoring` is not replaced by this run's stepless entry for it. The total is
+    derived again from the entries, so that replacement would simply be the pass smaller, and the
+    pass is a `--epochs 0` map scoring that nothing else records. `SystemExit` is raised before
+    anything is written, so the file keeps the pass and the run stops instead of erasing it.
+
     The bytes go to a temporary file beside the record and are renamed into place: `write_text`
     truncates first, so a run killed mid-write leaves a record that cannot be parsed at all -- the
     same failure eight interleaved ranks produced (`}}3` past the last field), one process at a time.
@@ -527,7 +535,20 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     the record untouched.
     """
     if append and path.exists():
-        record = merge_record(json.loads(path.read_text()), record)
+        disk = json.loads(path.read_text())
+        # A step the record already scored is not replaced by this run's stepless entry for it: the
+        # total is derived again from the entries and would be that pass smaller, and the pass is a
+        # `--epochs 0` map scoring that nothing else records. Refused before anything is written, so
+        # the file keeps the pass and the run stops rather than the loss reaching a commit.
+        scored = {entry["step"]: float(entry["seconds_scoring"])
+                  for entry in disk.get("epochs", []) if "seconds_scoring" in entry}
+        for entry in record.get("epochs", []):
+            if entry["step"] in scored and "seconds_scoring" not in entry:
+                raise SystemExit(
+                    "refusing to append step %d without the %.6f s scoring pass the record "
+                    "stores on it: the total would be derived that much smaller"
+                    % (entry["step"], scored[entry["step"]]))
+        record = merge_record(disk, record)
     # Derived from the entries that were just written -- each step's `seconds` plus any no-step
     # scoring stored on it -- not carried as a running number: a run's own accumulation cannot see
     # another run's steps, and `max()` on an append dropped every step a later run added (the
