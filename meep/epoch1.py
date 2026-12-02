@@ -151,8 +151,12 @@ def targets() -> np.ndarray:
     change the overlap.
     """
     n = N
-    parity = (np.add.outer(np.arange(n), np.arange(n)) % 2).astype(float)
-    base = 0.5 * (1.0 - 2.0 * parity)          # n=2: [[0.5, -0.5], [-0.5, 0.5]]
+    # Sylvester Hadamard: entry (i, j) is (-1)^popcount(i & j), i.e. the full-rank matrix.
+    # The (i + j) parity version is rank 1 (its rows are negatives of each other), which is
+    # not a usable weight matrix: both output lanes would compute the same number.
+    rows = np.arange(n)[:, None] & np.arange(n)[None, :]
+    parity = np.array([[bin(int(v)).count("1") % 2 for v in row] for row in rows], dtype=float)
+    base = 0.5 * (1.0 - 2.0 * parity)          # n=2: [[0.5, 0.5], [0.5, -0.5]]
     weights = np.broadcast_to(base, (K, n, n)).copy()
     phi_ref = np.array([0.0, 0.35])[:K]
     return weights * np.exp(1j * phi_ref)[:, None, None]

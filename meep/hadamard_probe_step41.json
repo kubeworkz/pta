@@ -1,0 +1,74 @@
+{
+  "record": "hadamard_probe_step41",
+  "date": "2026-12-02",
+  "what_ran": "one epoch (step 41) from meep/epoch_schedule_continuation_10px_step40.npz with its Adam moments, beta 5.0, lr 0.05, four tasks, then to_core.py at beta 5.0 on the padded step-41 map and pta all on that core.",
+  "timings": {
+    "epoch_wall_s": 3411,
+    "per_task_forward_s": [
+      1039,
+      1051,
+      1068,
+      1076
+    ],
+    "per_task_adjoint_s": [
+      1048,
+      1040,
+      1053,
+      1048
+    ],
+    "to_core_wall_s": 921
+  },
+  "epoch_41_against_rank1_target": {
+    "target_used": "0.5*[[1,-1],[-1,1]] (rank 1: rows are negatives)",
+    "starting_map_overlaps": {
+      "line0_in0": 0.191,
+      "line0_in1": 0.8994,
+      "line1_in0": 0.189,
+      "line1_in1": 0.8985
+    },
+    "own_beta_overlaps": {
+      "line0_in0": 0.1919,
+      "line0_in1": 0.8996,
+      "line1_in0": 0.1899,
+      "line1_in1": 0.8986
+    },
+    "own_beta_objective_total": 2.1799518605036483,
+    "delta": {
+      "line0_in0": 0.0009,
+      "line0_in1": 0.0002,
+      "line1_in0": 0.0009,
+      "line1_in1": 0.0001
+    },
+    "chip_mvm": {
+      "1550_nm": 2.5416,
+      "1555_nm": 0.9035
+    }
+  },
+  "corrected_target_rescore": {
+    "target": "0.5*[[1,1],[1,-1]] (Sylvester Hadamard, rank 2); epoch1.targets() fixed",
+    "core": "meep/core_smatrix_hadamard_step41.npz (padded step-41 map measured at beta 5.0)",
+    "overlaps": {
+      "1550_nm": [
+        0.765,
+        0.877
+      ],
+      "1555_nm": [
+        0.767,
+        0.876
+      ]
+    },
+    "chip_mvm": {
+      "1550_nm": 0.1831,
+      "1555_nm": 0.2132
+    },
+    "drc": "core and chip pass",
+    "note": "no re-optimization: only the target changed, and the gate falls from 65.96%/49.45% (old per-line random targets) to 18.31%/21.32%."
+  },
+  "verdict": "the target was the dominant blocker: the corrected Hadamard alone takes the chip-level MVM gate from 66%/49% to 18%/21%. But one epoch moved the failing column by only +0.0009, so 10-20 epochs at lr 0.05 with the old objective's Adam moments are not supported by measurement (that projects to +0.01-0.02, not the 0.12-0.23 still needed). Before committing hours, run 2-3 epochs with --fresh-moments (or a larger --lr) and measure the delta; if a fresh Adam step still moves it by <0.002/epoch, the phase column is not reachable at this learning rate and the remaining gap has to be closed by seeding the anti-phase structure rather than by epochs.",
+  "caveats": [
+    "the epoch ran against the rank-1 target (a construction bug in my first Hadamard), so its +0.0009 does not measure progress on the corrected target",
+    "the corrected-target numbers are offline re-scores of the same measured step-41 S-matrix (weights rewritten to the Sylvester Hadamard; max|dS| = 0)",
+    "the step-41 map was padded with the 0.30 x 0.84 um IN_0/OUT_1 pads after the epoch, as every measured map is; the epoch itself saw the unpadded map",
+    "no EM run on the corrected target; only the target changed"
+  ]
+}
