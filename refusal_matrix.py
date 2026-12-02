@@ -311,6 +311,22 @@ def recording_cases(record):
                     "scoring pass" in refused and stored["seconds_total"] == 12.5
                     and [e.get("seconds_scoring") for e in stored["epochs"]] == [2.5])
 
+        # The write only refuses when it gets there, which for a full plan is after every earlier
+        # step has been recomputed and saved. The same question is asked of the plan before the
+        # first solve, so a rerun stops with the record as it was rather than half rewritten.
+        try:
+            D.check_append_plan([1, 2], {"epochs": [{"step": 1, "seconds": 10.0,
+                                                    "seconds_scoring": 2.5}]}, path)
+            refused = "no refusal"
+        except SystemExit as stop:
+            refused = str(stop)
+        record_case("append plan over a scored step refused first",
+                    refused[:52],
+                    "refusing to start" in refused and "2.500000" in refused)
+        D.check_append_plan([2, 3], {"epochs": [{"step": 1, "seconds": 10.0,
+                                                "seconds_scoring": 2.5}]}, path)
+        record_case("append plan over unscored steps is allowed", "pass", True)
+
 
 RESULTS = []
 

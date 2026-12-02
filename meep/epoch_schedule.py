@@ -514,6 +514,37 @@ def merge_record(disk: dict, ours: dict) -> dict:
     return merged
 
 
+def lost_passes(steps, record):
+    """The steps in `steps` whose entry in `record` carries a scoring pass this plan would drop.
+
+    The pass is a `--epochs 0` map scoring at the step's own beta, timed and stored on that step's
+    entry, and nothing else writes the field: a stepped run's entry has none. So recomputing a
+    scored step replaces the pass with nothing, and the total, derived from the entries, is smaller
+    by exactly that pass.
+    """
+    scored = {entry["step"]: float(entry["seconds_scoring"])
+              for entry in record.get("epochs", []) if "seconds_scoring" in entry}
+    return [(step, scored[step]) for step in steps if step in scored]
+
+
+def check_append_plan(steps, record, path):
+    """Refuse an `--append` plan that would recompute a step the record already scored.
+
+    `write_record` refuses the same replacement, but at the write, which is after every earlier
+    step in the plan has been recomputed and saved: a rerun of the 25-step plan rewrote steps 2-24
+    and only then stopped at 25, leaving the record half the other run's. The plan is known before
+    the first solve, so the check belongs there.
+    """
+    lost = lost_passes(steps, record)
+    if lost:
+        step, seconds = lost[0]
+        raise SystemExit(
+            "refusing to start: step %d already carries a %.6f s scoring pass in %s, and this plan "
+            "recomputes it without one, so the total would be derived that much smaller; re-score "
+            "it with --epochs 0 --append, or append steps the record does not hold"
+            % (step, seconds, path))
+
+
 def write_record(path: Path, record: dict, append: bool) -> dict:
     """Write the record, merging with the file's current contents for an `--append` run.
 
@@ -525,7 +556,9 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     stores with `seconds_scoring` is not replaced by this run's stepless entry for it. The total is
     derived again from the entries, so that replacement would simply be the pass smaller, and the
     pass is a `--epochs 0` map scoring that nothing else records. `SystemExit` is raised before
-    anything is written, so the file keeps the pass and the run stops instead of erasing it.
+    anything is written, so the file keeps the pass and the run stops instead of erasing it;
+    `check_append_plan` makes the same call on the plan before the first solve, so a plan that
+    would lose a pass stops there rather than after the steps before it were rewritten.
 
     The bytes go to a temporary file beside the record and are renamed into place: `write_text`
     truncates first, so a run killed mid-write leaves a record that cannot be parsed at all -- the
@@ -539,15 +572,14 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
         # A step the record already scored is not replaced by this run's stepless entry for it: the
         # total is derived again from the entries and would be that pass smaller, and the pass is a
         # `--epochs 0` map scoring that nothing else records. Refused before anything is written, so
-        # the file keeps the pass and the run stops rather than the loss reaching a commit.
-        scored = {entry["step"]: float(entry["seconds_scoring"])
-                  for entry in disk.get("epochs", []) if "seconds_scoring" in entry}
-        for entry in record.get("epochs", []):
-            if entry["step"] in scored and "seconds_scoring" not in entry:
-                raise SystemExit(
-                    "refusing to append step %d without the %.6f s scoring pass the record "
-                    "stores on it: the total would be derived that much smaller"
-                    % (entry["step"], scored[entry["step"]]))
+        # the file keeps the pass rather than the loss reaching a commit.
+        lost = lost_passes([entry["step"] for entry in record.get("epochs", [])
+                            if "seconds_scoring" not in entry], disk)
+        if lost:
+            step, seconds = lost[0]
+            raise SystemExit(
+                "refusing to append step %d without the %.6f s scoring pass the record "
+                "stores on it: the total would be derived that much smaller" % (step, seconds))
         record = merge_record(disk, record)
     # Derived from the entries that were just written -- each step's `seconds` plus any no-step
     # scoring stored on it -- not carried as a running number: a run's own accumulation cannot see
@@ -613,7 +645,9 @@ def main(argv=None):
                         "deterministic, so a nonzero difference here is a real warning. "
                         "`seconds_total` is derived on every write from the entries' step and "
                         "scoring seconds, so it covers the steps another run appended and the "
-                        "`--epochs 0` passes that filled their rows, not the last run's own time")
+                        "`--epochs 0` passes that filled their rows, not the last run's own time. "
+                        "A plan that would recompute a step the record already scored without a "
+                        "scoring pass is refused before the first solve")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.tasks.split(",") if n.strip()]
@@ -698,6 +732,10 @@ def main(argv=None):
         record.setdefault("epochs", [])
         print(f"  appending to {args.json}: epochs already recorded "
               f"{[e['step'] for e in record['epochs']]}", flush=True)
+        # Checked before the first solve, not at the write that would lose it: every step of a
+        # rejected plan would otherwise be recomputed and saved before the plan reached the step
+        # whose pass it drops, which is how a rerun of the 25-step plan rewrote steps 2-24 first.
+        check_append_plan([step for step, _, _ in plan], record, args.json)
     t_start = time.perf_counter()
     for step, beta, lr in plan:
         t0 = time.perf_counter()
