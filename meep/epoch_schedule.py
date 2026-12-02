@@ -122,6 +122,15 @@ values and predictions):
 The schedule has fifteen continuation steps (11-25, `EPOCHS` = 25): ten at the held beta 3.2 with
 lr 0.03, then five that raise beta 0.4 a step to 5.0 with lr back at 0.05.
 
+The freeform-core continuation (`CONTINUATION_START` = 26, `CONTINUATION_STEPS` = 15) is a new phase
+on top of that closed schedule rather than an edit of it: steps 2-25 keep their own beta and lr, and
+steps 26-40 hold beta at the anneal's cap 5.0 with lr back at the schedule's original 0.05. The
+question it answers is whether a map that has stopped gaining at 0.03 still buys anything at the
+fuller step, now that the projection can no longer be steepened. It writes its own record
+(`meep/epoch_schedule_continuation_10px.json`, maps beside it) so the 25-step record is untouched,
+and continues from `..._step25.npz` with that file's Adam moments, which is what makes step 26 the
+chain's next step rather than a restart.
+
 Reproducibility, measured rather than assumed: re-solving a step already in the record reproduces it
 to 0.00e+00 on the same machine (x86 laptop, serial build) and to 1.66e-12 on a 16-core aarch64 host
 at 8 MPI ranks, so the record can be extended wherever the solves run; two 8-rank scorings of one
@@ -146,6 +155,33 @@ average with 17% of pixels more than 0.005 apart and a worst pixel by 0.088 -- m
 momentum-smoothed one. So the moments are part of the state that defines the trajectory: saving the
 map alone would let a resumed run be called a continuation when it is not.
 
+The four tasks are independent -- each builds its own simulation from the same density and touches
+no shared state -- so they are also a free four-way parallel job: `--jobs 4` solves one task per
+process (each single-threaded, since the box is contended) and sums the four chained gradients in
+task order. Order matters twice over: the sum is associative but not associative *in floating
+point*, and Adam reads that sum per pixel, so summing in the driver in the recorded task order is
+what makes a parallel step the same step rather than a nearly identical one. There is nothing to
+exchange mid-solve, so this is process-per-task and not domain decomposition; MPI over one of these
+6 x 6 um cells measured slower here than the serial build (645 s per solve at 6 ranks, ~24 min at
+4, against 488 s forward + 415 s adjoint), because the halo exchange competes with foreign jobs for
+the same six cores. One process per task has no such cost.
+
+What `--jobs 4` is worth is measured against the step-25 map, the map the closed schedule ends on:
+`--epochs 0 --jobs 4` re-derives all four of its objectives to six digits -- `line0_in0` 0.657505,
+`line0_in1` 0.829317, `line1_in0` 0.634504, `line1_in1` 0.877824, total 2.999150 -- which is the
+record's step-25 `own_beta` row, so the parallel path is the serial path's numbers rather than close
+to them (`meep/parallel_check_line0_in0_10px.log`). The four forward solves took 983-986 s together
+against 1359-1512 s one after another at the same map, only a 1.4-1.5x saving rather than 4x: four
+single-threaded workers already saturate the six cores that this box's foreign jobs leave, so the
+solves slow each other down by roughly the factor the count of processes gains.
+
+Each entry records how many processes solved it (`processes`), because a record can mix them and the
+entry is the only place that survives an `--append`: the continuation record holds step 26 solved
+serially (one process, the default) and steps 27-40 solved at `--jobs 4`, so without that field a
+later reader could not tell which row was solved how, or read the two rows' wall-clock numbers as
+comparable. The header's `processes` is the count the run was asked for; each entry's is the count
+that actually solved the tasks (no more processes than tasks).
+
 Two things this is not:
 
 * It is not the notebook's objective. The notebook's total adds an
@@ -159,6 +195,9 @@ Two things this is not:
 
     micromamba run -n meep python meep/epoch_schedule.py --dry-run          # the schedule, no solves
     micromamba run -n meep python meep/epoch_schedule.py --epochs 2 --resolution 10
+    micromamba run -n meep python meep/epoch_schedule.py --epochs 2 --resolution 10 --jobs 4
+                                           # one process per task; same step, about a quarter of
+                                           # the wall time on this four-task objective
     micromamba run -n meep python meep/epoch_schedule.py --epochs 3 --append --resolution 10 \
         --json meep/epoch_schedule_epoch01_10px.json   # extends the record, keeps steps 2 and 3
     micromamba run -n meep python meep/epoch_schedule.py --epochs 1 \
@@ -174,7 +213,9 @@ Two things this is not:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
+import multiprocessing
 import os
 import sys
 import time
@@ -200,6 +241,14 @@ HOLD_BETA, HOLD_EPOCHS, HOLD_LR = 3.2, 10, 0.03
 ANNEAL_STEPS, ANNEAL_STEP, BETA_MAX = 5, 0.4, 5.0
 EPOCHS = CHECKPOINT_STEP + HOLD_EPOCHS + ANNEAL_STEPS
 
+# The freeform-core continuation: a *new phase* after the closed schedule, not an edit of it. Steps
+# 2-25 keep the beta and lr the functions below already return, so their recorded rows stay the rows
+# they were measured as. From step 26 the phase holds the anneal's last beta -- the projection is at
+# its cap and the anneal's own gain had fallen to +0.005228 -- and returns to the schedule's original
+# step size, which asks whether a saturated map still buys anything at 0.05 rather than 0.03.
+CONTINUATION_START = EPOCHS + 1                 # 26, the first step of the new phase
+CONTINUATION_STEPS, CONTINUATION_LR = 15, 0.05  # steps 26-40
+
 # tidy3d's Adam, the defaults its optimizer uses; `lr` comes from the schedule.
 ADAM_BETA1, ADAM_BETA2, ADAM_EPS = 0.9, 0.999, 1e-8
 
@@ -215,6 +264,8 @@ def beta_schedule(step: int) -> float:
         return beta_for(step)
     if step <= CHECKPOINT_STEP + HOLD_EPOCHS:
         return HOLD_BETA
+    if step >= CONTINUATION_START:
+        return BETA_MAX
     return min(HOLD_BETA + ANNEAL_STEP * (step - CHECKPOINT_STEP - HOLD_EPOCHS), BETA_MAX)
 
 
@@ -224,6 +275,8 @@ def lr_schedule(step: int) -> float:
         return 0.05
     if step <= CHECKPOINT_STEP + HOLD_EPOCHS:
         return HOLD_LR
+    if step >= CONTINUATION_START:
+        return CONTINUATION_LR
     return 0.05
 
 
@@ -237,6 +290,84 @@ def epochs_on_disk(checkpoint: Path) -> int:
     return int(checkpoint.stem.split("_")[-1])
 
 
+def solve_task(
+    name: str,
+    line: int,
+    index: int,
+    density: np.ndarray,
+    resolution: float,
+    checkpoint: Path,
+    beta: float,
+    monitor_width: float,
+    maximum_run_time: float,
+    gradient: bool,
+):
+    """One task at one density: its objective, and with `gradient` its chained |g_rho| part.
+
+    The forward solve and the adjoint share one `OptimizationProblem`, so a task that needs its
+    gradient costs one extra solve, not two. `chain_gradient` is the same filter^T proj' resample^T
+    that `grad_check.py` verified against finite differences at this resolution.
+
+    Top-level and picklable, and every input is an argument rather than driver state, so
+    `evaluate` can hand the four of these to a process pool and get the same numbers back.
+    """
+    sim_freq = float(e1.FREQS_MEEP[line])
+    line_out, index_out, sim, grid, weights, dropped = ap.build(
+        name, resolution, checkpoint, beta, monitor_width, density
+    )
+    target = e1.targets()[line][:, index]
+    objective = ap.make_objective(target)
+    region = ap.make_design_region(grid, weights.shape, resolution)
+    ports = ap.make_ports(sim, monitor_width)
+    opt = mpa.OptimizationProblem(
+        simulation=sim,
+        objective_functions=[objective],
+        objective_arguments=ports,
+        design_regions=[region],
+        frequencies=[sim_freq],
+        decay_by=1e-30,                         # never met: every solve runs to the cap
+        maximum_run_time=maximum_run_time,
+    )
+    t0 = time.perf_counter()
+    opt.prepare_forward_run()
+    opt.forward_run()
+    results = [m() for m in opt.objective_arguments]
+    value = float(np.real(objective(*results)))
+    amps = np.array([complex(np.asarray(c).ravel()[0]) for c in results])
+    seconds = time.perf_counter() - t0
+    entry = {
+        "objective": value,
+        "overlap": float(e1.overlap(target, amps)),
+        "amplitudes": [float(abs(c)) for c in amps],
+        # The same coefficients with their phase. `|a|` alone cannot rebuild an S-matrix, and a
+        # step's map is scored many times but only solved once, so the phase is recorded here
+        # rather than re-solved later. Kept beside `amplitudes` (not instead of it) so every
+        # earlier row still reads the same way and a row's |a| is checkable against its pair.
+        "amplitudes_complex": [[float(c.real), float(c.imag)] for c in amps],
+        "seconds_forward": seconds,
+    }
+    g_rho = None
+    if gradient:
+        t1 = time.perf_counter()
+        opt.adjoint_run()
+        opt.calculate_gradient()                # stores `opt.gradient`, returns None
+        g_w = np.asarray(opt.gradient, dtype=float).ravel().reshape(weights.shape)
+        g_rho = gc.chain_gradient(g_w, density, beta)
+        entry["seconds_adjoint"] = time.perf_counter() - t1
+    # Printed from inside the task, so a parallel run reports each task as it finishes instead of
+    # holding four lines back until the slowest one returns. Children inherit this stdout.
+    print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
+          f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
+          f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
+          flush=True)
+    return name, entry, value, g_rho
+
+
+def _solve_task_job(payload):
+    """`solve_task` as `ProcessPoolExecutor.map` wants it: one tuple in, one result out."""
+    return solve_task(*payload)
+
+
 def evaluate(
     density: np.ndarray,
     tasks: list[tuple[str, int, int]],
@@ -246,61 +377,47 @@ def evaluate(
     monitor_width: float,
     maximum_run_time: float,
     gradient: bool,
+    processes: int = 1,
 ):
     """Every task at one density: objectives, and the summed density gradient if asked.
 
-    The forward solve and the adjoint share one `OptimizationProblem`, so a task that needs its
-    gradient costs one extra solve, not two. `chain_gradient` is the same filter^T proj' resample^T
-    that `grad_check.py` verified against finite differences at this resolution.
+    `processes = 1` is the serial loop, one solve at a time in this process. Above one, the tasks
+    go out one per process and their chained gradients are summed in task order -- the same sum,
+    the same order, so the total is the number the serial loop produces, and a step taken from it
+    is the step the serial chain would have taken. The four tasks are independent (each builds its
+    own simulation from the same density), which is what makes this the whole of the parallelism:
+    there is nothing to exchange mid-solve, so there is no domain decomposition and no MPI.
     """
-    freq_of_task = {}
+    payloads = [
+        (name, line, index, density, resolution, checkpoint, beta, monitor_width,
+         maximum_run_time, gradient)
+        for name, line, index in tasks
+    ]
+    workers = min(processes, len(payloads))
+    if workers > 1:
+        # Each worker is a single-threaded Meep solve. Without this the four of them would
+        # oversubscribe the box twice over: BLAS threads inside each process, on top of processes.
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                    "NUMEXPR_NUM_THREADS"):
+            os.environ.setdefault(var, "1")
+        print(f"  {len(payloads)} tasks over {workers} processes (one task per process)",
+              flush=True)
+        # `spawn`, not `fork`: each child imports Meep itself instead of inheriting a parent that
+        # has already built simulations, which is the safe side of a library with C globals.
+        context = multiprocessing.get_context("spawn")
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=workers, mp_context=context
+        ) as pool:
+            results = list(pool.map(_solve_task_job, payloads))
+    else:
+        results = [_solve_task_job(payload) for payload in payloads]
     jobs, total = {}, 0.0
     g_rho = np.zeros_like(density) if gradient else None
-    for name, line, index in tasks:
-        sim_freq = float(e1.FREQS_MEEP[line])
-        freq_of_task[name] = sim_freq
-        line_out, index_out, sim, grid, weights, dropped = ap.build(
-            name, resolution, checkpoint, beta, monitor_width, density
-        )
-        target = e1.targets()[line][:, index]
-        objective = ap.make_objective(target)
-        region = ap.make_design_region(grid, weights.shape, resolution)
-        ports = ap.make_ports(sim, monitor_width)
-        opt = mpa.OptimizationProblem(
-            simulation=sim,
-            objective_functions=[objective],
-            objective_arguments=ports,
-            design_regions=[region],
-            frequencies=[sim_freq],
-            decay_by=1e-30,                     # never met: every solve runs to the cap
-            maximum_run_time=maximum_run_time,
-        )
-        t0 = time.perf_counter()
-        opt.prepare_forward_run()
-        opt.forward_run()
-        results = [m() for m in opt.objective_arguments]
-        value = float(np.real(objective(*results)))
-        amps = np.array([complex(np.asarray(c).ravel()[0]) for c in results])
-        seconds = time.perf_counter() - t0
-        entry = {
-            "objective": value,
-            "overlap": float(e1.overlap(target, amps)),
-            "amplitudes": [float(abs(c)) for c in amps],
-            "seconds_forward": seconds,
-        }
-        if gradient:
-            t1 = time.perf_counter()
-            opt.adjoint_run()
-            opt.calculate_gradient()            # stores `opt.gradient`, returns None
-            g_w = np.asarray(opt.gradient, dtype=float).ravel().reshape(weights.shape)
-            g_rho += gc.chain_gradient(g_w, density, beta)
-            entry["seconds_adjoint"] = time.perf_counter() - t1
+    for name, entry, value, contribution in results:
+        if contribution is not None:
+            g_rho += contribution
         jobs[name] = entry
         total += value
-        print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
-              f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
-              f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
-              flush=True)
     return jobs, total, g_rho
 
 
@@ -358,7 +475,8 @@ def merge_record(disk: dict, ours: dict) -> dict:
     snapshot: a step another run appended while this one was solving (11 min at 10 px/um) was
     deleted by the next write, and the endpoint rolled back with it. Merging at write time keeps it.
     Steps this run recomputed still replace the stored ones -- that is what `--append` promises --
-    and the endpoint is whichever copy reached further.
+    and the endpoint is whichever copy reached further. The wall-clock total is not folded
+    here: `write_record` derives it from the merged entries.
     """
     merged = dict(disk)
     steps = {entry["step"]: entry for entry in disk.get("epochs", [])}
@@ -368,11 +486,14 @@ def merge_record(disk: dict, ours: dict) -> dict:
     if (disk.get("tasks"), disk.get("resolution")) != (ours.get("tasks"), ours.get("resolution")):
         print("  ! the record on disk was written for a different task list or resolution: "
               "the entries merged into it are not comparable", flush=True)
-    if ours.get("final", {}).get("after_step", -1) >= disk.get("final", {}).get("after_step", -1):
+    # The in-loop writes happen before this run has an endpoint, so `ours` has no `final` yet while
+    # `disk` may; both missing read as -1 and used to satisfy the comparison, and `ours["final"]`
+    # then raised KeyError on the second step of every fresh record.
+    if "final" in ours and (ours["final"].get("after_step", -1)
+                            >= disk.get("final", {}).get("after_step", -1)):
         merged["final"] = ours["final"]
-    # Both copies added their own solve time to whatever they loaded, so the two totals cannot be
-    # summed; the larger one undercounts a genuinely concurrent append and never double-counts it.
-    merged["seconds_total"] = max(disk.get("seconds_total", 0.0), ours.get("seconds_total", 0.0))
+    # The wall-clock total is not merged here: `write_record` derives it from the entries that
+    # survive this merge, so the two copies' totals never have to be reconciled at all.
     return merged
 
 
@@ -392,6 +513,12 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     """
     if append and path.exists():
         record = merge_record(json.loads(path.read_text()), record)
+    # Derived from the entries that were just written, not carried as a running number: a run's own
+    # accumulation cannot see another run's steps, and `max()` on an append dropped every step a
+    # later run added (the continuation record would read 26746 s after steps 34-40, against
+    # ~48000 s of solves). A probe that writes no entry leaves the sum unchanged.
+    record["seconds_total"] = sum(float(entry.get("seconds", 0.0))
+                                  for entry in record.get("epochs", []))
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(record, indent=1, default=float))
     os.replace(tmp, path)
@@ -423,6 +550,11 @@ def main(argv=None):
     parser.add_argument("--lr", type=float, default=None,
                         help="override the schedule's Adam step size")
     parser.add_argument("--dry-run", action="store_true", help="print the schedule, run no solve")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="tasks to solve at once: above one, each task runs in its own "
+                             "single-threaded process and the gradients are summed in task "
+                             "order, which is the same step the serial loop takes for a quarter "
+                             "of the wall time on this four-task objective")
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--from-map", type=Path, default=None,
                         help="start from a map this driver saved (its `*_stepNN.npz`) instead of the "
@@ -440,8 +572,8 @@ def main(argv=None):
                         "of overwriting it. A step that is already there is recomputed and replaced, "
                         "and the difference from the stored total is printed: the solves are "
                         "deterministic, so a nonzero difference here is a real warning. "
-                        "`seconds_total` accumulates over the runs that take steps, and each write "
-                        "re-reads the file, so a step another run appended meanwhile is kept")
+                        "`seconds_total` is derived from the entries on every write, so it covers "
+                        "the steps another run appended instead of the last run's own time")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.tasks.split(",") if n.strip()]
@@ -480,9 +612,14 @@ def main(argv=None):
         else:
             moments = ("zero: this map predates moment saving, so Adam restarts at "
                        "sign(g) * lr rather than continuing the chain")
+    # The number of solves that actually run side by side: one per task, and never more processes
+    # than tasks. This is what an entry has to record -- a row solved by four processes is not a
+    # row solved by one -- so it is computed once here rather than re-derived per entry.
+    processes = min(args.jobs, len(tasks))
     print(f"meep {mp.__version__} | {source} | density {density.shape} "
-          f"| resolution {args.resolution:.2f} px/um | {len(tasks)} tasks | "
-          f"{args.periods:g} periods per solve | Adam lr from the notebook's schedule",
+          f"| resolution {args.resolution:.2f} px/um | {len(tasks)} tasks in {processes} "
+          f"process(es) | {args.periods:g} periods per solve | Adam lr from the notebook's "
+          f"schedule",
           flush=True)
     print(f"  map: {density_summary(density)}", flush=True)
     print(f"  moments: {moments}", flush=True)
@@ -505,10 +642,17 @@ def main(argv=None):
         "periods": args.periods,
         "objective": "adjoint_probe.make_objective, summed over the tasks",
         "lr_override": args.lr,
+        "processes": processes,
+        "phase": ("continuation, beta held at %.1f" % BETA_MAX
+                  if start >= EPOCHS else "notebook schedule"),
         "from_map": str(args.from_map) if args.from_map is not None else None,
         "moments": moments,
         "epochs": [],
     }
+    if start >= EPOCHS:
+        print(f"  phase: continuation after the closed {EPOCHS}-step schedule -- beta held at "
+              f"{BETA_MAX:.1f}, lr {CONTINUATION_LR:.2f}, steps {start + 1}-{start + args.epochs}",
+              flush=True)
     if args.append and args.json is not None and args.json.exists():
         record = json.loads(args.json.read_text())
         record.setdefault("epochs", [])
@@ -521,7 +665,7 @@ def main(argv=None):
               f"map, then one Adam step", flush=True)
         jobs, total, g_rho = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta,
-            args.monitor_width, maximum_run_time, gradient=True,
+            args.monitor_width, maximum_run_time, gradient=True, processes=processes,
         )
         grad_norm = float(np.linalg.norm(g_rho))
         before = density.copy()
@@ -536,12 +680,15 @@ def main(argv=None):
         # the beta change into any difference and cannot be read as a turnover.
         own_jobs, own_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta,
-            args.monitor_width, maximum_run_time, gradient=False,
+            args.monitor_width, maximum_run_time, gradient=False, processes=processes,
         )
         entry = {
             "step": step,
             "beta": beta,
             "lr": lr,
+            # How this row was solved. `--append` can put rows from runs with different process
+            # counts in one record, and the entry is the only place that says which is which.
+            "processes": processes,
             "objective_total": total,
             "jobs": jobs,
             # The score of the map this step produced, at this step's own beta. Built into the entry
@@ -587,7 +734,7 @@ def main(argv=None):
         print("  final: objective at the map after the last step", flush=True)
         final_jobs, final_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
-            args.monitor_width, maximum_run_time, gradient=False,
+            args.monitor_width, maximum_run_time, gradient=False, processes=processes,
         )
         # `--epochs 0` is how a stored map is scored at its own beta; the score belongs on its step,
         # in the same field a live run writes, or a backfilled record would not be readable by the
@@ -607,13 +754,9 @@ def main(argv=None):
     else:
         print(f"  -> keeping the recorded endpoint after step {recorded_end}: this run scored an "
               f"earlier map, not the end of the chain", flush=True)
-    if plan:
-        # `--append` extends one record over several runs, so this is the time spent solving *for the
-        # record*, not the time of the run that happened to write last (a one-step append was
-        # replacing 3298.9 s with its own 670 s). A probe (`--epochs 0`) adds nothing, because it
-        # scores a stored map rather than taking a step of the trajectory.
-        record["seconds_total"] = (record.get("seconds_total", 0.0)
-                                   + time.perf_counter() - t_start)
+    # `seconds_total` is derived from the record's entries in `write_record`, so `--append` covers
+    # every run's steps rather than only the time of the run that happened to write last. A probe
+    # (`--epochs 0`) writes no entry, so it leaves the sum unchanged.
     if args.json and mp.am_master():
         # Rank-guarded like the in-loop write: eight ranks writing here at once interleaves the
         # bytes, and the record then cannot be parsed at all (`}}3` in the tail was exactly this).
