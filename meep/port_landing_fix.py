@@ -82,6 +82,16 @@ PADS = {
     "OUT_1": (2.68, 2.98, 0.58, 1.42),       # right edge, over the port footprint y 0.6..1.4
 }
 
+# The step-43 map tapers diagonally up to OUT_1's pad, and the projection turns that
+# taper into a 0.1145 um neck (a pinch at the 66 nm erosion radius) just below the
+# pad, the core's only DRC defect. A contiguous taper pad under the pad widens the
+# neck instead of thinning the body: the two boxes share the y 0.58 edge, so the raw
+# density is one solid column from the body up to the port, and the port's landing,
+# which only measures the last 0.2 um inside the port footprint, does not move.
+TAPERS = {
+    "OUT_1_TAPER": (2.68, 2.98, 0.44, 0.58),
+}
+
 def build_cfg() -> AcceleratorConfig:
     """The chain's configuration, from `epoch1`'s own constants, so the map matches its grid."""
     return AcceleratorConfig(
@@ -172,7 +182,7 @@ def main(argv=None) -> int:
     out = args.out or args.from_map.with_name(f"{args.from_map.stem}_landing_fix.npz")
     raw = density.copy()
     patches = {}
-    for name, box in PADS.items():
+    for name, box in {**PADS, **TAPERS}.items():
         si, sj = pad_indices(cfg, box)
         raw[si, sj] = np.maximum(raw[si, sj], 1.0)
         patches[name] = [float(v) for v in box]

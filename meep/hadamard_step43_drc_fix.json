@@ -1,0 +1,76 @@
+{
+  "record": "hadamard_step43_out1_neck_drc_fix",
+  "date": "2026-12-02",
+  "problem": "the step-43 freeform core fails the 0.14 um width rule on one 0.1145 um neck at x 2.742..2.818, y 0.494..0.546 (0.0023 um^2). The erosion at the 66 nm radius (0.5 * 0.14 - 4 nm grid) splits one island into two there; the neck joins the OUT_1 access stub's inner end (stub tip x 2.8, y 0.6..1.4) to the core body's diagonal taper (body reaches y 0.94 without the pad).",
+  "fix": "a contiguous taper pad (TAPERS in meep/port_landing_fix.py): raw density 1.0 over x 2.68..2.98, y 0.44..0.58 under the OUT_1 pad, sharing its y 0.58 edge. The body becomes one solid column into the port instead of a diagonal arm, and only the density changes -- the S-matrix is untouched.",
+  "measured_with": "pta all --core on the step-43 core rebuilt from the repaired map (meep/core_smatrix_hadamard_step43_taper.npz, density replaced by hadamard_fresh_step43_landing_fix.npz, S-matrix unchanged)",
+  "core_drc": {
+    "before": {
+      "passes": false,
+      "min_width_um": 0.11452587890625004,
+      "defects": 1
+    },
+    "after": {
+      "passes": true,
+      "min_width_um": 0.25196923828125006,
+      "defects": 0
+    }
+  },
+  "chip_drc": {
+    "before": true,
+    "after": true
+  },
+  "landings_um": {
+    "IN_0": 0.2,
+    "OUT_0": 0.2,
+    "IN_1": 0.4,
+    "OUT_1": 0.2
+  },
+  "stub_landing_limit_um": 0.6,
+  "join_um2_at_0.6": {
+    "IN_0": 0.2468,
+    "OUT_0": 0.464,
+    "IN_1": 0.1856,
+    "OUT_1": 0.2496
+  },
+  "island": {
+    "islands": 2,
+    "body_um2": 17.2304,
+    "bbox_um": [
+      -3.0,
+      -3.0,
+      2.98,
+      1.42
+    ]
+  },
+  "mvm": {
+    "1550_nm": 0.2039,
+    "1555_nm": 0.244,
+    "note": "unchanged from the pre-fix build: the S-matrix is the same core, so this repair does not improve or degrade the 2% gate"
+  },
+  "pads_um": {
+    "IN_0": [
+      -2.98,
+      -2.68,
+      -1.42,
+      -0.58
+    ],
+    "OUT_1": [
+      2.68,
+      2.98,
+      0.58,
+      1.42
+    ],
+    "OUT_1_TAPER": [
+      2.68,
+      2.98,
+      0.44,
+      0.58
+    ]
+  },
+  "caveats": [
+    "the width is the erosion measure at 0.5 * drc_freeform_um - 4 nm grid, the same width_method the pipeline uses on the freeform cell",
+    "the taper box is not re-optimized with the core; a re-solve could place the pad differently, but the fixed core cannot be asked to change",
+    "the chip DRC excludes the freeform cell, so only the core rule sees this fix"
+  ]
+}
