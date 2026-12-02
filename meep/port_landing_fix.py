@@ -170,7 +170,8 @@ def main(argv=None) -> int:
         pads=json.dumps(patches),
         note=np.asarray(
             f"step {step}'s map with the two edge landings from meep/port_landing_fix.py "
-            f"({', '.join(PADS)}); raw density patched, projected at beta {args.beta:g} and "
+            f"({', '.join(sorted(patches)) or 'none'}); raw density patched by the build, "
+            f"projected at beta {args.beta:g} and "
             f"cleaned by polygons.clean_density before the landing test. Not re-solved."
         ),
     )
