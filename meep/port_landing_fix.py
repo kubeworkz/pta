@@ -42,6 +42,16 @@ task, so the objective is the overlap, and the S-matrix stays passive (sigma_max
 x -3.00..+2.98, y -3.00..+1.42; the polygon count stays 2), so neither is a pad floating in
 front of its port. The notches the pads narrow are a DRC result from `pta all --core`, not
 part of this test.
+
+The step-43 core then failed the freeform width rule on the OUT_1 side: the access stub's
+inner end and the core body's diagonal taper under the pad formed a 0.1145 um neck at
+x 2.742..2.818, y 0.494..0.546 (0.0023 um^2), where the erosion at the 66 nm radius
+pinched one island into two. `TAPERS` fills the raw density under the pad down to y 0.44
+over the pad's own x 2.68..2.98, so the diagonal becomes a solid column into the port; it
+changes only the density, never the S-matrix. Measured with `pta all --core` on the step-43
+core: core DRC 0.1145 um and one defect -> 0.2520 um and no defects, chip DRC passes on
+both sides, and the landings stay 0.2/0.2/0.4/0.2 um. The signed MVM error (20.39% /
+24.40%) does not move: this is a layout repair, not a core that got easier.
 """
 
 from __future__ import annotations
@@ -82,11 +92,11 @@ PADS = {
     "OUT_1": (2.68, 2.98, 0.58, 1.42),       # right edge, over the port footprint y 0.6..1.4
 }
 
-# The step-43 map tapers diagonally up to OUT_1's pad, and the projection turns that
-# taper into a 0.1145 um neck (a pinch at the 66 nm erosion radius) just below the
-# pad, the core's only DRC defect. A contiguous taper pad under the pad widens the
-# neck instead of thinning the body: the two boxes share the y 0.58 edge, so the raw
-# density is one solid column from the body up to the port, and the port's landing,
+# The step-43 core tapers diagonally up to OUT_1's pad, and the access stub's inner end
+# meets that taper through a 0.1145 um neck just below the pad: the core's only DRC
+# defect, a pinch at the 66 nm erosion radius. A contiguous taper pad under the pad
+# widens the neck instead of thinning the body -- the two boxes share the y 0.58 edge, so
+# the raw density is one solid column from the body into the port. The port's landing,
 # which only measures the last 0.2 um inside the port footprint, does not move.
 TAPERS = {
     "OUT_1_TAPER": (2.68, 2.98, 0.44, 0.58),
