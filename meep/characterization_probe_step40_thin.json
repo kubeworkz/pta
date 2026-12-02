@@ -1,0 +1,27 @@
+{
+  "record": "characterization_probe_step40_thin",
+  "date": "2026-12-02",
+  "question": "does storing the measured matrix as the core's weights (characterize per line) put the EM-imported step-40 thin-pad core through the 2% MVM gate?",
+  "core": "meep/core_smatrix_step40_fix_thin.npz",
+  "results": {
+    "core_level_weights_equal_measured_T": {
+      "1550_nm": 1.3665,
+      "1555_nm": 3.8329,
+      "why": "verify.py's ideal is built from the stored weights but measured fields come from the built chip, and the routes add per-(lane,row) phases the ideal does not model; characterizing at the core is worse than the design targets."
+    },
+    "detector_level_weights_equal_trimmed_chip_matrix": {
+      "1550_nm": 0.0,
+      "1555_nm": 0.0,
+      "why": "exact by construction: with the weights set to the measured chip signal matrix after the lane trims, the ideal is algebraically the measurement, so any linear chip reads 0.0%. This certifies nothing."
+    }
+  },
+  "design_target_gate": {
+    "1550_nm": 0.6596,
+    "1555_nm": 0.4945,
+    "worst": 0.6596454501117869,
+    "status": "restored; the gate is left measuring fidelity to the intended targets"
+  },
+  "verdict": "characterizing the core does not yield a meaningful pass: at core level it is worse (136.65% / 383.29%), at detector level it is vacuous (0.00% by construction). The blocker stays the targets: epoch1.targets() draws two independent random matrices 141% apart, a core whose own line-to-line dispersion is 23% cannot match both, so the achievable fidelity is the 0.60-0.85 overlap already measured.",
+  "code_state": "meep/to_core.py and src/pta/verify.py reverted to design-target behavior; the core npz weights are restored to np.real(epoch1.targets()) with its S-matrix unchanged (max |dS| = 0).",
+  "side_finding": "CoreModel.from_npz casts weights to float64, so a characterized complex matrix would be silently truncated at load (ComplexWarning); any future characterization path has to fix core.py as well as verify.py."
+}
