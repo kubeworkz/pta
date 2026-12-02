@@ -6,7 +6,8 @@ and the commit message restates them again. Recomputing those numbers by hand is
 "ten falls" through a push: ten held ratios contain nine falls, because the first ratio is the
 starting point rather than a fall. This script recomputes every quoted number from the record,
 derives the counts arithmetically instead of matching literal text, and refuses on any
-mismatch.
+mismatch. It also refuses a record whose stored `seconds_total` is not its own entries' sum,
+so the total cannot drift away from the entries it is derived from.
 
 It also owns the push. `--push` runs `git push` itself after the last check passes, so no
 trailing command in a shell chain -- `echo $?`, an `|| true`, a second `&&` -- can carry a run
@@ -171,6 +172,28 @@ def epochs_constant(source_text):
         raise SystemExit("%s has no module-level EPOCHS that resolves to a number, so the "
                          "remaining steps cannot be derived" % SOURCE)
     return int(known["EPOCHS"])
+
+
+def total_checks(record, failures):
+    """The record's wall-clock total must be the sum of its own entries' seconds.
+
+    `write_record` derives `seconds_total` from the entries it writes on every write, so a
+    total that is anything else did not come from the entries beside it. The closed epoch-1
+    record predates that derivation, and its total carries one starting-map evaluation
+    (222.07 s, the four forward solves a run prints before its first Adam step) that no
+    entry's seconds covers -- reported here rather than repaired, because it is what that
+    run measured. The tolerance is float summation order, nothing else.
+    """
+    entries = record.get("epochs", [])
+    if not isinstance(record.get("seconds_total"), (int, float)):
+        failures.append("record has no numeric seconds_total to check against its entries")
+        return 0
+    total = float(record["seconds_total"])
+    summed = sum(float(entry.get("seconds", 0.0)) for entry in entries)
+    if abs(total - summed) > 1e-9 * max(1.0, abs(summed)):
+        failures.append("seconds_total is %.6f s, the %d entries sum to %.6f s (off by %+.6f s)"
+                        % (total, len(entries), summed, total - summed))
+    return len(entries)
 
 
 TABLE_ROW = re.compile(
@@ -412,7 +435,8 @@ def run_push(args):
 
 def main(argv=None):
     args = parse_args(argv or sys.argv[1:])
-    record = load(args.record)
+    loaded = load(args.record)
+    record = loaded
     with open(args.source, encoding="utf-8") as handle:
         source_text = handle.read()
     entries = sorted(record["epochs"], key=lambda entry: entry["step"])
@@ -431,6 +455,10 @@ def main(argv=None):
         for entry in record["epochs"]}
     failures = []
 
+    # Checked on the record as it is on disk, before `--step` narrows it to the steps one
+    # message can quote: the total covers every entry the record holds, not a prefix of them.
+    entries_checked = total_checks(loaded, failures)
+    print("record total: checked against %d entries' seconds" % entries_checked)
     rows = table_checks(source_text, dict(facts), failures)
     print("ok   docstring table: %d rows rebuilt from the record" % rows
           if not failures else "docstring table: see failures")
