@@ -64,11 +64,12 @@
     "drc": "core and chip pass",
     "note": "no re-optimization: only the target changed, and the gate falls from 65.96%/49.45% (old per-line random targets) to 18.31%/21.32%."
   },
-  "verdict": "the target was the dominant blocker: the corrected Hadamard alone takes the chip-level MVM gate from 66%/49% to 18%/21%. But one epoch moved the failing column by only +0.0009, so 10-20 epochs at lr 0.05 with the old objective's Adam moments are not supported by measurement (that projects to +0.01-0.02, not the 0.12-0.23 still needed). Before committing hours, run 2-3 epochs with --fresh-moments (or a larger --lr) and measure the delta; if a fresh Adam step still moves it by <0.002/epoch, the phase column is not reachable at this learning rate and the remaining gap has to be closed by seeding the anti-phase structure rather than by epochs.",
+  "verdict": "the target was the dominant blocker: the corrected Hadamard alone takes the chip-level MVM gate from 65.96%/49.45% to 18.31%/21.32%. Whether 10-20 epochs would close the remaining gap is unmeasured: the only epoch run so far scored the rank-1 target, so its +0.0009/epoch is a fact about that target and says nothing about the corrected one, and the Adam moments it started from belong to the old objective and damp its first step. The cheap check before committing hours is 2-3 epochs with --fresh-moments (or a larger --lr) on the corrected target, about 1.7-3 h; until that runs, reachability at the corrected target is unknown, not projected from the rank-1 step.",
   "caveats": [
     "the epoch ran against the rank-1 target (a construction bug in my first Hadamard), so its +0.0009 does not measure progress on the corrected target",
     "the corrected-target numbers are offline re-scores of the same measured step-41 S-matrix (weights rewritten to the Sylvester Hadamard; max|dS| = 0)",
     "the step-41 map was padded with the 0.30 x 0.84 um IN_0/OUT_1 pads after the epoch, as every measured map is; the epoch itself saw the unpadded map",
-    "no EM run on the corrected target; only the target changed"
+    "no EM run on the corrected target; only the target changed",
+    "no epoch has been run against the corrected (Sylvester) target, so its per-epoch gain and reachability within 10-20 epochs are unmeasured"
   ]
 }
