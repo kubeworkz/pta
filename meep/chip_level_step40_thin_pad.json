@@ -1,0 +1,130 @@
+{
+  "record": "chip_level_step40_thin_pad",
+  "date": "2026-12-02",
+  "core": "meep/core_smatrix_step40_fix_thin.npz",
+  "from_map": "meep/epoch_schedule_continuation_10px_step40_landing_fix.npz",
+  "pads_um": {
+    "IN_0": [
+      -2.98,
+      -2.68,
+      -1.42,
+      -0.58
+    ],
+    "OUT_1": [
+      2.68,
+      2.98,
+      0.58,
+      1.42
+    ]
+  },
+  "command": "pta all --core meep/core_smatrix_step40_fix_thin.npz --out artifacts_step40_thin --set N=2 --set wavelengths_um=[1.550, 1.555] --set design_lx=6.0 --set design_ly=6.0 --set port_pitch=2.0 --set stub_len=1.5 --set wg_width=0.8",
+  "artifacts": "artifacts_step40_thin/",
+  "chip": {
+    "size_mm": [
+      11.663,
+      0.698
+    ],
+    "blocks": 8,
+    "ports": 10
+  },
+  "drc_core": {
+    "passes": true,
+    "rules": "freeform",
+    "min_width_rule_um": 0.14,
+    "min_gap_rule_um": 0.14,
+    "measured_min_width_um": 0.14408789062500002,
+    "measured_min_gap_um": 0.65091796875,
+    "violations": 0,
+    "components": {
+      "FREEFORM_CORE": 2
+    },
+    "connectivity_failures": []
+  },
+  "drc_chip": {
+    "passes": true,
+    "rules": "waveguide",
+    "min_width_rule_um": 0.8,
+    "min_gap_rule_um": 0.25,
+    "measured_min_width_um": 0.7998053128818725,
+    "measured_min_gap_um": 0.298828125,
+    "components_checked": 16,
+    "spacing_pairs": 20,
+    "undeclared_joints": 0,
+    "violations": 0,
+    "connectivity_checked": 15,
+    "connectivity_failures": []
+  },
+  "port_connectivity": {
+    "landings_um": {
+      "IN_0": 0.2,
+      "OUT_0": 0.2,
+      "IN_1": 0.4,
+      "OUT_1": 0.2
+    },
+    "limit_um": 0.6,
+    "all_land": true,
+    "core_islands": 2
+  },
+  "mvm": {
+    "worst_relative_error": 0.6596454501117869,
+    "mean_relative_error": 0.5770616066354393,
+    "spec_gate": 0.02,
+    "code_pass_threshold": 0.1,
+    "passes_spec_gate": false,
+    "passes_code_threshold": false,
+    "lines": [
+      {
+        "wavelength_nm": 1550.0,
+        "measured": [
+          -0.31910177837420395,
+          0.15170466370330535
+        ],
+        "ideal": [
+          -0.9461018708026246,
+          0.11063053455516993
+        ],
+        "relative_error": 0.6596454501117869
+      },
+      {
+        "wavelength_nm": 1554.9999999999998,
+        "measured": [
+          0.6392461079750534,
+          -0.2647256651334369
+        ],
+        "ideal": [
+          1.185339226944762,
+          -0.05037988443232111
+        ],
+        "relative_error": 0.4944777631590917
+      }
+    ],
+    "note": "the objective is phase-blind overlap; the MVM is signed interference through the hybrid, so element phase and amplitude errors that cost a few percent of overlap dominate the reconstructed vector."
+  },
+  "wide_pad_comparison": {
+    "core": "meep/core_smatrix_step40_fix.npz",
+    "worst_relative_error": 0.6629387417108576,
+    "per_line": [
+      0.6629387417108576,
+      0.4985965660638435
+    ],
+    "mvm_points_vs_thin": 0.3293291599070769
+  },
+  "objective_context": {
+    "step40_own_beta": 3.023824455,
+    "wide_pads": 2.80812,
+    "thin_pads": 2.889766,
+    "thin_vs_step40": -0.0443,
+    "verdict": "the pads move the chip-level MVM error by 0.33 points while the gate is missed by 33x, so the 4.43% objective loss does not decide the chip-level verdict; the core's weight fidelity does."
+  },
+  "golden_config_ingest": {
+    "command": "pta all --core meep/core_smatrix_step40_fix_thin.npz",
+    "result": "refused",
+    "error": "ValueError: expected density of shape (450, 500), got (150, 150)",
+    "reason": "the golden configs/pta.yaml is an 18 x 20 um design region (450 x 500 at 40 nm); the step-40 core is the 6 x 6 um Meep region (150 x 150). Ingest has no rescale, and embedding a 6 um core in an 18 um region would move its ports, so the golden chip cannot take this core."
+  },
+  "caveats": [
+    "chip-level numbers are for the 6 x 6 um, N=2 device the map was optimized in, not the golden 18 x 20 um chip",
+    "the 65.96% reproduces the state already recorded in README line 207 ('the EM-imported kernel still fails the 2 % MVM gate'); it is not a regression from the pads",
+    "the golden Tidy3D objective has not been recomputed on this map"
+  ]
+}
