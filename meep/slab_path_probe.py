@@ -128,6 +128,31 @@ takes the summed numerator from 9.8484 to 9.6801, a further 1.7%. The slab's sha
 objectives is bracketed too, between the 96.0% measured with nothing in reach and the 98.2%
 measured with only the landing strip cut, so 96.0% remains its lower bound rather than its value.
 
+The bracket is also measured between its ends, at 0.3, 0.4 and 0.5 um (the same run with
+`--amputate-reach 0.3`, `0.4` and `0.5` into `meep/slab_path_step26_landing03.json`,
+`...landing04.json` and `...landing05.json`; four tasks, four workers, 1743-1754 s per task):
+
+    reach um  summed |N|  surviving  change    per task (in0/in1 on lane 0, in0/in1 on lane 1)
+    0.2       2.9524      98.20%     -1.80%     -1.4 -2.1 -1.1 -2.4
+    0.3       2.9261      97.33%     -2.67%     -1.9 -3.2 -1.5 -3.6
+    0.4       2.9165      97.01%     -2.99%     -2.1 -3.6 -1.6 -4.0
+    0.5       2.9005      96.48%     -3.52%     -2.5 -4.3 -1.9 -4.8
+    0.6       2.8857      95.99%     -4.01%     -2.9 -4.9 -2.1 -5.4
+
+The 2.2-point gap is close to linear in the SiN depth: against the chord from 98.20% at 0.2 um
+to 95.99% at 0.6 um (97.65 / 97.10 / 96.54% at 0.3 / 0.4 / 0.5) each point sits below the
+chord and at most 0.32 points (15% of the gap) away, at the shallowest step. It is not monotone
+in the slot, though: the 0.2-0.3 slot costs 8.8 points per um, the 0.3-0.4 slot 3.2, then 5.3
+and 4.9, so the loss is front-loaded into the first 0.1 um past the strip, flattens at 0.3-0.4
+and picks up again in the last 0.2 um. It is not sitting at the landing either: at 0.5 um the
+port stops landing (`join@0.6` 0.0960, `still_lands_um` empty) and the objectives still keep
+96.5%, so the loss keeps growing over the stub's depth rather than sitting in the 0.1 um^2 the
+build's landing test asks for. It is not spread across the lanes, though: lane 1's numerator
+moves by -0.5% to +0.75% per task (99.5-100.75% kept) and 95.6-98.3% of what the cut takes
+from a lane is lane 0's, while each lane's summed |n| rises (lane 0 +0.13-0.28%, lane 1
++0.01-0.13%), so even lane 0's numerator is turned by phase (-6.5% to +3.9% per task) rather
+than lost in the footprint.
+
 How local the experiment is: the untouched lane's numerator moves by at most 0.8% (1.0952 ->
 1.1034 on line0_in0, 1.9756 -> 1.9901 on line1_in0), so the difference is the landing's and not a
 global field change. Lane 0's own numerator falls 6.5% on the two `in0` tasks but rises 3.9% on
