@@ -210,9 +210,14 @@ def port_connection(projected: np.ndarray, reach: float = STUB_REACH_UM) -> dict
     ``MIN_STUB_JOIN_UM2`` (0.1 um^2) with the pattern, and fails the port if 0.6 um is not enough
     (`cfg.stub_landing_em_max_um`). This repeats that test on the projected map: `join_um2` is the
     material area the band would share at that depth, so `landing_um` is directly comparable with
-    the depth the build reports. The pipeline smooths and morphologically cleans the map before
-    thresholding (`polygons.clean_density`), which can only remove material, so a port this probe
-    calls unconnected is unconnected for the build too.
+    the depth the build reports.     The pipeline smooths and morphologically cleans the map before
+    thresholding (`polygons.clean_density`), and its three steps move material differently: the
+    Gaussian smoothing blurs values across the 0.5 level in both directions, the opening removes
+    islands and pinholes below the 0.14 um feature rule, and the closing fills pinholes, which adds
+    material back. So neither verdict implies the other and this probe is an approximation: at step
+    40 IN_0 reads 0.0080 um^2 here against 0.0194 um^2 on the cleaned map, and
+    `blocks._stub_landing` on the cleaned polygons is the build's own test.
+
     """
     mat = projected > 0.5
     nx, ny = mat.shape
