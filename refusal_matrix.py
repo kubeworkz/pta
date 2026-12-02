@@ -22,7 +22,9 @@ A claim the gate checks but the fixture never states is reported as uncovered ra
 an unexercised pattern is the thing this script exists to find.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -30,6 +32,8 @@ import sys
 import tempfile
 import types
 from pathlib import Path
+
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location(
@@ -326,6 +330,30 @@ def recording_cases(record):
         D.check_append_plan([2, 3], {"epochs": [{"step": 1, "seconds": 10.0,
                                                 "seconds_scoring": 2.5}]}, path)
         record_case("append plan over unscored steps is allowed", "pass", True)
+
+        # The check has to reach the dry run: its return used to sit above the append block, so
+        # `--dry-run --append` printed the schedule and exited 0 over a plan that would drop a
+        # stored pass -- the moment a rerun is decided, and the worst one to stay silent about.
+        # `main` is run for real, on a 2x2 stub checkpoint whose name gives the starting step.
+        D.e1.PERIODS = 1.0
+        D.ap.parse_task = lambda name: (name, 0)
+        D.mp.__version__ = "stub"
+        checkpoint = Path(temp) / "epoch_00.npz"
+        np.savez(checkpoint, density=np.zeros((2, 2)))
+        printed = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(printed):
+                D.main(["--dry-run", "--append", "--json", str(path), "--epochs", "2",
+                        "--checkpoint", str(checkpoint)])
+            refused = "no refusal"
+        except SystemExit as stop:
+            refused = str(stop)
+        shown = [line for line in printed.getvalue().splitlines()
+                 if line.startswith("  step ")]
+        record_case("dry run prints the plan, then refuses it",
+                    "%d step line(s), %s" % (len(shown), refused[:38]),
+                    len(shown) == 2 and "refusing to start" in refused
+                    and "2.500000" in refused)
 
 
 RESULTS = []

@@ -533,7 +533,8 @@ def check_append_plan(steps, record, path):
     `write_record` refuses the same replacement, but at the write, which is after every earlier
     step in the plan has been recomputed and saved: a rerun of the 25-step plan rewrote steps 2-24
     and only then stopped at 25, leaving the record half the other run's. The plan is known before
-    the first solve, so the check belongs there.
+    the first solve, so the check belongs there. A `--dry-run` reaches it as well: a plan preview
+    that would drop a pass is refused before the solves it previews are spent.
     """
     lost = lost_passes(steps, record)
     if lost:
@@ -620,7 +621,10 @@ def main(argv=None):
                         help="comma-separated tasks; fewer tasks is a cheaper, different objective")
     parser.add_argument("--lr", type=float, default=None,
                         help="override the schedule's Adam step size")
-    parser.add_argument("--dry-run", action="store_true", help="print the schedule, run no solve")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the schedule, run no solve; `--append` still checks the plan "
+                             "against the record, so a preview reports a plan that would drop a "
+                             "stored scoring pass instead of exiting clean")
     parser.add_argument("--jobs", type=int, default=1,
                         help="tasks to solve at once: above one, each task runs in its own "
                              "single-threaded process and the gradients are summed in task "
@@ -705,9 +709,10 @@ def main(argv=None):
     if args.dry_run:
         for step, beta, lr in plan:
             print(f"  step {step:3d}  beta {beta:.3f}  lr {lr:.2f}")
-        return 0
+        # The return is below the `--append` check, not here: a preview has to answer the question
+        # a solve answers, and `--dry-run --append` used to print the schedule and exit 0 over a
+        # plan that would drop a stored scoring pass -- the moment the plan is worth checking.
 
-    maximum_run_time = args.periods / float(e1.FREQS_MEEP.min())
     record = {
         "checkpoint": str(args.checkpoint),
         "checkpoint_epoch": epochs_on_disk(args.checkpoint),
@@ -735,7 +740,13 @@ def main(argv=None):
         # Checked before the first solve, not at the write that would lose it: every step of a
         # rejected plan would otherwise be recomputed and saved before the plan reached the step
         # whose pass it drops, which is how a rerun of the 25-step plan rewrote steps 2-24 first.
+        # Reached by a dry run too, which is where a rerun is decided.
         check_append_plan([step for step, _, _ in plan], record, args.json)
+    if args.dry_run:
+        return 0
+    # Only the solves need this, so it is computed below the dry run's return: a preview should not
+    # require the solver's constants to be readable.
+    maximum_run_time = args.periods / float(e1.FREQS_MEEP.min())
     t_start = time.perf_counter()
     for step, beta, lr in plan:
         t0 = time.perf_counter()
