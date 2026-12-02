@@ -24,12 +24,22 @@ they give:
         --out meep/epoch_schedule_continuation_10px_step40_landing_fix.npz \
         --json meep/port_landing_fix_step40.json
 
-The pads are a design change, not a measurement: the fixed map has not been solved, so the
-optical cost of the two ~1.0 x 0.45 um landings is unknown until the four tasks are
-re-measured (`meep/to_core.py --from-map <fixed>`). Both pads merge into the same 17.650
-um^2 body island (bbox x -3.00..+2.98, y -3.00..+1.42; the polygon count stays 2), so
-neither is a pad floating in front of its port. The notches the pads narrow are a DRC
-result from `pta all --core`, not part of this test.
+The cost is measured, not assumed. `meep/to_core.py` on the fixed map at beta 5.0
+(10 px/um, 2.0 um monitors, four processes, 724-727 s per task) reads, against the
+step-40 map's own `own_beta` in `meep/epoch_schedule_continuation_10px.json`:
+
+    task        overlap before -> after      change
+    line0_in0     0.668871 -> 0.597932       -10.6%
+    line0_in1     0.831553 -> 0.793890        -4.5%
+    line1_in0     0.646961 -> 0.578174       -10.6%
+    line1_in1     0.876440 -> 0.838123        -4.4%
+    summed        3.023824 -> 2.808120        -7.1%
+
+The shortfall term stays zero on every task, so the objective is the overlap, and the
+S-matrix stays passive (sigma_max 0.667 / 0.666, sum |T|^2 0.772). Both pads merge into
+the same 17.650 um^2 body island (bbox x -3.00..+2.98, y -3.00..+1.42; the polygon count
+stays 2), so neither is a pad floating in front of its port. The notches the pads narrow
+are a DRC result from `pta all --core`, not part of this test.
 """
 
 from __future__ import annotations
