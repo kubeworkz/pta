@@ -14,10 +14,10 @@ The two pads below are written into the raw density (the optimizer's variable) a
 they give:
 
     port    | join@0.6 um^2 | lands at      (before)
-    IN_0          0.3380       0.20 um      (floating, 0.0194)
+    IN_0          0.2476       0.20 um      (floating, 0.0194)
     IN_1          0.1760       0.40 um      (0.40 um)
     OUT_0         0.4640       0.20 um      (0.20 um)
-    OUT_1         0.4096       0.20 um      (floating, 0.0000)
+    OUT_1         0.2488       0.20 um      (floating, 0.0000)
 
     micromamba run -n meep python meep/port_landing_fix.py \
         --from-map meep/epoch_schedule_continuation_10px_step40.npz --beta 5.0 \
@@ -25,21 +25,23 @@ they give:
         --json meep/port_landing_fix_step40.json
 
 The cost is measured, not assumed. `meep/to_core.py` on the fixed map at beta 5.0
-(10 px/um, 2.0 um monitors, four processes, 724-727 s per task) reads, against the
+(10 px/um, 2.0 um monitors, four processes, 846 s for the four tasks) reads, against the
 step-40 map's own `own_beta` in `meep/epoch_schedule_continuation_10px.json`:
 
     task        overlap before -> after      change
-    line0_in0     0.668871 -> 0.597932       -10.6%
-    line0_in1     0.831553 -> 0.793890        -4.5%
-    line1_in0     0.646961 -> 0.578174       -10.6%
-    line1_in1     0.876440 -> 0.838123        -4.4%
-    summed        3.023824 -> 2.808120        -7.1%
+    line0_in0     0.668871 -> 0.624545        -6.6%
+    line0_in1     0.831553 -> 0.807929        -2.8%
+    line1_in0     0.646961 -> 0.604118        -6.6%
+    line1_in1     0.876440 -> 0.853173        -2.7%
+    summed        3.023824 -> 2.889766        -4.4%
 
-The shortfall term stays zero on every task, so the objective is the overlap, and the
-S-matrix stays passive (sigma_max 0.667 / 0.666, sum |T|^2 0.772). Both pads merge into
-the same 17.650 um^2 body island (bbox x -3.00..+2.98, y -3.00..+1.42; the polygon count
-stays 2), so neither is a pad floating in front of its port. The notches the pads narrow
-are a DRC result from `pta all --core`, not part of this test.
+The earlier 0.44/0.48 x ~1.0 um pads added 0.931 um^2 of SiN and cost 7.1% (2.808120);
+these add 0.527 um^2 and recover 38% of that loss. The shortfall term stays zero on every
+task, so the objective is the overlap, and the S-matrix stays passive (sigma_max 0.666 /
+0.665, sum |T|^2 0.769). Both pads merge into the same 17.246 um^2 body island (bbox
+x -3.00..+2.98, y -3.00..+1.42; the polygon count stays 2), so neither is a pad floating in
+front of its port. The notches the pads narrow are a DRC result from `pta all --core`, not
+part of this test.
 """
 
 from __future__ import annotations
@@ -72,10 +74,12 @@ from pta.config import AcceleratorConfig  # noqa: E402
 from pta.core import build_core  # noqa: E402
 
 # The pads, in um on the design grid: x0, x1, y0, y1. They are the raw density that the
-# projection and cleaning see, so the built landing is slightly smaller than these.
+# projection and cleaning see, so the built landing is slightly smaller than these. 0.30 x
+# 0.84 um: the earlier 0.44/0.48 x ~1.0 um pads passed the 0.1 um^2 join rule 3.4-4.1x over
+# and cost 7.13% of the summed objective, so these are the thinner pads the review asked for.
 PADS = {
-    "IN_0": (-2.98, -2.54, -1.54, -0.50),   # left edge, over the port footprint y -1.4..-0.6
-    "OUT_1": (2.50, 2.98, 0.46, 1.42),       # right edge, over the port footprint y 0.6..1.4
+    "IN_0": (-2.98, -2.68, -1.42, -0.58),   # left edge, over the port footprint y -1.4..-0.6
+    "OUT_1": (2.68, 2.98, 0.58, 1.42),       # right edge, over the port footprint y 0.6..1.4
 }
 
 def build_cfg() -> AcceleratorConfig:
