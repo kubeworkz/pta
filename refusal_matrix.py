@@ -212,8 +212,8 @@ def recording_cases(record):
     `seconds_scoring`, or one whose `write_record` carried a total instead of deriving it
     again, would leave every case here passing. The entries are the real record's, so the
     steps are the ones the schedule writes; the records after that are synthetic, the way the
-    gate's cases are. Every sum is exact by construction (10.0 + 2.5), so the tolerance is
-    float equality of those values, not the gate's 1e-9 relative bound.
+    gate's cases are. Every sum is exact by construction (10.0 + 2.5), so the cases compare
+    them with `==`, not the gate's 1e-9 relative bound.
     """
     D = driver()
     entry = dict(record["epochs"][-1])
@@ -251,8 +251,8 @@ def recording_cases(record):
         stored = json.loads(path.read_text())
         record_case("write_record derives the total again",
                     "total %.6f s, carried 999.0" % stored["seconds_total"],
-                    abs(stored["seconds_total"] - 12.5) < 1e-9
-                    and abs(got["seconds_total"] - 12.5) < 1e-9)
+                    stored["seconds_total"] == 12.5
+                    and got["seconds_total"] == 12.5)
 
         # The step that loses its scoring pass must lose its seconds with it: a total that is
         # only added to cannot go down, so 12.5 has to become 10.0 here.
@@ -263,7 +263,7 @@ def recording_cases(record):
         stored = json.loads(path.read_text())
         record_case("write_record drops a step's pass with its seconds",
                     "total %.6f s, was 12.5" % stored["seconds_total"],
-                    abs(stored["seconds_total"] - 10.0) < 1e-9)
+                    stored["seconds_total"] == 10.0)
 
         # `--append` merges another run's step instead of replacing the record with this run's
         # steps, and the merged total covers both entries' step and scoring seconds.
@@ -276,7 +276,7 @@ def recording_cases(record):
                     "steps %s, total %.6f s"
                     % ([e["step"] for e in stored["epochs"]], stored["seconds_total"]),
                     [e["step"] for e in stored["epochs"]] == [1, 2]
-                    and abs(stored["seconds_total"] - 35.0) < 1e-9)
+                    and stored["seconds_total"] == 35.0)
 
 
 RESULTS = []
