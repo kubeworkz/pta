@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import gdstk
 import numpy as np
 
 from . import blocks, core as core_module, drc, io, layout, metrics, pdk, polygons, smodels, t3d, verify
@@ -55,6 +56,67 @@ def default_inputs(cfg: AcceleratorConfig, seed: int | None = None) -> np.ndarra
     return rng.uniform(-1.0, 1.0, size=(cfg.N, cfg.K))
 
 
+def port_pad(cfg: AcceleratorConfig, y: float, side: float) -> list[float]:
+    """The pad box (x0, x1, y0, y1) that fuses the port at ``y`` on ``side`` to the pattern.
+
+    It spans ``port_pad_depth_um`` in from the design boundary, the port footprint plus
+    ``port_pad_margin_um``, and one ``drc_freeform_um`` band of taper either side so the
+    join is never a diagonal neck below the freeform width rule.
+    """
+    edge = side * 0.5 * cfg.design_lx
+    inner = edge - side * cfg.port_pad_depth_um
+    half = 0.5 * cfg.wg_width + cfg.port_pad_margin_um + cfg.drc_freeform_um
+    return [min(edge, inner), max(edge, inner), y - half, y + half]
+
+
+def _fill_density(cfg: AcceleratorConfig, density: np.ndarray, box: list[float]) -> None:
+    """Set the raw density in ``box`` to 1, on the pixel centres the build grid uses."""
+    x0, x1, y0, y1 = box
+    i0 = int(np.ceil((x0 + cfg.design_lx / 2.0) / cfg.dl_opt - 0.5))
+    i1 = int(np.floor((x1 + cfg.design_lx / 2.0) / cfg.dl_opt - 0.5))
+    j0 = int(np.ceil((y0 + cfg.design_ly / 2.0) / cfg.dl_opt - 0.5))
+    j1 = int(np.floor((y1 + cfg.design_ly / 2.0) / cfg.dl_opt - 0.5))
+    window = density[max(i0, 0):i1 + 1, max(j0, 0):j1 + 1]
+    window[...] = np.maximum(window, 1.0)
+
+
+def port_pad_repair(
+    cfg: AcceleratorConfig, density: np.ndarray, max_extension_um: float
+) -> tuple[np.ndarray, dict[str, list[float]]]:
+    """Raw density with a pad in front of every port the projected pattern misses.
+
+    The ingest of a solved core can stop short of a port: the step-43 core's OUT_1 ends
+    60 nm inside its footprint, so no access stub can join it and the build fails a
+    floating port. A pad (``port_pad``) fills that gap. The pattern also tapers
+    diagonally into the port, and the pad alone left a 114.5 nm neck at the pad's corner
+    that fails the freeform rule (it passes at 0.2520 um with the taper band). Only the
+    density changes; an ingested core's S-matrix, and so its MVM, is untouched.
+    """
+    density = np.array(density, dtype=float, copy=True)
+    patches: dict[str, list[float]] = {}
+    limit = float(max_extension_um)
+    for _ in range(cfg.N):
+        islands = [
+            gdstk.Polygon(points) for points in polygons.density_to_polygons(density, cfg)
+        ]
+        missing: list[tuple[str, float, float]] = []
+        for index in range(cfg.N):
+            y = cfg.port_y(index)
+            for side, stem in ((-1.0, "IN"), (1.0, "OUT")):
+                name = f"{stem}_{index}"
+                if name in patches:
+                    continue
+                if not blocks.port_joins(cfg, islands, y, side, name, limit):
+                    missing.append((name, y, side))
+        if not missing:
+            break
+        for name, y, side in missing:
+            box = port_pad(cfg, y, side)
+            patches[name] = [float(value) for value in box]
+            _fill_density(cfg, density, box)
+    return density, patches
+
+
 def run_pipeline(
     cfg: AcceleratorConfig,
     inputs: np.ndarray | None = None,
@@ -86,7 +148,10 @@ def run_pipeline(
             )
         core.density = core_module.surrogate_density(cfg)
     artifacts["core_npz"] = core.save(cfg.path("core_npz"))
-    polygons_um = polygons.density_to_polygons(core.density, cfg)
+    density, port_pads = port_pad_repair(
+        cfg, core.density, blocks.stub_landing_limit(cfg, core)
+    )
+    polygons_um = polygons.density_to_polygons(density, cfg)
     if not polygons_um:
         raise RuntimeError("the freeform density map produced no polygons")
 
@@ -130,6 +195,7 @@ def run_pipeline(
     )
 
     drc_core["stub_landing_um"] = core_landings
+    drc_core["port_pads"] = port_pads
     drc_core["stub_landing_limit_um"] = blocks.stub_landing_limit(cfg, core)
 
     layout_payload = layout_result.manifest()

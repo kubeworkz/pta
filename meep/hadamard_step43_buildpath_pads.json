@@ -1,0 +1,53 @@
+{
+  "record": "hadamard_step43_buildpath_pads",
+  "date": "2026-12-02",
+  "change": "the port pads are the build's, not a hand-built npz",
+  "code": {
+    "config": "port_pad_depth_um = 0.30, port_pad_margin_um = 0.02, positive-or-zero validated",
+    "blocks": "port_joins(cfg, islands, y, side, port_name, max_extension_um) -- the same _stub_landing walk as a predicate, so a port the pattern cannot reach is a fact the build can act on instead of an exception",
+    "pipeline": "port_pad(cfg, y, side) sizes the box (design boundary in port_pad_depth_um; half the port footprint + margin + one drc_freeform_um band of taper either side); _fill_density sets the raw pixels to 1 on the build's pixel centres; port_pad_repair walks the N ports, re-projects, and pads only the ports that do not join; run_pipeline applies it before density_to_polygons and records drc_core['port_pads']",
+    "meep/port_landing_fix.py": "no PADS or TAPERS of its own: it calls pipeline.port_pad_repair on a map file and keeps the landing report, so the recorded fix is the build's code"
+  },
+  "rebuild": "to_core on the untouched step-43 map (meep/to_core.py --from-map meep/epoch_schedule_hadamard_fresh_step43.npz --beta 5.0 --jobs 4, 1046 s) -> meep/core_smatrix_hadamard_step43_raw.npz, then pta all --core that file --set N=2 ... --set wg_width=0.8 -> artifacts_step43_raw",
+  "build_pads_um": {
+    "IN_0": [
+      -3.0,
+      -2.7,
+      -1.56,
+      -0.43999999999999995
+    ],
+    "OUT_1": [
+      2.7,
+      3.0,
+      0.43999999999999995,
+      1.56
+    ]
+  },
+  "core_drc": {
+    "passes": true,
+    "min_width_um": 0.25196923828125006,
+    "defects": 0,
+    "before": "fail, 0.1145 um and one defect on the same map, built without the pads"
+  },
+  "chip_drc": {
+    "passes": true
+  },
+  "landings_um": {
+    "IN_0": 0.2,
+    "OUT_0": 0.2,
+    "IN_1": 0.4,
+    "OUT_1": 0.2
+  },
+  "stub_landing_limit_um": 0.6,
+  "mvm": {
+    "1550_nm": 0.1856,
+    "1555_nm": 0.2146,
+    "correction": "the earlier record's 20.39% / 24.40% came from a core re-solved on a padded map, so the pad had changed the physics of the solve. The pads now act after the solve: the S-matrix is the raw map's solve, 18.56% / 21.46%, and the layout repair leaves it alone."
+  },
+  "tests": "pytest -q tests/test_config.py tests/test_pipeline.py tests/test_core.py tests/test_polygons.py -> 46 passed",
+  "caveats": [
+    "the repair runs the landing test up to N times, re-projecting after each round; the pads are disjoint, so one round pads every port it finds",
+    "the pad boxes follow config, not the specific lanes; a design whose pattern approaches a port from the other side is covered by the symmetric taper band",
+    "no golden Tidy3D objective was recomputed on the repaired map; this change does not touch the S-matrix"
+  ]
+}

@@ -1,57 +1,23 @@
-"""Add the two edge landings the step-40 map is missing and re-run the build's landing test.
+"""Test the build's port pads on a map and record the landing at every port.
 
-`blocks._stub_landing` refuses `IN_0` and `OUT_1` on the step-40 map: at the 0.6 um limit
-`IN_0` shares 0.0194 um^2 and `OUT_1` nothing at all, while `OUT_0` lands at 0.20 um and
-`IN_1` at 0.40 um. Both refused ports sit at the mouth of an edge notch -- `IN_0` in the
-left-edge notch (y -0.62..-1.66, 0.6 um deep at its widest), `OUT_1` in the right-edge
-notch (y +0.54..+2.02) -- so a pad at the edge can merge into the body beside the notch
-instead of floating in front of the port.
+The pads are the build's own: `pipeline.port_pad_repair` fills the raw density in front
+of a port the projected pattern does not reach, sized by `port_pad_depth_um`,
+`port_pad_margin_um` and one `drc_freeform_um` band of taper beside the port line. This
+script runs that repair on a map file so the result can be inspected and recorded; it is
+not a geometry input of its own, and the map is not re-solved.
 
-The two pads below are written into the raw density (the optimizer's variable) as
-``max(density, 1)``, then the same conic filter, tanh projection at ``--beta`` and
-``polygons.clean_density`` the build runs are applied, so the landing test sees what
-`pta all --core` would build. On the step-40 map at beta 5.0 (10 px/um, 6 x 6 um region)
-they give:
-
-    port    | join@0.6 um^2 | lands at      (before)
-    IN_0          0.2476       0.20 um      (floating, 0.0194)
-    IN_1          0.1760       0.40 um      (0.40 um)
-    OUT_0         0.4640       0.20 um      (0.20 um)
-    OUT_1         0.2488       0.20 um      (floating, 0.0000)
-
-    micromamba run -n meep python meep/port_landing_fix.py \
-        --from-map meep/epoch_schedule_continuation_10px_step40.npz --beta 5.0 \
-        --out meep/epoch_schedule_continuation_10px_step40_landing_fix.npz \
-        --json meep/port_landing_fix_step40.json
-
-The cost is measured, not assumed. `meep/to_core.py` on the fixed map at beta 5.0
-(10 px/um, 2.0 um monitors, four processes, 846 s for the four tasks) reads, against the
-step-40 map's own `own_beta` in `meep/epoch_schedule_continuation_10px.json`:
-
-    task        overlap before -> after      change
-    line0_in0     0.668871 -> 0.624545        -6.6%
-    line0_in1     0.831553 -> 0.807929        -2.8%
-    line1_in0     0.646961 -> 0.604118        -6.6%
-    line1_in1     0.876440 -> 0.853173        -2.7%
-    summed        3.023824 -> 2.889766        -4.4%
-
-The earlier 0.44/0.48 x ~1.0 um pads added 0.931 um^2 of SiN and cost 7.1% (2.808120);
-these add 0.527 um^2 and recover 38% of that loss. The shortfall term stays zero on every
-task, so the objective is the overlap, and the S-matrix stays passive (sigma_max 0.666 /
-0.665, sum |T|^2 0.769). Both pads merge into the same 17.246 um^2 body island (bbox
-x -3.00..+2.98, y -3.00..+1.42; the polygon count stays 2), so neither is a pad floating in
-front of its port. The notches the pads narrow are a DRC result from `pta all --core`, not
-part of this test.
-
-The step-43 core then failed the freeform width rule on the OUT_1 side: the access stub's
-inner end and the core body's diagonal taper under the pad formed a 0.1145 um neck at
-x 2.742..2.818, y 0.494..0.546 (0.0023 um^2), where the erosion at the 66 nm radius
-pinched one island into two. `TAPERS` fills the raw density under the pad down to y 0.44
-over the pad's own x 2.68..2.98, so the diagonal becomes a solid column into the port; it
-changes only the density, never the S-matrix. Measured with `pta all --core` on the step-43
-core: core DRC 0.1145 um and one defect -> 0.2520 um and no defects, chip DRC passes on
-both sides, and the landings stay 0.2/0.2/0.4/0.2 um. The signed MVM error (20.39% /
-24.40%) does not move: this is a layout repair, not a core that got easier.
+History the pad geometry comes from. `blocks._stub_landing` refused `IN_0` and `OUT_1` on
+the step-40 map: at the 0.6 um limit `IN_0` shared 0.0194 um^2 and `OUT_1` nothing,
+while `OUT_0` landed at 0.20 um and `IN_1` at 0.40 um. 0.30 x 0.84 um pads landed all
+four and cost 4.43% of the summed objective (0.44/0.48 x ~1.0 um pads cost 7.13%, so the
+thinner pads recovered 38% of that). The step-43 core then failed the freeform width rule
+on a 0.1145 um neck at x 2.742..2.818, y 0.494..0.546 (0.0023 um^2): the access stub's
+inner end met the body's diagonal taper under the OUT_1 pad, and the erosion at the 66 nm
+radius pinched one island into two. The taper band beside the pad clears it -- 0.2520 um
+and no defects on the same step-43 core, chip DRC passes both sides, the landings stay
+0.2/0.2/0.4/0.2 um, and the signed MVM (20.39% / 24.40%) does not move, because only
+the density changes and the S-matrix does not. The pads make the layout buildable; they
+do not make the core easier.
 """
 
 from __future__ import annotations
@@ -79,28 +45,9 @@ except ImportError:
 import gdstk  # noqa: E402
 import epoch1 as e1  # noqa: E402
 
-from pta import blocks, polygons  # noqa: E402
+from pta import blocks, pipeline, polygons  # noqa: E402
 from pta.config import AcceleratorConfig  # noqa: E402
 from pta.core import build_core  # noqa: E402
-
-# The pads, in um on the design grid: x0, x1, y0, y1. They are the raw density that the
-# projection and cleaning see, so the built landing is slightly smaller than these. 0.30 x
-# 0.84 um: the earlier 0.44/0.48 x ~1.0 um pads passed the 0.1 um^2 join rule 3.4-4.1x over
-# and cost 7.13% of the summed objective, so these are the thinner pads the review asked for.
-PADS = {
-    "IN_0": (-2.98, -2.68, -1.42, -0.58),   # left edge, over the port footprint y -1.4..-0.6
-    "OUT_1": (2.68, 2.98, 0.58, 1.42),       # right edge, over the port footprint y 0.6..1.4
-}
-
-# The step-43 core tapers diagonally up to OUT_1's pad, and the access stub's inner end
-# meets that taper through a 0.1145 um neck just below the pad: the core's only DRC
-# defect, a pinch at the 66 nm erosion radius. A contiguous taper pad under the pad
-# widens the neck instead of thinning the body -- the two boxes share the y 0.58 edge, so
-# the raw density is one solid column from the body into the port. The port's landing,
-# which only measures the last 0.2 um inside the port footprint, does not move.
-TAPERS = {
-    "OUT_1_TAPER": (2.68, 2.98, 0.44, 0.58),
-}
 
 def build_cfg() -> AcceleratorConfig:
     """The chain's configuration, from `epoch1`'s own constants, so the map matches its grid."""
@@ -114,17 +61,6 @@ def build_cfg() -> AcceleratorConfig:
         stub_len=e1.STUB_LEN,
         wg_width=e1.WG_WIDTH,
     )
-
-
-def pad_indices(cfg: AcceleratorConfig, box) -> tuple[slice, slice]:
-    """Index window of a um box on the (nx, ny) grid, from pixel-centre coordinates."""
-    x0, x1, y0, y1 = box
-    i0 = int(np.ceil((x0 + cfg.design_lx / 2) / cfg.dl_opt - 0.5))
-    i1 = int(np.floor((x1 + cfg.design_lx / 2) / cfg.dl_opt - 0.5))
-    j0 = int(np.ceil((y0 + cfg.design_ly / 2) / cfg.dl_opt - 0.5))
-    j1 = int(np.floor((y1 + cfg.design_ly / 2) / cfg.dl_opt - 0.5))
-    return (slice(max(i0, 0), min(i1 + 1, cfg.nx)),
-            slice(max(j0, 0), min(j1 + 1, cfg.ny)))
 
 
 def ports(cfg: AcceleratorConfig):
@@ -190,12 +126,7 @@ def main(argv=None) -> int:
     limit = blocks.stub_landing_limit(cfg, build_core(cfg, backend="fdtd"))
 
     out = args.out or args.from_map.with_name(f"{args.from_map.stem}_landing_fix.npz")
-    raw = density.copy()
-    patches = {}
-    for name, box in {**PADS, **TAPERS}.items():
-        si, sj = pad_indices(cfg, box)
-        raw[si, sj] = np.maximum(raw[si, sj], 1.0)
-        patches[name] = [float(v) for v in box]
+    raw, patches = pipeline.port_pad_repair(cfg, density, limit)
 
     projected = e1.project(e1.conic_filter(raw, e1.FILTER_RADIUS / e1.PIXEL), beta=args.beta)
     polygons_um = polygons.density_to_polygons(projected, cfg)

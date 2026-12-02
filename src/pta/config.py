@@ -78,6 +78,13 @@ class AcceleratorConfig:
     # ports, so a multi-micron lead there is a design failure, not a rescue.
     stub_landing_max_um: float = 6.0
     stub_landing_em_max_um: float = 0.6
+    # Port pads: the build fills the raw density in front of a port the pattern does not
+    # reach, so an ingested core is connected at every port and the freeform width rule
+    # holds there. The step-43 core's OUT_1 stopped 60 nm inside its footprint and left a
+    # 114.5 nm neck; a 0.3 um pad with a 0.02 um margin and one freeform feature of
+    # taper either side of the port line clears it (0.2520 um).
+    port_pad_depth_um: float = 0.30
+    port_pad_margin_um: float = 0.02
     dl_opt: float = 0.040
     feature_sigma_um: float = 0.500
     core_loss_db: float = 0.35
@@ -191,6 +198,8 @@ class AcceleratorConfig:
             raise ValueError("at least one comb wavelength is required")
         if self.drc_min_width > self.wg_width + 1e-9:
             raise ValueError("drc_min_width must not exceed the waveguide width")
+        if self.port_pad_depth_um < 0.0 or self.port_pad_margin_um < 0.0:
+            raise ValueError("port pad depth and margin must not be negative")
 
     def with_overrides(self, **changes: Any) -> "AcceleratorConfig":
         """Return a copy with validated overrides applied."""

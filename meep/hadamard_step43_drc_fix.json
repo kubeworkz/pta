@@ -2,7 +2,7 @@
   "record": "hadamard_step43_out1_neck_drc_fix",
   "date": "2026-12-02",
   "problem": "the step-43 freeform core fails the 0.14 um width rule on one 0.1145 um neck at x 2.742..2.818, y 0.494..0.546 (0.0023 um^2). The erosion at the 66 nm radius (0.5 * 0.14 - 4 nm grid) splits one island into two there; the neck joins the OUT_1 access stub's inner end (stub tip x 2.8, y 0.6..1.4) to the core body's diagonal taper (body reaches y 0.94 without the pad).",
-  "fix": "a contiguous taper pad (TAPERS in meep/port_landing_fix.py): raw density 1.0 over x 2.68..2.98, y 0.44..0.58 under the OUT_1 pad, sharing its y 0.58 edge. The body becomes one solid column into the port instead of a diagonal arm, and only the density changes -- the S-matrix is untouched.",
+  "fix": "the pads are now the build's (pipeline.port_pad_repair, config port_pad_depth_um / port_pad_margin_um); this record keeps the step-43 core-DRC measurement they produce: 0.1145 um and one defect -> 0.2520 um and no defects.",
   "measured_with": "pta all --core on the step-43 core rebuilt from the repaired map (meep/core_smatrix_hadamard_step43_taper.npz, density replaced by hadamard_fresh_step43_landing_fix.npz, S-matrix unchanged)",
   "core_drc": {
     "before": {
@@ -46,7 +46,7 @@
   "mvm": {
     "1550_nm": 0.2039,
     "1555_nm": 0.244,
-    "note": "unchanged from the pre-fix build: the S-matrix is the same core, so this repair does not improve or degrade the 2% gate"
+    "note": "superseded: these were measured from a core re-solved on the padded map, so the pad changed the physics of the solve (see hadamard_step43_buildpath_pads). With the pads applied after the solve, as the build now does, the S-matrix is the raw map's: 18.56% / 21.46%."
   },
   "pads_um": {
     "IN_0": [

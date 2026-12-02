@@ -90,6 +90,26 @@ def _stub_landing(
     )
 
 
+def port_joins(
+    cfg: AcceleratorConfig,
+    islands: list[gdstk.Polygon],
+    y: float,
+    side: float,
+    port_name: str,
+    max_extension_um: float,
+) -> bool:
+    """Whether the access stub at ``port_name`` reaches an island within the limit.
+
+    The same walk ``_stub_landing`` uses for the drawn stub, on the pattern the density
+    produces, so the build can tell a port it can reach from one it cannot.
+    """
+    try:
+        _stub_landing(cfg, islands, y, side, port_name, max_extension_um)
+    except ValueError:
+        return False
+    return True
+
+
 def freeform_core(
     cfg: AcceleratorConfig,
     core,
