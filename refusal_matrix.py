@@ -274,12 +274,13 @@ def recording_cases(record):
                     and got["seconds_total"] == 12.5)
 
         # The step that loses its scoring pass must lose its seconds with it: a total that is
-        # only added to cannot go down, so 12.5 has to become 10.0 here.
-        path.write_text(json.dumps({
-            "epochs": [{"step": 1, "seconds": 10.0, "seconds_scoring": 2.5}],
-            "seconds_total": 12.5}))
-        written({"epochs": [{"step": 1, "seconds": 10.0}]})
-        stored = json.loads(path.read_text())
+        # only added to cannot go down, so a stepless entry derives 10.0 s and not the 12.5 s the
+        # scored one did. Written to a file of its own, since a plain write over a scored record is
+        # refused (the next case).
+        bare = Path(temp) / "bare.json"
+        D.write_record(bare, {"epochs": [{"step": 1, "seconds": 10.0}],
+                              "seconds_total": 12.5}, False)
+        stored = json.loads(bare.read_text())
         record_case("write_record drops a step's pass with its seconds",
                     "total %.6f s, was 12.5" % stored["seconds_total"],
                     stored["seconds_total"] == 10.0)
@@ -314,6 +315,27 @@ def recording_cases(record):
                     % (refused[:52], stored["seconds_total"]),
                     "scoring pass" in refused and stored["seconds_total"] == 12.5
                     and [e.get("seconds_scoring") for e in stored["epochs"]] == [2.5])
+
+        # A plain write replaces the record rather than merging into it, so the same 2.5 s pass is
+        # lost by a different route: refused before the write, with the scored file left alone.
+        try:
+            written({"epochs": [{"step": 1, "seconds": 10.0}]})
+            refused = "no refusal"
+        except SystemExit as stop:
+            refused = str(stop)
+        stored = json.loads(path.read_text())
+        record_case("plain write over a scored record is refused",
+                    "%s; file still total %.6f s"
+                    % (refused[:52], stored["seconds_total"]),
+                    "refusing to overwrite" in refused and stored["seconds_total"] == 12.5
+                    and [e.get("seconds_scoring") for e in stored["epochs"]] == [2.5])
+        written({"epochs": [{"step": 2, "seconds": 20.0}]}, append=True)
+        stored = json.loads(path.read_text())
+        record_case("append beside a scored step keeps its pass",
+                    "steps %s, total %.6f s"
+                    % ([e["step"] for e in stored["epochs"]], stored["seconds_total"]),
+                    stored["seconds_total"] == 32.5
+                    and [e.get("seconds_scoring") for e in stored["epochs"]] == [2.5, None])
 
         # The write only refuses when it gets there, which for a full plan is after every earlier
         # step has been recomputed and saved. The same question is asked of the plan before the
@@ -354,6 +376,21 @@ def recording_cases(record):
                     "%d step line(s), %s" % (len(shown), refused[:38]),
                     len(shown) == 2 and "refusing to start" in refused
                     and "2.500000" in refused)
+
+        # The plain write is refused before the solves as well, so a dry run of a run that would
+        # overwrite the scored record says so instead of listing steps that replace it.
+        before = json.loads(path.read_text())["seconds_total"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                D.main(["--dry-run", "--json", str(path), "--epochs", "2",
+                        "--checkpoint", str(checkpoint)])
+            refused = "no refusal"
+        except SystemExit as stop:
+            refused = str(stop)
+        record_case("dry run of a plain overwrite is refused",
+                    "%s; file still total %.6f s" % (refused[:40], before),
+                    "refusing to overwrite" in refused
+                    and json.loads(path.read_text())["seconds_total"] == before)
 
 
 RESULTS = []

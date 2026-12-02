@@ -514,6 +514,12 @@ def merge_record(disk: dict, ours: dict) -> dict:
     return merged
 
 
+def stored_passes(record):
+    """The scoring passes `record` stores, by step, with their seconds."""
+    return {entry["step"]: float(entry["seconds_scoring"])
+            for entry in record.get("epochs", []) if "seconds_scoring" in entry}
+
+
 def lost_passes(steps, record):
     """The steps in `steps` whose entry in `record` carries a scoring pass this plan would drop.
 
@@ -522,9 +528,29 @@ def lost_passes(steps, record):
     scored step replaces the pass with nothing, and the total, derived from the entries, is smaller
     by exactly that pass.
     """
-    scored = {entry["step"]: float(entry["seconds_scoring"])
-              for entry in record.get("epochs", []) if "seconds_scoring" in entry}
+    scored = stored_passes(record)
     return [(step, scored[step]) for step in steps if step in scored]
+
+
+def check_plain_overwrite(path, disk, incoming):
+    """Refuse a plain write that would drop a scoring pass `disk` stores and `incoming` does not.
+
+    A non-`--append` write replaces the record instead of merging into it, so a pass the file holds
+    on a step the new record has no `seconds_scoring` for is gone from the derived total -- the same
+    222.07 s loss as an appended rerun, and no step of the run restates it, since a stepped entry
+    never carries the field. A record holding no pass, or one whose passes the write restates, is
+    written as before.
+    """
+    kept = set(stored_passes(incoming))
+    lost = sorted((step, seconds) for step, seconds in stored_passes(disk).items()
+                  if step not in kept)
+    if lost:
+        step, seconds = lost[0]
+        raise SystemExit(
+            "refusing to overwrite %s: it stores a %.6f s scoring pass on step %d, and a plain "
+            "write replaces the record instead of merging, so the pass would be gone from the "
+            "total; use --append, name a new --json, or remove the file"
+            % (path, seconds, step))
 
 
 def check_append_plan(steps, record, path):
@@ -561,6 +587,11 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     `check_append_plan` makes the same call on the plan before the first solve, so a plan that
     would lose a pass stops there rather than after the steps before it were rewritten.
 
+    A write without `--append` replaces the record, so it is checked the other way round: a pass the
+    file stores that this record does not restate is refused before the write, for the same reason
+    -- a stepped run never carries `seconds_scoring`, so overwriting a scored record would simply
+    derive the total without that pass.
+
     The bytes go to a temporary file beside the record and are renamed into place: `write_text`
     truncates first, so a run killed mid-write leaves a record that cannot be parsed at all -- the
     same failure eight interleaved ranks produced (`}}3` past the last field), one process at a time.
@@ -568,20 +599,26 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     half of either. A kill during the temporary write leaves that file behind (named for the pid) and
     the record untouched.
     """
-    if append and path.exists():
+    if path.exists():
         disk = json.loads(path.read_text())
-        # A step the record already scored is not replaced by this run's stepless entry for it: the
-        # total is derived again from the entries and would be that pass smaller, and the pass is a
-        # `--epochs 0` map scoring that nothing else records. Refused before anything is written, so
-        # the file keeps the pass rather than the loss reaching a commit.
-        lost = lost_passes([entry["step"] for entry in record.get("epochs", [])
-                            if "seconds_scoring" not in entry], disk)
-        if lost:
-            step, seconds = lost[0]
-            raise SystemExit(
-                "refusing to append step %d without the %.6f s scoring pass the record "
-                "stores on it: the total would be derived that much smaller" % (step, seconds))
-        record = merge_record(disk, record)
+        if append:
+            # A step the record already scored is not replaced by this run's stepless entry for it:
+            # the total is derived again from the entries and would be that pass smaller, and the
+            # pass is a `--epochs 0` map scoring that nothing else records. Refused before anything
+            # is written, so the file keeps the pass rather than the loss reaching a commit.
+            lost = lost_passes([entry["step"] for entry in record.get("epochs", [])
+                                if "seconds_scoring" not in entry], disk)
+            if lost:
+                step, seconds = lost[0]
+                raise SystemExit(
+                    "refusing to append step %d without the %.6f s scoring pass the record "
+                    "stores on it: the total would be derived that much smaller"
+                    % (step, seconds))
+            record = merge_record(disk, record)
+        else:
+            # A plain write replaces the record instead of merging, so a pass on a step this record
+            # does not restate leaves the total just as surely.
+            check_plain_overwrite(path, disk, record)
     # Derived from the entries that were just written -- each step's `seconds` plus any no-step
     # scoring stored on it -- not carried as a running number: a run's own accumulation cannot see
     # another run's steps, and `max()` on an append dropped every step a later run added (the
@@ -742,6 +779,11 @@ def main(argv=None):
         # whose pass it drops, which is how a rerun of the 25-step plan rewrote steps 2-24 first.
         # Reached by a dry run too, which is where a rerun is decided.
         check_append_plan([step for step, _, _ in plan], record, args.json)
+    if args.json is not None and args.json.exists() and not args.append:
+        # A plain write replaces the record, so every pass it stores goes with it, and no step of
+        # this run restates one. Refused here for the same reason the append plan is: before the
+        # solves, and on a dry run too.
+        check_plain_overwrite(args.json, json.loads(args.json.read_text()), {"epochs": []})
     if args.dry_run:
         return 0
     # Only the solves need this, so it is computed below the dry run's return: a preview should not
