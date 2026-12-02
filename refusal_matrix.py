@@ -23,9 +23,13 @@ an unexercised pattern is the thing this script exists to find.
 """
 
 import importlib.util
+import json
 import os
 import re
 import sys
+import tempfile
+import types
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location(
@@ -166,6 +170,113 @@ def total_case(label, record, expect, needle=None):
     failures = []
     C.total_checks(record, failures)
     return report(label, "pass" if not failures else "refuse", expect, " | ".join(failures), needle)
+
+
+_DRIVER = None
+
+
+def driver():
+    """`meep/epoch_schedule.py` loaded with its solver imports stubbed out.
+
+    Only the recording side runs here -- `fit_own_beta` and `write_record` -- and neither
+    touches a solver, but the module imports Meep, numpy and the probe modules when it is
+    loaded. Stubbing them keeps the recording side checkable on the host, where the conda
+    environment with Meep is not: exercising it only in that environment is how a driver that
+    stopped writing `seconds_scoring` went unnoticed. The stubs are inserted into
+    `sys.modules` only, never written to disk, and the module itself is only read.
+    """
+    global _DRIVER
+    if _DRIVER is None:
+        for name in ("adjoint_probe", "epoch1", "grad_check", "meep", "meep.adjoint"):
+            sys.modules.setdefault(name, types.ModuleType(name))
+        spec = importlib.util.spec_from_file_location(
+            "epoch_schedule_driver", os.path.join(HERE, "meep", "epoch_schedule.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DRIVER = module
+    return _DRIVER
+
+
+def record_case(label, seen, ok):
+    """One recording-side case: what the driver did, and whether it is what it should do."""
+    RESULTS.append((label, ok))
+    print("%s %-44s -> %-6s %s" % ("OK  " if ok else "MISS", label,
+                                    "pass" if ok else "miss", seen))
+    return ok
+
+
+def recording_cases(record):
+    """`fit_own_beta` stores the pass it times, and `write_record` sums it into the total.
+
+    This file otherwise only calls `total_checks`: a driver that stopped storing
+    `seconds_scoring`, or one whose `write_record` carried a total instead of deriving it
+    again, would leave every case here passing. The entries are the real record's, so the
+    steps are the ones the schedule writes; the records after that are synthetic, the way the
+    gate's cases are. Every sum is exact by construction (10.0 + 2.5), so the tolerance is
+    float equality of those values, not the gate's 1e-9 relative bound.
+    """
+    D = driver()
+    entry = dict(record["epochs"][-1])
+    step, seconds = entry["step"], 246.450966
+
+    filled = {"epochs": [dict(entry)], "seconds_total": 0.0}
+    D.fit_own_beta(filled, step, 5.0, entry["own_beta"]["objective_total"],
+                   {"step": step}, seconds=seconds)
+    got = filled["epochs"][0].get("seconds_scoring")
+    record_case("fit_own_beta stores the pass it times",
+                "seconds_scoring %r s on step %d" % (got, step), got == seconds)
+
+    live = {"epochs": [dict(entry)], "seconds_total": 0.0}
+    D.fit_own_beta(live, step, 5.0, 3.5, {"step": step})
+    got = "seconds_scoring" in live["epochs"][0]
+    record_case("fit_own_beta without a timed pass stores none",
+                "seconds_scoring present: %s" % got, not got)
+
+    missing = {"epochs": [dict(entry)], "seconds_total": 0.0}
+    ok = D.fit_own_beta(missing, step + 1, 5.0, 3.5, {}, seconds=seconds)
+    record_case("fit_own_beta on an absent step reports it",
+                "returned %s, %d entries" % (ok, len(missing["epochs"])),
+                not ok and len(missing["epochs"]) == 1)
+
+    def written(record, append=False):
+        return D.write_record(path, record, append)
+
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "record.json"
+
+        # A total that was carried would survive this record's 999.0 or its stale sum; only
+        # deriving it again from the entry's step and scoring seconds leaves 12.5 s.
+        got = written({"epochs": [{"step": 1, "seconds": 10.0, "seconds_scoring": 2.5}],
+                       "seconds_total": 999.0})
+        stored = json.loads(path.read_text())
+        record_case("write_record derives the total again",
+                    "total %.6f s, carried 999.0" % stored["seconds_total"],
+                    abs(stored["seconds_total"] - 12.5) < 1e-9
+                    and abs(got["seconds_total"] - 12.5) < 1e-9)
+
+        # The step that loses its scoring pass must lose its seconds with it: a total that is
+        # only added to cannot go down, so 12.5 has to become 10.0 here.
+        path.write_text(json.dumps({
+            "epochs": [{"step": 1, "seconds": 10.0, "seconds_scoring": 2.5}],
+            "seconds_total": 12.5}))
+        written({"epochs": [{"step": 1, "seconds": 10.0}]})
+        stored = json.loads(path.read_text())
+        record_case("write_record drops a step's pass with its seconds",
+                    "total %.6f s, was 12.5" % stored["seconds_total"],
+                    abs(stored["seconds_total"] - 10.0) < 1e-9)
+
+        # `--append` merges another run's step instead of replacing the record with this run's
+        # steps, and the merged total covers both entries' step and scoring seconds.
+        path.write_text(json.dumps({"epochs": [{"step": 1, "seconds": 10.0}],
+                                     "seconds_total": 10.0}))
+        written({"epochs": [{"step": 2, "seconds": 20.0, "seconds_scoring": 5.0}]},
+                append=True)
+        stored = json.loads(path.read_text())
+        record_case("append merges the other run's step and sums it",
+                    "steps %s, total %.6f s"
+                    % ([e["step"] for e in stored["epochs"]], stored["seconds_total"]),
+                    [e["step"] for e in stored["epochs"]] == [1, 2]
+                    and abs(stored["seconds_total"] - 35.0) < 1e-9)
 
 
 RESULTS = []
@@ -377,6 +488,11 @@ def main():
                "pass")
     total_case("record with no numeric seconds_total",
                dict(scored, seconds_total="30464.191330"), "refuse", "no numeric seconds_total")
+
+    # The rule's other side is the driver that writes the field, and the gate is only half of
+    # it: a `fit_own_beta` that stopped storing its timing, or a `write_record` that carried
+    # a total instead of deriving one, would leave every case above passing.
+    recording_cases(record)
 
     # Direction is a fact about two numbers, not a word to be trusted: both answers, from hand-made
     # facts, so this holds even in a stretch where every recorded step moves the same way.
