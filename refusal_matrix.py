@@ -151,6 +151,23 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
+def scored_record(record, scoring):
+    """A record whose last entry carries a no-step scoring pass, with the total that implies."""
+    entries = [dict(entry) for entry in record["epochs"]]
+    entries[-1]["seconds_scoring"] = scoring
+    return dict(record, epochs=entries,
+                seconds_total=sum(float(entry.get("seconds", 0.0))
+                                  + float(entry.get("seconds_scoring", 0.0))
+                                  for entry in entries))
+
+
+def total_case(label, record, expect, needle=None):
+    """Run the gate's total check on one record and require the answer it earns."""
+    failures = []
+    C.total_checks(record, failures)
+    return report(label, "pass" if not failures else "refuse", expect, " | ".join(failures), needle)
+
+
 RESULTS = []
 
 
@@ -325,6 +342,41 @@ def main():
     run_doc("remaining slot's count dropped from the line",
             replace_once(source, left, "nothing scheduled"),
             facts, "refuse", "slot 'remaining'")
+
+    # seconds_total is derived from the entries beside it: each entry's step time plus the
+    # seconds_scoring a `--epochs 0` pass recorded on that row. Nothing else here exercises that
+    # rule -- the closed epoch-1 record predates it, holding no seconds_scoring and a total
+    # 222.07 s above its entries -- so the fixture gives one entry a scoring pass and sums it in.
+    # The total is then broken the ways a write goes wrong: the pass left out of the sum, the pass
+    # dropped from the entry while the total keeps it, and the pass drifting. The drift is 1 ms,
+    # below the prose's rounding and well above the float-order tolerance, so it is refused for a
+    # reason of substance rather than noise. Drift is required in both directions: a sum that only
+    # added scoring passes could not go the second way, and one that only subtracted could not
+    # go the first.
+    record = facts["record"]
+    step_seconds = sum(float(entry.get("seconds", 0.0)) for entry in record["epochs"])
+    scoring = round(0.37 * record["epochs"][-1]["seconds"], 6)
+    scored = scored_record(record, scoring)
+    total_case("total summed from steps and the scoring pass", scored, "pass")
+    total_case("scoring pass recorded, total without it",
+               dict(scored, seconds_total=step_seconds), "refuse", "seconds_total is")
+    total_case("scoring pass dropped from the entry, total with it",
+               dict(scored, epochs=[dict(entry) for entry in record["epochs"]]),
+               "refuse", "seconds_total is")
+    drifted = [dict(entry) for entry in scored["epochs"]]
+    drifted[-1]["seconds_scoring"] = scoring + 0.001
+    total_case("scoring pass drifted up by 1 ms", dict(scored, epochs=drifted), "refuse",
+               "seconds_total is")
+    drifted[-1]["seconds_scoring"] = scoring - 0.001
+    total_case("scoring pass drifted down by 1 ms", dict(scored, epochs=drifted), "refuse",
+               "seconds_total is")
+    total_case("total summed in the entries' reverse order",
+               dict(scored, seconds_total=sum(float(entry.get("seconds", 0.0))
+                                              + float(entry.get("seconds_scoring", 0.0))
+                                              for entry in reversed(scored["epochs"]))),
+               "pass")
+    total_case("record with no numeric seconds_total",
+               dict(scored, seconds_total="30464.191330"), "refuse", "no numeric seconds_total")
 
     # Direction is a fact about two numbers, not a word to be trusted: both answers, from hand-made
     # facts, so this holds even in a stretch where every recorded step moves the same way.
