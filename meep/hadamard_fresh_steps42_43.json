@@ -1,0 +1,73 @@
+{
+  "record": "hadamard_fresh_moments_steps42_43",
+  "date": "2026-12-02",
+  "what_ran": "two epochs (steps 42-43) from meep/epoch_schedule_hadamard_probe_step41.npz with --fresh-moments (Adam zeroed), beta 5.0, lr 0.05, four tasks, against the corrected Sylvester Hadamard 0.5*[[1,1],[1,-1]]; then the 0.30 x 0.84 um pads, to_core.py at beta 5.0 and pta all on the padded step-43 map.",
+  "per_epoch_overlaps_schedule_monitors": {
+    "start_step41": {
+      "line0_in0": 0.8081,
+      "line0_in1": 0.8996,
+      "line1_in0": 0.8101,
+      "line1_in1": 0.8986,
+      "total": 3.417
+    },
+    "step42": {
+      "line0_in0": 0.8137,
+      "line0_in1": 0.9008,
+      "line1_in0": 0.8157,
+      "line1_in1": 0.9,
+      "total": 3.4303,
+      "delta_vs_start": 0.0133
+    },
+    "step43": {
+      "line0_in0": 0.8194,
+      "line0_in1": 0.902,
+      "line1_in0": 0.8213,
+      "line1_in1": 0.9012,
+      "total": 3.4438,
+      "delta_vs_step42": 0.0135
+    },
+    "reading": "the two weak columns gain +0.0056/epoch and the strong ones +0.0012/+0.0014, steadily across both epochs (fresh moments are ~6x the stale-moment step of +0.0009). Closing the remaining 0.18 on the weak columns at that rate needs about 32 epochs, roughly 30 h, before any gate check."
+  },
+  "to_core_measurement_of_step43": {
+    "core": "meep/core_smatrix_hadamard_step43.npz (padded step-43 map, beta 5.0)",
+    "overlaps": {
+      "line0_in0": 0.7776,
+      "line0_in1": 0.8805,
+      "line1_in0": 0.7797,
+      "line1_in1": 0.8795
+    },
+    "step41_comparison": {
+      "line0_in0": 0.765,
+      "line0_in1": 0.877,
+      "line1_in0": 0.767,
+      "line1_in1": 0.876
+    },
+    "sigma_max": [
+      0.6687,
+      0.6676
+    ]
+  },
+  "chip_level": {
+    "mvm_1550_nm": 0.2039,
+    "mvm_1555_nm": 0.244,
+    "step41_comparison": {
+      "1550_nm": 0.1831,
+      "1555_nm": 0.2132
+    },
+    "drc_core_passes": false,
+    "drc_chip_passes": true,
+    "drc_defect": "one width defect, FREEFORM_CORE, bbox 2.742..2.818 x 0.494..0.546 um, area 0.0023 um^2, min width 0.1145 um against the 0.14 um rule; it sits at the OUT_1 pad's lower corner, where the pad meets the moved density",
+    "landings_um": {
+      "IN_0": 0.2,
+      "OUT_0": 0.2,
+      "IN_1": 0.4,
+      "OUT_1": 0.2
+    }
+  },
+  "verdict": "the anti-phase column does move with fresh moments (+0.0056/epoch on the two weak columns), so it is not frozen. But two epochs made the chip-level gate worse, not better (18.31%/21.32% -> 20.39%/24.40%), and the core DRC now fails on a 114.5 nm sliver at the OUT_1 pad corner. Overlap is rising while the signed MVM error rises too, which says the remaining error is element phase that the overlap does not track. At +0.0056/epoch, 10-20 epochs would reach about 0.87-0.93 on the weak columns, still far from the 2% gate, and roughly 32 epochs (~30 h) would be needed to close the overlap alone. Not worth a longer run as configured: fix the pad-corner DRC and establish the overlap-to-gate relation first (why the gate worsens as overlap improves), then decide.",
+  "caveats": [
+    "the schedule's own overlaps use its monitors; to_core with 2.0 um monitors reads about 0.03 lower on the same map, so the two series are not directly comparable",
+    "the pads are applied after each epoch, not optimized with it; the step-43 pad corner produces the DRC width defect",
+    "no golden Tidy3D objective was recomputed on this map"
+  ]
+}
