@@ -213,8 +213,8 @@ def port_connection(projected: np.ndarray, reach: float = STUB_REACH_UM) -> dict
     the depth the build reports.     The pipeline smooths and morphologically cleans the map before
     thresholding (`polygons.clean_density`), and its three steps move material differently: the
     Gaussian smoothing blurs values across the 0.5 level in both directions, the opening removes
-    islands and pinholes below the 0.14 um feature rule, and the closing fills pinholes, which adds
-    material back. So neither verdict implies the other and this probe is an approximation: at step
+    islands below the 0.14 um feature rule, and the closing fills the pinholes the opening leaves,
+    which adds material back. So neither verdict implies the other and this probe is an approximation: at step
     40 IN_0 reads 0.0080 um^2 here against 0.0194 um^2 on the cleaned map, and
     `blocks._stub_landing` on the cleaned polygons is the build's own test.
 
