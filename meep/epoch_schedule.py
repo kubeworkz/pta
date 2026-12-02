@@ -182,6 +182,12 @@ later reader could not tell which row was solved how, or read the two rows' wall
 comparable. The header's `processes` is the count the run was asked for; each entry's is the count
 that actually solved the tasks (no more processes than tasks).
 
+The record's `seconds_total` is the sum of its entries' step times plus any `seconds_scoring`
+stored on them: a `--epochs 0` pass takes no step, so the four forward solves it spends scoring
+a stored map are kept on the entry whose `own_beta` it fills. `--append` recomputes the sum from
+the merged entries on every write, so it covers every run's steps and scoring passes while setup,
+printing and anything else outside a step stay out of it.
+
 Two things this is not:
 
 * It is not the notebook's objective. The notebook's total adds an
@@ -452,18 +458,23 @@ def save_map(path: Path, density: np.ndarray, step: int, state: dict) -> None:
              adam_m=state["m"], adam_v=state["v"])
 
 
-def fit_own_beta(record: dict, step: int, beta: float, total: float, jobs: dict) -> bool:
+def fit_own_beta(record: dict, step: int, beta: float, total: float, jobs: dict,
+                 seconds: float | None = None) -> bool:
     """Put one map's own-beta score on its step, where the turnover table reads it.
 
     `objective_total` on that entry is the map *before* the step at this step's beta, so the
     difference is the step's gain with the projection held fixed -- the pairing the first-order
     prediction is comparable with. Used both by the loop (which measures the score in the same run)
     and by `--epochs 0` (which scores a stored map), so a backfilled row has the same shape as a
-    live one. Returns whether the record had an entry for that step.
+    live one. Returns whether the record had an entry for that step. A `--epochs 0` pass takes no
+    step, so its solves have no entry of their own: `seconds` records them on the entry whose
+    `own_beta` the pass filled, which is where `write_record` adds them to the total.
     """
     for entry in record["epochs"]:
         if entry["step"] == step:
             entry["own_beta"] = {"beta": beta, "objective_total": total, "jobs": jobs}
+            if seconds is not None:
+                entry["seconds_scoring"] = seconds
             return True
     return False
 
@@ -475,8 +486,8 @@ def merge_record(disk: dict, ours: dict) -> dict:
     snapshot: a step another run appended while this one was solving (11 min at 10 px/um) was
     deleted by the next write, and the endpoint rolled back with it. Merging at write time keeps it.
     Steps this run recomputed still replace the stored ones -- that is what `--append` promises --
-    and the endpoint is whichever copy reached further. The wall-clock total is not folded
-    here: `write_record` derives it from the merged entries.
+    and the endpoint is whichever copy reached further. The total is not folded here:
+    `write_record` derives it from the merged entries' step and scoring seconds.
     """
     merged = dict(disk)
     steps = {entry["step"]: entry for entry in disk.get("epochs", [])}
@@ -492,8 +503,8 @@ def merge_record(disk: dict, ours: dict) -> dict:
     if "final" in ours and (ours["final"].get("after_step", -1)
                             >= disk.get("final", {}).get("after_step", -1)):
         merged["final"] = ours["final"]
-    # The wall-clock total is not merged here: `write_record` derives it from the entries that
-    # survive this merge, so the two copies' totals never have to be reconciled at all.
+    # The total is not merged here: `write_record` derives it from the entries that survive this
+    # merge and the scoring passes stored on them, so the two copies never need reconciling.
     return merged
 
 
@@ -513,11 +524,14 @@ def write_record(path: Path, record: dict, append: bool) -> dict:
     """
     if append and path.exists():
         record = merge_record(json.loads(path.read_text()), record)
-    # Derived from the entries that were just written, not carried as a running number: a run's own
-    # accumulation cannot see another run's steps, and `max()` on an append dropped every step a
-    # later run added (the continuation record would read 26746 s after steps 34-40, against
-    # ~48000 s of solves). A probe that writes no entry leaves the sum unchanged.
+    # Derived from the entries that were just written -- each step's `seconds` plus any no-step
+    # scoring stored on it -- not carried as a running number: a run's own accumulation cannot see
+    # another run's steps, and `max()` on an append dropped every step a later run added (the
+    # continuation record would read 26746 s after steps 34-40, against ~48000 s of solves). A
+    # `--epochs 0` pass takes no step, so it is stored on the entry whose `own_beta` it filled and
+    # counted there instead of being dropped.
     record["seconds_total"] = sum(float(entry.get("seconds", 0.0))
+                                  + float(entry.get("seconds_scoring", 0.0))
                                   for entry in record.get("epochs", []))
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(record, indent=1, default=float))
@@ -572,8 +586,9 @@ def main(argv=None):
                         "of overwriting it. A step that is already there is recomputed and replaced, "
                         "and the difference from the stored total is printed: the solves are "
                         "deterministic, so a nonzero difference here is a real warning. "
-                        "`seconds_total` is derived from the entries on every write, so it covers "
-                        "the steps another run appended instead of the last run's own time")
+                        "`seconds_total` is derived on every write from the entries' step and "
+                        "scoring seconds, so it covers the steps another run appended and the "
+                        "`--epochs 0` passes that filled their rows, not the last run's own time")
     args = parser.parse_args(argv)
 
     names = [n.strip() for n in args.tasks.split(",") if n.strip()]
@@ -732,15 +747,21 @@ def main(argv=None):
         print("  final: the last step's own-beta score (same map, same beta)", flush=True)
     else:
         print("  final: objective at the map after the last step", flush=True)
+        # A run with no step is a scoring pass: its four forward solves have no entry of their own,
+        # so their time is kept on the entry whose `own_beta` the pass fills.
+        t_final = time.perf_counter()
         final_jobs, final_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
             args.monitor_width, maximum_run_time, gradient=False, processes=processes,
         )
+        scoring_seconds = time.perf_counter() - t_final
         # `--epochs 0` is how a stored map is scored at its own beta; the score belongs on its step,
         # in the same field a live run writes, or a backfilled record would not be readable by the
         # same subtraction.
-        if fit_own_beta(record, last, beta_schedule(last), final_total, final_jobs):
-            print(f"  -> own_beta of step {last}", flush=True)
+        if fit_own_beta(record, last, beta_schedule(last), final_total, final_jobs,
+                        seconds=scoring_seconds):
+            print(f"  -> own_beta of step {last} ({scoring_seconds:.0f} s scoring pass)",
+                  flush=True)
         else:
             print(f"  -> no entry for step {last} in the record: score not stored", flush=True)
     print(f"  -> final total {final_total:.6f}", flush=True)
@@ -756,7 +777,8 @@ def main(argv=None):
               f"earlier map, not the end of the chain", flush=True)
     # `seconds_total` is derived from the record's entries in `write_record`, so `--append` covers
     # every run's steps rather than only the time of the run that happened to write last. A probe
-    # (`--epochs 0`) writes no entry, so it leaves the sum unchanged.
+    # (`--epochs 0`) writes no step, but its scoring pass is stored on the entry it fills, so its
+    # time is in the sum rather than dropped.
     if args.json and mp.am_master():
         # Rank-guarded like the in-loop write: eight ranks writing here at once interleaves the
         # bytes, and the record then cannot be parsed at all (`}}3` in the tail was exactly this).

@@ -6,8 +6,8 @@ and the commit message restates them again. Recomputing those numbers by hand is
 "ten falls" through a push: ten held ratios contain nine falls, because the first ratio is the
 starting point rather than a fall. This script recomputes every quoted number from the record,
 derives the counts arithmetically instead of matching literal text, and refuses on any
-mismatch. It also refuses a record whose stored `seconds_total` is not its own entries' sum,
-so the total cannot drift away from the entries it is derived from.
+mismatch. It also refuses a record whose stored `seconds_total` is not its own entries' step
+and recorded scoring seconds, so the total cannot drift from the entries it is derived from.
 
 It also owns the push. `--push` runs `git push` itself after the last check passes, so no
 trailing command in a shell chain -- `echo $?`, an `|| true`, a second `&&` -- can carry a run
@@ -175,23 +175,27 @@ def epochs_constant(source_text):
 
 
 def total_checks(record, failures):
-    """The record's wall-clock total must be the sum of its own entries' seconds.
+    """The stored total must be the entries' step and recorded scoring seconds, summed.
 
-    `write_record` derives `seconds_total` from the entries it writes on every write, so a
-    total that is anything else did not come from the entries beside it. The closed epoch-1
-    record predates that derivation, and its total carries one starting-map evaluation
-    (222.07 s, the four forward solves a run prints before its first Adam step) that no
-    entry's seconds covers -- reported here rather than repaired, because it is what that
-    run measured. The tolerance is float summation order, nothing else.
+    `write_record` derives `seconds_total` that way on every write: each entry's `seconds`,
+    plus `seconds_scoring` where a `--epochs 0` pass scored that row's map without taking a
+    step. A total that is anything else did not come from the entries beside it. It is step
+    time plus those scoring passes, not a run's wall clock -- setup, printing and anything
+    done outside a step are not counted. The closed epoch-1 record predates this accounting
+    and sits 222.07 s above its entries, one four-solve map-scoring pass it never recorded --
+    reported here rather than repaired, because it is what that run measured. The tolerance is
+    float summation order, nothing else.
     """
     entries = record.get("epochs", [])
     if not isinstance(record.get("seconds_total"), (int, float)):
         failures.append("record has no numeric seconds_total to check against its entries")
         return 0
     total = float(record["seconds_total"])
-    summed = sum(float(entry.get("seconds", 0.0)) for entry in entries)
+    summed = sum(float(entry.get("seconds", 0.0)) + float(entry.get("seconds_scoring", 0.0))
+                 for entry in entries)
     if abs(total - summed) > 1e-9 * max(1.0, abs(summed)):
-        failures.append("seconds_total is %.6f s, the %d entries sum to %.6f s (off by %+.6f s)"
+        failures.append("seconds_total is %.6f s, the %d entries' steps and recorded scorings "
+                        "sum to %.6f s (off by %+.6f s)"
                         % (total, len(entries), summed, total - summed))
     return len(entries)
 
@@ -458,7 +462,7 @@ def main(argv=None):
     # Checked on the record as it is on disk, before `--step` narrows it to the steps one
     # message can quote: the total covers every entry the record holds, not a prefix of them.
     entries_checked = total_checks(loaded, failures)
-    print("record total: checked against %d entries' seconds" % entries_checked)
+    print("record total: checked against %d entries' step and scoring seconds" % entries_checked)
     rows = table_checks(source_text, dict(facts), failures)
     print("ok   docstring table: %d rows rebuilt from the record" % rows
           if not failures else "docstring table: see failures")
