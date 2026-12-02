@@ -486,8 +486,12 @@ def merge_record(disk: dict, ours: dict) -> dict:
     snapshot: a step another run appended while this one was solving (11 min at 10 px/um) was
     deleted by the next write, and the endpoint rolled back with it. Merging at write time keeps it.
     Steps this run recomputed still replace the stored ones -- that is what `--append` promises --
-    and the endpoint is whichever copy reached further. The total is not folded here:
-    `write_record` derives it from the merged entries' step and scoring seconds.
+    and the endpoint is whichever copy reached further. That replacement is also what loses a
+    stored scoring pass: a rerun of a plan takes no `--epochs 0` scoring, so its stepless step
+    replaces the one the record had scored and `write_record` re-derives a total smaller by that
+    pass (222.07 s on step 25), a drop `check_measurement_commit.py` refuses by comparing the
+    record with HEAD's copy. The total is not folded here: `write_record` derives it from the
+    merged entries' step and scoring seconds.
     """
     merged = dict(disk)
     steps = {entry["step"]: entry for entry in disk.get("epochs", [])}

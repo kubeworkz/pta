@@ -159,6 +159,11 @@ def scored_record(record, scoring):
     """A record whose last entry carries a no-step scoring pass, with the total that implies."""
     entries = [dict(entry) for entry in record["epochs"]]
     entries[-1]["seconds_scoring"] = scoring
+    return resummed(record, entries)
+
+
+def resummed(record, entries):
+    """The record with these entries and the total they imply."""
     return dict(record, epochs=entries,
                 seconds_total=sum(float(entry.get("seconds", 0.0))
                                   + float(entry.get("seconds_scoring", 0.0))
@@ -169,6 +174,13 @@ def total_case(label, record, expect, needle=None):
     """Run the gate's total check on one record and require the answer it earns."""
     failures = []
     C.total_checks(record, failures)
+    return report(label, "pass" if not failures else "refuse", expect, " | ".join(failures), needle)
+
+
+def history_case(label, record, previous, expect, needle=None):
+    """Run the gate's scoring-pass check on one record and require the answer it earns."""
+    failures = []
+    C.history_checks(record, previous, failures)
     return report(label, "pass" if not failures else "refuse", expect, " | ".join(failures), needle)
 
 
@@ -491,6 +503,32 @@ def main():
                "pass")
     total_case("record with no numeric seconds_total",
                dict(scored, seconds_total="30464.191330"), "refuse", "no numeric seconds_total")
+
+    # `total_checks` cannot see a scoring pass: it sums the passes the entries still hold, and
+    # an append derives that sum again, so a rerun that replaces step 25's entry with its
+    # stepless one drops 222.07 s and the total is a smaller number that still holds. HEAD's
+    # copy still says the step was scored, and that is what `history_checks` compares.
+    stepless = [dict(entry) for entry in record["epochs"]]
+    for entry in stepless:
+        if entry["step"] == step:
+            entry.pop("seconds_scoring", None)
+    rerun = resummed(record, stepless)
+    total_case("appended plan's step without its scoring pass", rerun, "pass")
+    history_case("record HEAD holds, unchanged", record, record, "pass")
+    history_case("appended plan drops step %d's scoring pass" % step, rerun, record, "refuse",
+                 "step %d's scoring pass" % step)
+    restated = [dict(entry) for entry in record["epochs"]]
+    for entry in restated:
+        if entry["step"] == step:
+            entry["seconds_scoring"] += 0.001
+    history_case("scoring pass's seconds restated by 1 ms",
+                 resummed(record, restated), record, "pass")
+    gone = [dict(entry) for entry in record["epochs"] if entry["step"] != step]
+    erased = resummed(record, gone)
+    total_case("appended plan's last recorded step dropped", erased, "pass")
+    history_case("appended plan drops step %d entirely" % step, erased, record, "refuse",
+                 "step %d is gone" % step)
+    history_case("no record at HEAD", erased, None, "pass")
 
     # The rule's other side is the driver that writes the field, and the gate is only half of
     # it: a `fit_own_beta` that stopped storing its timing, or a `write_record` that carried

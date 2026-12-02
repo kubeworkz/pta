@@ -9,6 +9,12 @@ derives the counts arithmetically instead of matching literal text, and refuses 
 mismatch. It also refuses a record whose stored `seconds_total` is not its own entries' step
 and recorded scoring seconds, so the total cannot drift from the entries it is derived from.
 
+It also refuses a record that has lost a scoring pass HEAD's copy records. The total
+is derived again from the entries, which is what an append does, so a rerun of a
+plan that replaces a scored step with a stepless one re-derived a total 222.07 s
+smaller while every total check held. The pass is compared with HEAD's copy, which
+is the only place a step's scoring is written down.
+
 It also owns the push. `--push` runs `git push` itself after the last check passes, so no
 trailing command in a shell chain -- `echo $?`, an `|| true`, a second `&&` -- can carry a run
 past a failure. Without `--push` it only reports.
@@ -68,6 +74,18 @@ def number(token):
 def load(path):
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def previous_record(path):
+    """HEAD's copy of the record, or None when HEAD holds none to compare against."""
+    shown = subprocess.run(["git", "show", "HEAD:%s" % path.replace("\\", "/")],
+                           capture_output=True, text=True)
+    if shown.returncode != 0:
+        return None
+    try:
+        return json.loads(shown.stdout)
+    except json.JSONDecodeError:
+        return None
 
 
 def runs(entries):
@@ -198,6 +216,37 @@ def total_checks(record, failures):
                         "sum to %.6f s (off by %+.6f s)"
                         % (total, len(entries), summed, total - summed))
     return len(entries)
+
+
+def history_checks(record, previous, failures):
+    """A scoring pass an earlier committed record holds must still be on its step.
+
+    `total_checks` cannot see this: it sums the passes the entries hold, and an append derives
+    that sum from the entries again. Appending a rerun of the 25-step plan replaced step 25's
+    entry with the rerun's stepless one, and 222.07 s of a `--epochs 0` pass went with it: the
+    total came out 222.07 s smaller and every total check held, because the pass was never a
+    number the entries stored, only a thing the record had. HEAD's copy still says the step was
+    scored, so the pass is compared with that. A step that is gone, or one that no longer
+    carries `seconds_scoring`, is refused here; seconds that changed are the record's to
+    restate, and a record HEAD does not hold has nothing that could have been dropped.
+    """
+    if previous is None:
+        return 0
+    was = {entry["step"]: float(entry["seconds_scoring"])
+           for entry in previous.get("epochs", []) if "seconds_scoring" in entry}
+    now = {entry["step"]: entry for entry in record.get("epochs", [])}
+    total = record.get("seconds_total")
+    shown = "%.6f s" % total if isinstance(total, (int, float)) else "not a number"
+    for step in sorted(was):
+        entry = now.get(step)
+        if entry is None:
+            failures.append("step %d is gone from the record, and its scoring pass of %.6f s "
+                            "with it: the total is %s, derived from the entries that remain"
+                            % (step, was[step], shown))
+        elif "seconds_scoring" not in entry:
+            failures.append("step %d's scoring pass of %.6f s is gone from its entry: the "
+                            "total is %s, derived without it" % (step, was[step], shown))
+    return len(was)
 
 
 TABLE_ROW = re.compile(
@@ -466,6 +515,15 @@ def main(argv=None):
     rows = table_checks(source_text, dict(facts), failures)
     print("ok   docstring table: %d rows rebuilt from the record" % rows
           if not failures else "docstring table: see failures")
+
+    # After the table's own line, so a dropped pass is not reported as a table failure: the
+    # docstring can be right about every row while the record has lost 222.07 s.
+    previous = previous_record(args.record)
+    if previous is None:
+        print("ok   history: HEAD holds no copy of %s to compare against" % args.record)
+    else:
+        kept = history_checks(loaded, previous, failures)
+        print("ok   history: %d scoring pass(es) HEAD holds are still on their steps" % kept)
     number_checks(head_message(args.message_file), facts, failures, where="commit message", required=True)
     print("commit message: %d numbers and %d kinds of count recomputed" % (
         len(quoted_numbers(facts)), len(CLAIMS)))
