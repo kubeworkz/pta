@@ -322,6 +322,7 @@ def solve_task(
     monitor_width: float,
     maximum_run_time: float,
     gradient: bool,
+    mode: str = "overlap",
 ):
     """One task at one density: its objective, and with `gradient` its chained |g_rho| part.
 
@@ -337,9 +338,11 @@ def solve_task(
         name, resolution, checkpoint, beta, monitor_width, density
     )
     target = e1.targets()[line][:, index]
-    objective = ap.make_objective(target)
+    objective = ap.make_objective(target, mode)
     region = ap.make_design_region(grid, weights.shape, resolution)
-    ports = ap.make_ports(sim, monitor_width)
+    ports = ap.make_ports(
+        sim, monitor_width, input_index=index if mode == "phase" else None
+    )
     opt = mpa.OptimizationProblem(
         simulation=sim,
         objective_functions=[objective],
@@ -354,7 +357,10 @@ def solve_task(
     opt.forward_run()
     results = [m() for m in opt.objective_arguments]
     value = float(np.real(objective(*results)))
-    amps = np.array([complex(np.asarray(c).ravel()[0]) for c in results])
+    # The phase-aware objective also takes the incident port, which is not an
+    # output amplitude; the record keeps the two outputs, as on every earlier row.
+    outputs = results[: e1.N] if mode == "phase" else results
+    amps = np.array([complex(np.asarray(c).ravel()[0]) for c in outputs])
     seconds = time.perf_counter() - t0
     entry = {
         "objective": value,
@@ -399,6 +405,7 @@ def evaluate(
     maximum_run_time: float,
     gradient: bool,
     processes: int = 1,
+    mode: str = "overlap",
 ):
     """Every task at one density: objectives, and the summed density gradient if asked.
 
@@ -411,7 +418,7 @@ def evaluate(
     """
     payloads = [
         (name, line, index, density, resolution, checkpoint, beta, monitor_width,
-         maximum_run_time, gradient)
+         maximum_run_time, gradient, mode)
         for name, line, index in tasks
     ]
     workers = min(processes, len(payloads))
@@ -682,6 +689,11 @@ def main(argv=None):
                              "single-threaded process and the gradients are summed in task "
                              "order, which is the same step the serial loop takes for a quarter "
                              "of the wall time on this four-task objective")
+    parser.add_argument("--objective", choices=("overlap", "phase"), default="overlap",
+                        help="overlap is the phase/gain-invariant overlap the schedule has "
+                             "always used; phase is the phase-aware complex-field error up "
+                             "to one LO-lock phase per task, which grades the magnitude "
+                             "pattern the overlap normalises away")
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--from-map", type=Path, default=None,
                         help="start from a map this driver saved (its `*_stepNN.npz`) instead of the "
@@ -749,7 +761,7 @@ def main(argv=None):
     print(f"meep {mp.__version__} | {source} | density {density.shape} "
           f"| resolution {args.resolution:.2f} px/um | {len(tasks)} tasks in {processes} "
           f"process(es) | {args.periods:g} periods per solve | Adam lr from the notebook's "
-          f"schedule",
+          f"schedule | objective {args.objective}",
           flush=True)
     print(f"  map: {density_summary(density)}", flush=True)
     print(f"  moments: {moments}", flush=True)
@@ -771,7 +783,11 @@ def main(argv=None):
         "resolution": args.resolution,
         "tasks": names,
         "periods": args.periods,
-        "objective": "adjoint_probe.make_objective, summed over the tasks",
+        "objective": ("adjoint_probe.make_objective(mode=phase): phase-aware complex-field "
+                      "error with one fitted LO-lock phase per task, summed over the tasks"
+                      if args.objective == "phase" else
+                      "adjoint_probe.make_objective, summed over the tasks"),
+        "objective_mode": args.objective,
         "lr_override": args.lr,
         "processes": processes,
         "phase": ("continuation, beta held at %.1f" % BETA_MAX
@@ -812,6 +828,7 @@ def main(argv=None):
         jobs, total, g_rho = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta,
             args.monitor_width, maximum_run_time, gradient=True, processes=processes,
+            mode=args.objective,
         )
         grad_norm = float(np.linalg.norm(g_rho))
         before = density.copy()
@@ -827,6 +844,7 @@ def main(argv=None):
         own_jobs, own_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta,
             args.monitor_width, maximum_run_time, gradient=False, processes=processes,
+            mode=args.objective,
         )
         entry = {
             "step": step,
@@ -884,6 +902,7 @@ def main(argv=None):
         final_jobs, final_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
             args.monitor_width, maximum_run_time, gradient=False, processes=processes,
+            mode=args.objective,
         )
         scoring_seconds = time.perf_counter() - t_final
         # `--epochs 0` is how a stored map is scored at its own beta; the score belongs on its step,

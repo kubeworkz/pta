@@ -161,9 +161,16 @@ def make_design_region(grid, weights_shape, resolution: float):
     )
 
 
-def make_ports(sim, monitor_width: float):
-    """The two output ports as differentiable `EigenmodeCoefficient`s."""
-    return [
+def make_ports(sim, monitor_width: float, input_index: int | None = None):
+    """The two output ports as differentiable `EigenmodeCoefficient`s.
+
+    With `input_index`, the incident amplitude on that input's stub is a third port,
+    on the same plane and with the same width `epoch1.py --input-monitor` uses. The
+    phase-aware objective divides the outputs by it, exactly as `meep/to_core.py`
+    divides to form the S-matrix; the input stub is upstream of the design region,
+    so this port carries the source's phase and has no density gradient of its own.
+    """
+    ports = [
         mpa.EigenmodeCoefficient(
             sim,
             mp.Volume(
@@ -175,26 +182,64 @@ def make_ports(sim, monitor_width: float):
         )
         for out in range(e1.N)
     ]
+    if input_index is not None:
+        ports.append(
+            mpa.EigenmodeCoefficient(
+                sim,
+                mp.Volume(
+                    center=mp.Vector3(-e1.DESIGN_LX / 2 - 0.7, e1.port_y(input_index), 0.0),
+                    size=mp.Vector3(0.0, monitor_width, e1.T_SIN + 1.5),
+                ),
+                mode=1,
+                forward=True,
+            )
+        )
+    return ports
 
 
-def make_objective(target: np.ndarray):
+def make_objective(target: np.ndarray, mode: str = "overlap"):
     """The epoch-1 objective: phase/gain-invariant overlap minus a throughput shortfall.
 
     Module level so `meep/grad_check.py` finite-differences this exact function instead of a copy
     that could drift away from it.
+
+    `mode="phase"` is the phase-aware objective: a complex-field error against the
+    target, up to one fitted global phase per task. That fitted phase is the LO lock's
+    degree of freedom, so the objective still does not demand an absolute phase it
+    cannot know, but unlike the overlap it does grade the magnitude of every element
+    (the overlap normalises `|a|` away). The target is `epoch1.targets()`'s complex
+    row at this task, so its relative phases and its amplitudes -- not just its power
+    pattern -- are what the design is graded against.
     """
     target_norm2 = float(np.sum(np.abs(target) ** 2))
 
-    def objective(c0, c1):
+    if mode == "overlap":
+        def objective(c0, c1):
+            import autograd.numpy as anp
+
+            measured = anp.stack([anp.sum(c0), anp.sum(c1)])
+            inner = anp.sum(anp.conj(target) * measured)
+            norm2 = anp.sum(anp.abs(measured) ** 2)
+            overlap = anp.abs(inner) ** 2 / (target_norm2 * norm2 + 1e-30)
+            unit = anp.sqrt(norm2) / INCIDENT
+            shortfall = anp.maximum(0.0, THROUGHPUT_FLOOR * ALPHA_SCALE * float(np.sqrt(target_norm2)) - unit)
+            return overlap - THROUGHPUT_WEIGHT * shortfall**2 / (ALPHA_SCALE**2 * target_norm2 + 1e-30)
+
+        return objective
+    if mode != "phase":
+        raise SystemExit(f"unknown objective mode {mode!r}: use 'overlap' or 'phase'")
+
+    def objective(c0, c1, incident):
         import autograd.numpy as anp
 
-        measured = anp.stack([anp.sum(c0), anp.sum(c1)])
+        # The S-matrix element is the output amplitude over the measured input one,
+        # exactly the ratio `to_core.py` forms; the source phase cancels in it.
+        measured = anp.stack([anp.sum(c0), anp.sum(c1)]) / anp.sum(incident)
         inner = anp.sum(anp.conj(target) * measured)
-        norm2 = anp.sum(anp.abs(measured) ** 2)
-        overlap = anp.abs(inner) ** 2 / (target_norm2 * norm2 + 1e-30)
-        unit = anp.sqrt(norm2) / INCIDENT
-        shortfall = anp.maximum(0.0, THROUGHPUT_FLOOR * ALPHA_SCALE * float(np.sqrt(target_norm2)) - unit)
-        return overlap - THROUGHPUT_WEIGHT * shortfall**2 / (ALPHA_SCALE**2 * target_norm2 + 1e-30)
+        # min over the one global phase of ||a - e^{i phi} t||^2 -- the LO lock's
+        # degree of freedom -- without dividing |a| away as the overlap does.
+        error = anp.sum(anp.abs(measured) ** 2) + target_norm2 - 2.0 * anp.abs(inner)
+        return -error / target_norm2
 
     return objective
 
