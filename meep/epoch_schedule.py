@@ -409,10 +409,16 @@ def solve_task(
         entry["seconds_adjoint"] = time.perf_counter() - t1
     # Printed from inside the task, so a parallel run reports each task as it finishes instead of
     # holding four lines back until the slowest one returns. Children inherit this stdout.
-    print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
-          f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
-          f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
-          flush=True)
+    # The gate has no per-task objective -- `evaluate` assembles it from the four tasks -- so
+    # the placeholder overlap is not printed as if it were one.
+    if mode == "gate":
+        print(f"    {name}: |a| {np.round(entry['amplitudes'], 4).tolist()} "
+              f"({seconds:.0f} s forward)", flush=True)
+    else:
+        print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
+              f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
+              f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
+              flush=True)
     return name, entry, value, g_rho
 
 
@@ -445,6 +451,11 @@ def gate_scores(jobs: dict, tasks: list[tuple[str, int, int]], inputs: np.ndarra
     for name, line, _index in tasks:
         jobs[name]["gate_error"] = float(errors[line])
         jobs[name]["objective"] = -float(errors[line])
+    print("  gate lines: "
+          + " / ".join(
+              f"line {k} E_k {100 * float(errors[k]):.2f} %" for k in range(k_count)
+          )
+          + f" | total {-float(np.sum(errors)):+.6f}", flush=True)
     return -float(np.sum(errors))
 
 
