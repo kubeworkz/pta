@@ -183,6 +183,9 @@ def test_cli_accepts_interacting_set_overrides(order, tmp_path, capsys):
     assert exit_code == 0
     assert captured.err == ""
     assert "written:" in captured.out
+    # The analytic build has no ingested core, and the printed metrics must say so
+    # instead of keeping the count only in metrics.json.
+    assert '"port_pads": 0' in captured.out
 
 
 def test_cli_reports_invalid_set_value(capsys):

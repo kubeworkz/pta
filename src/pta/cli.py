@@ -290,7 +290,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "metrics":
         system = metrics_module.evaluate(cfg)
         path = layout_module.save_manifest(system, cfg.path("metrics"))
-        print(json.dumps({key: system[key] for key in ("tops", "tops_per_w", "energy_per_mac_fj", "snr_db", "enob_bits")}, indent=2))
+        # Print the same shape that goes to metrics.json, so the padded-port count is
+        # visible from the command itself and not only in the file.
+        print(json.dumps({key: system[key] for key in ("tops", "tops_per_w", "energy_per_mac_fj", "snr_db", "enob_bits", "port_pads")}, indent=2))
         print(f"written: {path}")
         if args.pareto:
             points = metrics_module.pareto_sweep(cfg)
