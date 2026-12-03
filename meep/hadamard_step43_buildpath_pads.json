@@ -5,7 +5,7 @@
   "code": {
     "config": "port_pad_depth_um = 0.30, port_pad_margin_um = 0.02, positive-or-zero validated",
     "blocks": "port_joins(cfg, islands, y, side, port_name, max_extension_um) -- the same _stub_landing walk as a predicate, so a port the pattern cannot reach is a fact the build can act on instead of an exception",
-    "pipeline": "port_pad(cfg, y, side) sizes the box (design boundary in port_pad_depth_um; half the port footprint + margin + one drc_freeform_um band of taper either side); _fill_density sets the raw pixels to 1 on the build's pixel centres; port_pad_repair walks the N ports, re-projects, and pads only the ports that do not join; run_pipeline applies it before density_to_polygons and records drc_core['port_pads']",
+    "pipeline": "port_pad(cfg, y, side) sizes the box (design boundary in port_pad_depth_um; half the port footprint + margin + one drc_freeform_um band of taper either side); _fill_density sets the raw pixels to 1 on the build's pixel centres; port_pad_repair walks the N ports, re-projects, and pads only the ports that do not join and whose pattern reaches within port_pad_margin_um + drc_freeform_um + dl_opt (_pad_fuses); run_pipeline applies it before density_to_polygons and records drc_core['port_pads'] and drc_core['warnings'] (port_pad_warnings)",
     "meep/port_landing_fix.py": "no PADS or TAPERS of its own: it calls pipeline.port_pad_repair on a map file and keeps the landing report, so the recorded fix is the build's code"
   },
   "rebuild": "to_core on the untouched step-43 map (meep/to_core.py --from-map meep/epoch_schedule_hadamard_fresh_step43.npz --beta 5.0 --jobs 4, 1046 s) -> meep/core_smatrix_hadamard_step43_raw.npz, then pta all --core that file --set N=2 ... --set wg_width=0.8 -> artifacts_step43_raw",
@@ -23,6 +23,8 @@
       1.56
     ]
   },
+  "fuse": "_pad_fuses: a pad is applied only where the pattern reaches within port_pad_margin_um + drc_freeform_um + dl_opt (0.20 um here) of the pad box. On the step-43 map IN_0's mouth ends at y -1.66 (0.26 um below its port band) and OUT_1's at y 0.42 (0.18 um below), both inside that tolerance, so both pads fuse; a pattern with no material in reach is left unpadded and blocks._stub_landing fails that port",
+  "core_report": "drc_core['warnings'] (pipeline.port_pad_warnings) states, one line per pad on an ingested core, the limit the port missed, the pad box and that the S-matrix/MVM are the core's solve; the analytic fill is not reported",
   "core_drc": {
     "passes": true,
     "min_width_um": 0.25196923828125006,
@@ -44,6 +46,7 @@
     "1555_nm": 0.2146,
     "correction": "the earlier record's 20.39% / 24.40% came from a core re-solved on a padded map, so the pad had changed the physics of the solve. The pads now act after the solve: the S-matrix is the raw map's solve, 18.56% / 21.46%, and the layout repair leaves it alone."
   },
+  "port_pad_policy": "2026-12-03: the pad is a mask repair only where the pattern reaches within a minimum feature (_pad_fuses), and the build states every pad in the core report (drc_core['warnings'], port_pad_warnings). Rebuilt from the raw map with this policy, the core GDS is polygon-identical to artifacts_step43_raw/pta_core.gds (8 polygons, same points), the pads are the same IN_0 [-3.0, -2.7, -1.56, -0.44] and OUT_1 [2.7, 3.0, 0.44, 1.56], the landings are 0.2/0.2/0.4/0.2 um, and the core DRC re-measures 0.25197 um and 0 defects",
   "tests": "pytest -q tests/test_config.py tests/test_pipeline.py tests/test_core.py tests/test_polygons.py -> 46 passed",
   "caveats": [
     "the repair runs the landing test up to N times, re-projecting after each round; the pads are disjoint, so one round pads every port it finds",

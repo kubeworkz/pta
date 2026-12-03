@@ -139,8 +139,9 @@ def test_design_initial_density_keeps_every_port_connected(cfg):
     assert density.shape == (cfg.nx, cfg.ny)
     assert 0.0 <= density.min() <= density.max() <= 1.0
 
-    # The strict ingested-core limit: an EM core must present material at every port
-    # within 0.6 um, so the seed has to survive the polygon build without a rescue stub.
+    # The ingested-core limit: the solved design must land every port within 0.6 um, so
+    # the seed has to survive the polygon build on its own. The build only pads the
+    # sub-micron step thresholding adds later, so a design cannot rely on that pad.
     core = build_core(cfg, density=density, backend="tidy3d")
     polygons_um = polygons.density_to_polygons(density, cfg)
     _, landings = blocks.freeform_core(cfg, core, polygons_um, cfg.freqs_hz)

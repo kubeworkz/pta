@@ -48,8 +48,19 @@ def stub_landing_limit(cfg: AcceleratorConfig, core) -> float:
 
     The analytic surrogate is a random fill whose islands can sit microns from the
     boundary, so it gets the loose limit. An ingested Tidy3D core is a real optimized
-    design: if its material does not reach the ports, the design is wrong and the build
-    must fail rather than hide the gap behind a multi-micron lead.
+    design, so it gets the tight limit: a multi-micron lead there would reach for material
+    far from the port and hide a design that is not port-connected.
+
+    The tight limit is about the solved design, not the built mask. Thresholding a solved
+    density cuts a sub-micron step off the taper at a port mouth (the step-43 core's IN_0
+    mouth ends 0.26 um below its port band and OUT_1 0.18 um below), and that is a mask
+    artifact the build repairs rather than a design error: ``pipeline.port_pad_repair``
+    pads the port mouth (``port_pad_depth_um`` deep) where the pattern reaches within a
+    minimum feature of it. The build records every pad in ``drc_core["port_pads"]`` and
+    states it in ``drc_core["warnings"]``: the built geometry differs from the solved
+    design at that port, while the S-matrix, and so the MVM, stay the core's solve. A port
+    whose mask the pad cannot reach is not padded, and ``_stub_landing`` then fails the
+    build instead of shipping a floating waveguide.
     """
     if core.backend == "analytic":
         return cfg.stub_landing_max_um
@@ -122,8 +133,10 @@ def freeform_core(
     region until it shares at least ``MIN_STUB_JOIN_UM2`` with an island. The landing depth
     per port is returned for the core report. The extension limit is 6 um for the analytic
     surrogate but 0.6 um for an ingested Tidy3D core, where a multi-micron lead would mean
-    the design is not port-connected; a port with no island within the limit fails the
-    build instead of shipping a floating waveguide.
+    the design is not port-connected. The pipeline has already padded a mask step the tight
+    limit cannot bridge (``pipeline.port_pad_repair``, named in ``drc_core["warnings"]``);
+    a port still floating here has no island within the limit even after that repair, and
+    the build fails instead of shipping a floating waveguide.
     """
     comp = pf.Component("FREEFORM_CORE", technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")

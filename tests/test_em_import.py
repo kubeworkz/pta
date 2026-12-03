@@ -437,5 +437,6 @@ def test_pipeline_ingests_synthetic_em_core(tmp_path, em_cfg):
     }
     assert max(landings.values()) <= cfg.stub_landing_em_max_um
     assert result.drc_core["passes"] is True
+    assert result.drc_core["warnings"] == []
     assert result.drc_chip["passes"] is True
     assert result.verification["passes"] is True

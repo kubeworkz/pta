@@ -240,10 +240,12 @@ def design_initial_density(cfg: AcceleratorConfig) -> np.ndarray:
     """Surrogate fill with a solid SiN landing at every port of the design region.
 
     The design region starts at the stub tip, and an adjoint run started from a random fill
-    typically leaves a void in front of a port within the first steps. An ingested core is
-    rejected when a port finds no island within ``stub_landing_em_max_um``, so the landing is
-    seeded (not rescued later, and not by loosening the rule). ``DESIGN_PORT_PAD_UM`` is well
-    inside that limit.
+    typically leaves a void in front of a port within the first steps. The solved design
+    must present an island within ``stub_landing_em_max_um`` of every port, and the
+    optimizer is what meets that rule: the build only pads the sub-micron step that
+    thresholding adds afterwards (``pipeline.port_pad_repair``, reported in the core
+    report), so the landing is seeded here instead. ``DESIGN_PORT_PAD_UM`` is inside that
+    limit.
     """
     from .core import surrogate_density
 

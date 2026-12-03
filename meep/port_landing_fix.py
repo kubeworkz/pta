@@ -2,9 +2,12 @@
 
 The pads are the build's own: `pipeline.port_pad_repair` fills the raw density in front
 of a port the projected pattern does not reach, sized by `port_pad_depth_um`,
-`port_pad_margin_um` and one `drc_freeform_um` band of taper beside the port line. This
-script runs that repair on a map file so the result can be inspected and recorded; it is
-not a geometry input of its own, and the map is not re-solved.
+`port_pad_margin_um` and one `drc_freeform_um` band of taper beside the port line. It pads
+only a mouth the pattern reaches within a minimum feature (`pipeline._pad_fuses`), because
+a pad with no material in reach would itself be a floating island, and the build states
+every pad in the core report (`pipeline.port_pad_warnings`). This script runs that repair
+on a map file so the result can be inspected and recorded; it is not a geometry input of
+its own, and the map is not re-solved.
 
 History the pad geometry comes from. `blocks._stub_landing` refused `IN_0` and `OUT_1` on
 the step-40 map: at the 0.6 um limit `IN_0` shared 0.0194 um^2 and `OUT_1` nothing,

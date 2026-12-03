@@ -80,21 +80,52 @@ def _fill_density(cfg: AcceleratorConfig, density: np.ndarray, box: list[float])
     window[...] = np.maximum(window, 1.0)
 
 
+def _pad_fuses(
+    cfg: AcceleratorConfig, density: np.ndarray, box: list[float], tolerance_um: float
+) -> bool:
+    """Whether the pattern already has material within ``tolerance_um`` of the pad box.
+
+    A pad is a repair of the mask, not new material: it closes a step the threshold cut,
+    so the pattern has to reach the box. A pad with no material in reach would be a
+    floating island in front of the port, and the build must fail that port instead.
+    """
+    x0 = min(box[0], box[1]) - tolerance_um
+    x1 = max(box[0], box[1]) + tolerance_um
+    y0 = box[2] - tolerance_um
+    y1 = box[3] + tolerance_um
+    i0 = max(int(np.ceil((x0 + cfg.design_lx / 2.0) / cfg.dl_opt - 0.5)), 0)
+    i1 = min(int(np.floor((x1 + cfg.design_lx / 2.0) / cfg.dl_opt - 0.5)), cfg.nx - 1)
+    j0 = max(int(np.ceil((y0 + cfg.design_ly / 2.0) / cfg.dl_opt - 0.5)), 0)
+    j1 = min(int(np.floor((y1 + cfg.design_ly / 2.0) / cfg.dl_opt - 0.5)), cfg.ny - 1)
+    if i0 > i1 or j0 > j1:
+        return False
+    return bool((density[i0 : i1 + 1, j0 : j1 + 1] >= 0.5).any())
+
+
 def port_pad_repair(
     cfg: AcceleratorConfig, density: np.ndarray, max_extension_um: float
 ) -> tuple[np.ndarray, dict[str, list[float]]]:
     """Raw density with a pad in front of every port the projected pattern misses.
 
-    The ingest of a solved core can stop short of a port: the step-43 core's OUT_1 ends
-    60 nm inside its footprint, so no access stub can join it and the build fails a
-    floating port. A pad (``port_pad``) fills that gap. The pattern also tapers
-    diagonally into the port, and the pad alone left a 114.5 nm neck at the pad's corner
-    that fails the freeform rule (it passes at 0.2520 um with the taper band). Only the
-    density changes; an ingested core's S-matrix, and so its MVM, is untouched.
+    The ingest of a solved core can stop short of a port: the step-43 core's IN_0 mouth
+    ends 0.26 um below its port band at the boundary and OUT_1 0.18 um below, so no access
+    stub can join them and the build fails a floating port. A pad (``port_pad``) fills
+    that step and the port then lands on it. The pattern also tapers diagonally into the
+    port, and the pad alone left a 114.5 nm neck at the pad's corner that fails the
+    freeform rule (it passes at 0.2520 um with the taper band).
+
+    A pad only repairs a mouth the pattern already reaches (``_pad_fuses``, within one
+    minimum feature): a pad with no material in reach would be a floating island, and the
+    build fails that port in ``blocks._stub_landing`` instead. Only the density changes;
+    an ingested core's S-matrix, and so its MVM, is untouched. Every pad is named in the
+    core report (``port_pad_warnings``).
     """
     density = np.array(density, dtype=float, copy=True)
     patches: dict[str, list[float]] = {}
     limit = float(max_extension_um)
+    # The closing in density_to_polygons bridges a sub-feature gap, so a pad may sit its
+    # margin, one grid pixel and one minimum feature off the mouth and still fuse with it.
+    fuse_um = cfg.port_pad_margin_um + cfg.drc_freeform_um + cfg.dl_opt
     for _ in range(cfg.N):
         islands = [
             gdstk.Polygon(points) for points in polygons.density_to_polygons(density, cfg)
@@ -110,11 +141,44 @@ def port_pad_repair(
                     missing.append((name, y, side))
         if not missing:
             break
+        padded = False
         for name, y, side in missing:
             box = port_pad(cfg, y, side)
+            if not _pad_fuses(cfg, density, box, fuse_um):
+                continue
             patches[name] = [float(value) for value in box]
             _fill_density(cfg, density, box)
+            padded = True
+        if not padded:
+            break
     return density, patches
+
+
+def port_pad_warnings(
+    cfg: AcceleratorConfig,
+    core,
+    patches: dict[str, list[float]],
+    max_extension_um: float,
+) -> list[str]:
+    """What the core report must say about the pads the build applied.
+
+    A pad only exists where the projected pattern did not reach the port within
+    ``max_extension_um``. On the analytic surrogate that is the fill's own noise and
+    nothing is reported. On an ingested EM-solved core it is the threshold cutting a
+    sub-micron step off a taper the solve had: the build repairs the mask and says so,
+    because the built geometry then differs from the solved design at that port while the
+    core's S-matrix, and so its MVM, stay the solve's.
+    """
+    if core.backend == "analytic":
+        return []
+    return [
+        f"port {name} found no island within {max_extension_um:.1f} um, so the build "
+        f"padded the projected mask {cfg.port_pad_depth_um:.2f} um into the design region "
+        f"(x {box[0]:+.2f}..{box[1]:+.2f}, y {box[2]:+.2f}..{box[3]:+.2f}); the built "
+        "geometry differs from the solved design at this port, and the S-matrix and MVM "
+        "are the core's solve, which has no pad"
+        for name, box in sorted(patches.items())
+    ]
 
 
 def run_pipeline(
@@ -148,9 +212,8 @@ def run_pipeline(
             )
         core.density = core_module.surrogate_density(cfg)
     artifacts["core_npz"] = core.save(cfg.path("core_npz"))
-    density, port_pads = port_pad_repair(
-        cfg, core.density, blocks.stub_landing_limit(cfg, core)
-    )
+    landing_limit = blocks.stub_landing_limit(cfg, core)
+    density, port_pads = port_pad_repair(cfg, core.density, landing_limit)
     polygons_um = polygons.density_to_polygons(density, cfg)
     if not polygons_um:
         raise RuntimeError("the freeform density map produced no polygons")
@@ -196,7 +259,8 @@ def run_pipeline(
 
     drc_core["stub_landing_um"] = core_landings
     drc_core["port_pads"] = port_pads
-    drc_core["stub_landing_limit_um"] = blocks.stub_landing_limit(cfg, core)
+    drc_core["stub_landing_limit_um"] = landing_limit
+    drc_core["warnings"] = port_pad_warnings(cfg, core, port_pads, landing_limit)
 
     layout_payload = layout_result.manifest()
     layout_payload["drc"] = drc_chip

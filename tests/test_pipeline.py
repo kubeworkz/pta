@@ -334,6 +334,75 @@ def test_core_stub_landing_is_reported(pipeline_result, small_cfg):
     for name, depth in landings.items():
         assert 0.0 < depth <= small_cfg.stub_landing_max_um, name
     assert pipeline_result.drc_core["stub_landing_limit_um"] == small_cfg.stub_landing_max_um
+    # The analytic fill may sit anywhere, so no port is reported as padded.
+    assert pipeline_result.drc_core["warnings"] == []
+
+
+def test_port_pad_needs_material_at_the_port_mouth(cfg):
+    """A pad repairs a mask step; with nothing in reach the port must still fail.
+
+    A blank pattern has no material near any port, so a pad there would be a floating
+    island in front of the port: the floating waveguide the landing rule exists to stop.
+    """
+    from pta import pipeline
+
+    box = pipeline.port_pad(cfg, cfg.port_y(0), -1.0)
+    tolerance = cfg.port_pad_margin_um + cfg.drc_freeform_um + cfg.dl_opt
+    blank = np.zeros((cfg.nx, cfg.ny))
+    assert not pipeline._pad_fuses(cfg, blank, box, tolerance)
+
+    at_mouth = blank.copy()
+    at_mouth[0, :] = 1.0
+    assert pipeline._pad_fuses(cfg, at_mouth, box, tolerance)
+
+    far = blank.copy()
+    far[int(round(0.6 / cfg.dl_opt)) :, :] = 1.0
+    assert not pipeline._pad_fuses(cfg, far, box, tolerance)
+
+    repaired, patches = pipeline.port_pad_repair(cfg, blank, cfg.stub_landing_em_max_um)
+    assert patches == {}
+    np.testing.assert_array_equal(repaired, blank)
+
+
+def test_ingested_core_port_pad_is_repaired_and_warned(cfg):
+    """A taper the 0.8 um stub cannot see is padded, landed and reported.
+
+    The stub only sees the waveguide band, so material beside it is a port the pattern
+    misses at the tight limit. The build pads the mouth, the port lands, and the core
+    report states that the built geometry differs from the solved design there.
+    """
+    import gdstk
+
+    from pta import blocks, pipeline, polygons
+
+    density = np.zeros((cfg.nx, cfg.ny))
+    inner = int(round(0.15 / cfg.dl_opt))
+    for index in range(cfg.N):
+        low = int(round((cfg.port_y(index) + 0.45 + cfg.design_ly / 2) / cfg.dl_opt))
+        high = int(round((cfg.port_y(index) + 0.75 + cfg.design_ly / 2) / cfg.dl_opt))
+        # 0.3 um of material beside each port's band, 0.15 um inside the boundary.
+        density[inner:, low:high] = 1.0
+
+    limit = cfg.stub_landing_em_max_um
+    expected = {f"{side}_{i}" for side in ("IN", "OUT") for i in range(cfg.N)}
+    islands = [gdstk.Polygon(points) for points in polygons.density_to_polygons(density, cfg)]
+    for index in range(cfg.N):
+        name = f"IN_{index}"
+        assert not blocks.port_joins(cfg, islands, cfg.port_y(index), -1.0, name, limit)
+
+    repaired, patches = pipeline.port_pad_repair(cfg, density, limit)
+    assert set(patches) == expected
+    core = build_core(cfg, backend="tidy3d")
+    _, landings = blocks.freeform_core(
+        cfg, core, polygons.density_to_polygons(repaired, cfg), cfg.freqs_hz
+    )
+    assert set(landings) == expected
+    assert max(landings.values()) <= limit
+
+    warnings = pipeline.port_pad_warnings(cfg, core, patches, limit)
+    assert len(warnings) == len(patches)
+    assert any("IN_0" in line for line in warnings)
+    assert pipeline.port_pad_warnings(cfg, build_core(cfg), patches, cfg.stub_landing_max_um) == []
 
 
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
