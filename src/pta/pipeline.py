@@ -35,6 +35,7 @@ class PipelineResult:
     artifacts: dict[str, Path] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
+        """Portal summary: geometry, DRC/MVM results and the padded-port count."""
         x0, y0, x1, y1 = self.layout_result.bounds
         return {
             "chip_size_mm": [round((x1 - x0) / 1000.0, 3), round((y1 - y0) / 1000.0, 3)],
@@ -43,6 +44,7 @@ class PipelineResult:
             "connections": len(self.layout_result.connections),
             "drc_core_passes": self.drc_core["passes"],
             "drc_chip_passes": self.drc_chip["passes"],
+            "port_pads": len(self.drc_core.get("port_pads", {})),
             "mvm_worst_relative_error": self.verification["worst_relative_error"],
             "mvm_passes": self.verification["passes"],
             "tops": self.metrics["tops"],
@@ -294,7 +296,7 @@ def run_pipeline(
     verification["core_backend"] = core.backend
     artifacts["verify"] = layout.save_manifest(verification, cfg.path("verify"))
 
-    system = metrics.evaluate(cfg)
+    system = metrics.evaluate(cfg, port_pads=len(port_pads))
     system["verification"] = {
         "worst_relative_error": verification["worst_relative_error"],
         "passes": verification["passes"],

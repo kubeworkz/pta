@@ -54,6 +54,7 @@ power near 1 and weak backward/reflection power; the full checklist is in
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
 - [ ] Layer map confirmed against the foundry DRM
+{pad_note}
 """
 
 
@@ -63,6 +64,31 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _port_pad_note(count: int) -> str:
+    """Upload checklist line stating whether the built mask is padded at any port."""
+    if count <= 0:
+        return "- [ ] No port pads: the built mask matches the solved design at every port"
+    return (
+        f"- [ ] Padded core: the build padded {count} port(s) of the ingested core, so "
+        "the built mask differs from the solved design at those ports; the S-matrix and "
+        "MVM are the core's solve, which has no pad"
+    )
+
+
+def _port_pad_count(paths: list[Path]) -> int:
+    """``port_pads`` in the packaged ``drc_core.json`` report, or 0 when there is none."""
+    for path in paths:
+        if path.name != "drc_core.json":
+            continue
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 0
+        pads = report.get("port_pads")
+        return len(pads) if isinstance(pads, dict) else 0
+    return 0
 
 
 def build_bundle(
@@ -107,10 +133,21 @@ def build_bundle(
     manifest_path = out_dir / "portal_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str) + "\n", encoding="utf-8")
 
+    # The bundle summary carries the count so the upload checklist can say the core
+    # was padded; ``pta bundle`` has no summary, so read it from the packaged report.
+    summary = manifest.get("summary")
+    port_pads: int | None = None
+    if isinstance(summary, dict) and "port_pads" in summary:
+        port_pads = int(summary["port_pads"])
+    if port_pads is None:
+        port_pads = _port_pad_count(resolved)
+
     readme_path = out_dir / "README_UPLOAD.md"
     readme_path.write_text(
         UPLOAD_README.format(
-            sin_layer=cfg.layer("sin_core"), tfln_layer=cfg.layer("tfln_slab")
+            sin_layer=cfg.layer("sin_core"),
+            tfln_layer=cfg.layer("tfln_slab"),
+            pad_note=_port_pad_note(port_pads),
         ),
         encoding="utf-8",
     )

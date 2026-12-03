@@ -44,8 +44,18 @@ def link_parameters(cfg: AcceleratorConfig) -> LinkParameters:
     )
 
 
-def evaluate(cfg: AcceleratorConfig, link: LinkParameters | None = None) -> dict[str, Any]:
-    """Compute TOPS, wall-plug power, TOPS/W, SNR and ENOB for this configuration."""
+def evaluate(
+    cfg: AcceleratorConfig,
+    link: LinkParameters | None = None,
+    port_pads: int = 0,
+) -> dict[str, Any]:
+    """Compute TOPS, wall-plug power, TOPS/W, SNR and ENOB for this configuration.
+
+    ``port_pads`` is the number of ports the build had to pad on an ingested core; it
+    rides in ``metrics.json`` so the metrics state whether the uploaded mask is the
+    solved design at every port. The analytic configuration has no ingested core, so it
+    defaults to 0 and the pipeline passes the build's count.
+    """
     link = link or link_parameters(cfg)
     n, k = cfg.N, cfg.K
     symbol_rate = link.baud_ghz * 1e9
@@ -94,6 +104,7 @@ def evaluate(cfg: AcceleratorConfig, link: LinkParameters | None = None) -> dict
     return {
         "N": n,
         "K": k,
+        "port_pads": int(port_pads),
         "wavelengths_nm": [float(w * 1e3) for w in cfg.wavelengths_um],
         "baud_ghz": link.baud_ghz,
         "macs_per_symbol": macs_per_symbol,

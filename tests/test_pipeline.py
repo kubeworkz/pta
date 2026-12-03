@@ -409,30 +409,36 @@ def test_layout_manifest_carries_the_core_report(pipeline_result):
     """The manifest's warnings are the core report, not a second, stale list."""
     manifest = json.loads(pipeline_result.artifacts["layout"].read_text())
     assert manifest["warnings"] == pipeline_result.drc_core["warnings"]
+    # The analytic build has no ingested core, so no port needed a pad.
+    assert pipeline_result.summary()["port_pads"] == 0
+    assert pipeline_result.metrics["port_pads"] == 0
 
 
-def test_padded_ingested_core_is_reported_in_manifest_and_cli(tmp_path, small_cfg, capsys):
-    """A port the build had to pad is named in the manifest and the CLI summary.
+def test_padded_ingested_core_is_reported_everywhere(tmp_path, small_cfg, monkeypatch, capsys):
+    """A port the build had to pad is counted in every upload-facing report.
 
     The ingested core stops 0.3 um short of its port bands, so the build pads every
     port. ``drc_core.json`` is not the only place that states it: the layout manifest
-    carries the same report and ``pta layout`` prints it, so the mask difference is
-    visible without opening the JSON.
+    carries the same report, ``pta layout`` prints it, ``metrics.json`` counts the pads
+    and the portal bundle repeats the count in its summary and upload checklist, so the
+    mask difference is visible without opening the JSON.
     """
-    core = build_core(small_cfg, backend="tidy3d")
-    density = np.zeros((small_cfg.nx, small_cfg.ny))
-    inner = int(round(0.15 / small_cfg.dl_opt))
-    for index in range(small_cfg.N):
-        low = int(round((small_cfg.port_y(index) + 0.45 + small_cfg.design_ly / 2) / small_cfg.dl_opt))
-        high = int(round((small_cfg.port_y(index) + 0.75 + small_cfg.design_ly / 2) / small_cfg.dl_opt))
+    cfg = small_cfg.with_overrides(design_lx=6.0, design_ly=6.0)
+    core = build_core(cfg, backend="tidy3d")
+    density = np.zeros((cfg.nx, cfg.ny))
+    inner = int(round(0.15 / cfg.dl_opt))
+    for index in range(cfg.N):
+        low = int(round((cfg.port_y(index) + 0.45 + cfg.design_ly / 2) / cfg.dl_opt))
+        high = int(round((cfg.port_y(index) + 0.75 + cfg.design_ly / 2) / cfg.dl_opt))
         # 0.3 um of material beside each port's band, 0.15 um inside the boundary.
         density[inner:, low:high] = 1.0
     core.density = density
     path = core.save(tmp_path / "padded_core.npz")
-    config_path = small_cfg.save(tmp_path / "config.yaml")
+    config_path = cfg.save(tmp_path / "config.yaml")
+    monkeypatch.chdir(tmp_path)
 
     exit_code = main(
-        ["layout", "--config", str(config_path), "--core", str(path), "--out", str(tmp_path / "run")]
+        ["all", "--config", str(config_path), "--core", str(path), "--out", str(tmp_path / "run")]
     )
     captured = capsys.readouterr()
 
@@ -440,12 +446,29 @@ def test_padded_ingested_core_is_reported_in_manifest_and_cli(tmp_path, small_cf
     run = tmp_path / "run"
     manifest = json.loads((run / "layout_manifest.json").read_text(encoding="utf-8"))
     drc_core = json.loads((run / "drc_core.json").read_text(encoding="utf-8"))
+    metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
+    bundle_manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text(encoding="utf-8"))
+    readme = (tmp_path / "dist" / "README_UPLOAD.md").read_text(encoding="utf-8")
+    pads = len(drc_core["port_pads"])
+
+    assert pads
     assert drc_core["warnings"]
     assert manifest["warnings"] == drc_core["warnings"]
     assert any("IN_0" in line for line in manifest["warnings"])
-    assert f"port pads       {len(drc_core['warnings'])} on the ingested core" in captured.out
+    assert metrics["port_pads"] == pads
+    assert bundle_manifest["summary"]["port_pads"] == pads
+    assert "Padded core" in readme
+    assert f"padded {pads} port(s)" in readme
+    assert f"port pads       {pads} on the ingested core" in captured.out
     for line in drc_core["warnings"]:
         assert line in captured.out
+
+    # ``pta bundle`` repackages without a summary, so it reads the packaged report.
+    for stale in (tmp_path / "dist").iterdir():
+        stale.unlink()
+    assert main(["bundle", "--config", str(config_path), "--out", str(tmp_path / "run")]) == 0
+    readme = (tmp_path / "dist" / "README_UPLOAD.md").read_text(encoding="utf-8")
+    assert f"padded {pads} port(s)" in readme
 
 
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
