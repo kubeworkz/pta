@@ -210,6 +210,16 @@ def make_objective(target: np.ndarray, mode: str = "overlap"):
     (the overlap normalises `|a|` away). The target is `epoch1.targets()`'s complex
     row at this task, so its relative phases and its amplitudes -- not just its power
     pattern -- are what the design is graded against.
+
+    `mode="magnitude"` is the magnitude-target objective: the same complex-field
+    error, but only of every element's magnitude, with all phases left free. The one
+    phase-aware epoch measured worse than the overlap (19.83/23.31 % against
+    18.56/21.46 %), and the what-if split puts the signed gate's error in the
+    magnitudes: target magnitudes with the measured phases read 2.30/2.09 %, target
+    phases with the measured magnitudes 22.98/24.40 %. The overlap normalises `|a|`
+    away and so cannot see that, and the phase objective fits one global phase but
+    still demands every relative phase. This one grades only `|S_ij|/alpha`, which
+    the LO-locked pilot gain calibrates up to one common scale.
     """
     target_norm2 = float(np.sum(np.abs(target) ** 2))
 
@@ -226,8 +236,23 @@ def make_objective(target: np.ndarray, mode: str = "overlap"):
             return overlap - THROUGHPUT_WEIGHT * shortfall**2 / (ALPHA_SCALE**2 * target_norm2 + 1e-30)
 
         return objective
+    if mode == "magnitude":
+        def objective(c0, c1, incident):
+            import autograd.numpy as anp
+
+            # The same ratio as the phase objective, so `|a|` is on the S-matrix scale.
+            measured = anp.stack([anp.sum(c0), anp.sum(c1)]) / anp.sum(incident)
+            # |z| without abs(): sqrt(|z|^2 + eps) is smooth through a dark output,
+            # where abs() has no derivative and would hand back a NaN gradient.
+            magnitude = anp.sqrt(anp.real(measured * anp.conj(measured)) + 1e-24)
+            error = anp.sum((magnitude - np.abs(target)) ** 2) / target_norm2
+            return -error
+
+        return objective
     if mode != "phase":
-        raise SystemExit(f"unknown objective mode {mode!r}: use 'overlap' or 'phase'")
+        raise SystemExit(
+            f"unknown objective mode {mode!r}: use 'overlap', 'phase' or 'magnitude'"
+        )
 
     def objective(c0, c1, incident):
         import autograd.numpy as anp

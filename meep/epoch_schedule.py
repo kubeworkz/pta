@@ -341,7 +341,7 @@ def solve_task(
     objective = ap.make_objective(target, mode)
     region = ap.make_design_region(grid, weights.shape, resolution)
     ports = ap.make_ports(
-        sim, monitor_width, input_index=index if mode == "phase" else None
+        sim, monitor_width, input_index=index if mode != "overlap" else None
     )
     opt = mpa.OptimizationProblem(
         simulation=sim,
@@ -357,9 +357,10 @@ def solve_task(
     opt.forward_run()
     results = [m() for m in opt.objective_arguments]
     value = float(np.real(objective(*results)))
-    # The phase-aware objective also takes the incident port, which is not an
-    # output amplitude; the record keeps the two outputs, as on every earlier row.
-    outputs = results[: e1.N] if mode == "phase" else results
+    # The phase-aware and magnitude objectives also take the incident port, which
+    # is not an output amplitude; the record keeps the two outputs, as on every
+    # earlier row.
+    outputs = results[: e1.N] if mode != "overlap" else results
     amps = np.array([complex(np.asarray(c).ravel()[0]) for c in outputs])
     seconds = time.perf_counter() - t0
     entry = {
@@ -689,11 +690,13 @@ def main(argv=None):
                              "single-threaded process and the gradients are summed in task "
                              "order, which is the same step the serial loop takes for a quarter "
                              "of the wall time on this four-task objective")
-    parser.add_argument("--objective", choices=("overlap", "phase"), default="overlap",
+    parser.add_argument("--objective", choices=("overlap", "phase", "magnitude"),
+                        default="overlap",
                         help="overlap is the phase/gain-invariant overlap the schedule has "
                              "always used; phase is the phase-aware complex-field error up "
-                             "to one LO-lock phase per task, which grades the magnitude "
-                             "pattern the overlap normalises away")
+                             "to one LO-lock phase per task; magnitude grades only the "
+                             "amplitude of every element, with all phases left free -- the "
+                             "term the what-if puts the signed gate's error in")
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--from-map", type=Path, default=None,
                         help="start from a map this driver saved (its `*_stepNN.npz`) instead of the "
@@ -783,10 +786,13 @@ def main(argv=None):
         "resolution": args.resolution,
         "tasks": names,
         "periods": args.periods,
-        "objective": ("adjoint_probe.make_objective(mode=phase): phase-aware complex-field "
-                      "error with one fitted LO-lock phase per task, summed over the tasks"
-                      if args.objective == "phase" else
-                      "adjoint_probe.make_objective, summed over the tasks"),
+        "objective": {
+            "overlap": "adjoint_probe.make_objective, summed over the tasks",
+            "phase": ("adjoint_probe.make_objective(mode=phase): phase-aware complex-field "
+                      "error with one fitted LO-lock phase per task, summed over the tasks"),
+            "magnitude": ("adjoint_probe.make_objective(mode=magnitude): magnitude-only "
+                          "complex-field error, all phases free, summed over the tasks"),
+        }[args.objective],
         "objective_mode": args.objective,
         "lr_override": args.lr,
         "processes": processes,

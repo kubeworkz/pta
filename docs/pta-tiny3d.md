@@ -431,6 +431,8 @@ Switching to **coherent frequency-comb operation** changes the physics of our ac
 
 Instead of matching power $(\vert{}S\vert{}^2)$, the objective function now minimizes the **complex field error** $\vert{} S_{ij}(\omega_k) - \alpha W_{ij}^{(k)} e^{i \phi_0} \vert{}^2$, where α is the target amplitude scaling and φ₀ is a global reference phase shared with the Local Oscillator comb.
 
+A magnitude-only variant, $\vert{}\, \vert{}S_{ij}\vert{} - \alpha\vert{}W_{ij}\vert{} \,\vert{}^2$ with every phase left free, grades the same target without demanding a relative phase: on the Meep core the phase-aware epoch measured 19.83/23.31 % against the overlap's 18.56/21.46 %, while the what-if split puts the signed-MVM gate's error in the magnitudes (target magnitudes with the measured phases read 2.30/2.09 %, target phases with the measured magnitudes 22.98/24.40 %). A common scale is not part of that error: the pilot-calibrated link gain absorbs it exactly, so a rescaling of the whole kernel leaves the gate unchanged.
+
 ```python
 import autograd.numpy as anp
 from autograd import value_and_grad
