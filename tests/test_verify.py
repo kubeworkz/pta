@@ -78,6 +78,24 @@ def test_pilot_weighting_changes_the_reading():
     assert float(np.max(np.abs(flat - ledger.errors))) > 1e-3
 
 
+def test_four_task_columns_assemble_into_the_transmission_read():
+    transmission = ALPHA * WEIGHTS * (1.0 + PERTURBATION)
+    errors, difference = verify.gate_value_identity(transmission, WEIGHTS, INPUTS)
+    assert difference <= 1e-12
+    np.testing.assert_allclose(
+        errors, verify.gate_read_from_transmission(transmission, WEIGHTS, INPUTS), atol=1e-15
+    )
+    assert np.all(errors > 0.005)
+
+
+def test_the_gate_couples_a_line_s_two_inputs():
+    """One input column alone moves a line's readout, because `read_i` sums both lanes."""
+    transmission = ALPHA * WEIGHTS.copy()
+    transmission[:, :, 1] = transmission[:, :, 1] * (1.0 + PERTURBATION[:, 1])
+    errors = verify.gate_read_from_transmission(transmission, WEIGHTS, INPUTS)
+    assert np.all(errors > 1e-6)
+
+
 def test_common_scale_and_row_magnitudes():
     signals = ALPHA * WEIGHTS * (1.0 + PERTURBATION)
     base = verify.gate_accounting(chip(signals), WEIGHTS, INPUTS).errors

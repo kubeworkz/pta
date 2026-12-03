@@ -196,6 +196,19 @@ Two things this is not:
   phase/gain-invariant overlap minus the throughport shortfall -- summed over the four tasks.
   Those are the numbers `meep/grad_check.py` grades, and the epoch-1 value at 10 px/um is
   0.337549 for `line0_in0` alone.
+* `--objective gate` is the one mode that is not scored per task. Its objective is
+  `pta.verify.gate_error` on the four tasks' columns assembled into one S-matrix: a line's
+  readout sums both input lanes, so the four columns are coupled and the mode can only
+  score (`--epochs 0 ...`), not step -- Meep's adjoint differentiates one task's own
+  objective, and a step from it would not be the gate's step. `--inputs` names the
+  ``(N, K)`` input vector (the npz `pta verify --inputs` reads), the total is the negated
+  sum of the per-line errors like the phase and magnitude objectives, and every task's
+  entry keeps its line's error in `gate_error`. Before any solve the driver checks in
+  numpy that its four-column assembly reads the same ``E_k`` as a core's transmission
+  read directly (`gate_value_identity`), on a synthetic S-matrix -- a map has no S-matrix
+  until a solve runs -- so a transposed column is caught without spending the pass. At
+  10 px/um one scoring pass is four forward solves (983-986 s at `--jobs 4` in
+  `meep/parallel_check_line0_in0_10px.log`), against eight solves a stepped epoch takes.
 * It is not a fabricable result. Nothing checks the 140 nm rule or the connectivity of the four
   port landings the way the notebook's `geometry_report` does, and no mask is exported.
 
@@ -229,6 +242,10 @@ the file says the record is being thrown away.
         --json meep/epoch_schedule_epoch01_10px.json \
         --from-map meep/epoch_schedule_epoch01_10px_step03.npz   # score that map at its own
                                            # beta into epochs[].own_beta; takes no step
+    micromamba run -n meep python meep/epoch_schedule.py --epochs 0 --objective gate \
+        --inputs verify_inputs.npz --from-map <map> --append --json <record>.json
+                                           # score that map's gate (the S-matrix's four
+                                           # columns), no step; --inputs is W x's x
 """
 
 from __future__ import annotations
@@ -246,10 +263,14 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# `pta.verify` is pure numpy and has to import where the solves run; the Meep
+# environment has no yaml, hence the lazy `pta/__init__.py`.
+sys.path.insert(0, str(HERE.parent / "src"))
 
 import adjoint_probe as ap  # noqa: E402
 import epoch1 as e1  # noqa: E402
 import grad_check as gc  # noqa: E402
+from pta import verify as pv  # noqa: E402
 
 import meep as mp  # noqa: E402
 import meep.adjoint as mpa  # noqa: E402
@@ -338,10 +359,14 @@ def solve_task(
         name, resolution, checkpoint, beta, monitor_width, density
     )
     target = e1.targets()[line][:, index]
-    objective = ap.make_objective(target, mode)
+    # The gate needs both input columns of a line and `evaluate` assembles it from the four
+    # tasks, so one task has no gate objective of its own. `mpa` still wants one callable,
+    # and the overlap is the one that is not recorded: the gate overwrites `objective`.
+    objective = ap.make_objective(target, "overlap" if mode == "gate" else mode)
     region = ap.make_design_region(grid, weights.shape, resolution)
     ports = ap.make_ports(
-        sim, monitor_width, input_index=index if mode != "overlap" else None
+        sim, monitor_width,
+        input_index=index if mode not in ("overlap", "gate") else None,
     )
     opt = mpa.OptimizationProblem(
         simulation=sim,
@@ -396,6 +421,33 @@ def _solve_task_job(payload):
     return solve_task(*payload)
 
 
+def gate_scores(jobs: dict, tasks: list[tuple[str, int, int]], inputs: np.ndarray) -> float:
+    """The coupled gate of the four measured tasks: E_k per line, negated and summed.
+
+    The four tasks are the four columns of one S-matrix -- one per comb line and input --
+    and a line's readout sums both input lanes, so the gate is one number rather than four
+    task scores. Every task's own `objective` is its line's negated E_k (the same number
+    for both inputs of the line, so the two cancel when the total sums the lines once) and
+    `gate_error` keeps the error itself. Negated like the phase and magnitude objectives:
+    the record's totals ascend and an error descends.
+    """
+    targets = np.asarray(e1.targets(), dtype=complex)
+    k_count = targets.shape[0]
+    columns: dict[tuple[str, str], np.ndarray] = {}
+    for name, line, index in tasks:
+        amplitudes = [complex(*c) for c in jobs[name]["amplitudes_complex"]]
+        for out, amplitude in enumerate(amplitudes):
+            column = np.zeros(k_count, dtype=complex)
+            column[line] = amplitude
+            # Keyed exactly as `verify.signal_fields` reads a saved chip S-matrix.
+            columns[(f"COMB_SIG_IN_{index}_{line}@0", f"PD_POS_{out}@0")] = column
+    errors = pv.gate_objective(columns, targets, inputs)
+    for name, line, _index in tasks:
+        jobs[name]["gate_error"] = float(errors[line])
+        jobs[name]["objective"] = -float(errors[line])
+    return -float(np.sum(errors))
+
+
 def evaluate(
     density: np.ndarray,
     tasks: list[tuple[str, int, int]],
@@ -407,6 +459,7 @@ def evaluate(
     gradient: bool,
     processes: int = 1,
     mode: str = "overlap",
+    inputs: np.ndarray | None = None,
 ):
     """Every task at one density: objectives, and the summed density gradient if asked.
 
@@ -416,6 +469,9 @@ def evaluate(
     is the step the serial chain would have taken. The four tasks are independent (each builds its
     own simulation from the same density), which is what makes this the whole of the parallelism:
     there is nothing to exchange mid-solve, so there is no domain decomposition and no MPI.
+    `mode="gate"` scores nothing per task: `gate_scores` assembles the four columns into
+    one S-matrix after the solves, and `inputs` is the ``(N, K)`` input vector the gate's
+    ``W x`` needs.
     """
     payloads = [
         (name, line, index, density, resolution, checkpoint, beta, monitor_width,
@@ -447,6 +503,8 @@ def evaluate(
             g_rho += contribution
         jobs[name] = entry
         total += value
+    if mode == "gate":
+        total = gate_scores(jobs, tasks, inputs)
     return jobs, total, g_rho
 
 
@@ -690,13 +748,20 @@ def main(argv=None):
                              "single-threaded process and the gradients are summed in task "
                              "order, which is the same step the serial loop takes for a quarter "
                              "of the wall time on this four-task objective")
-    parser.add_argument("--objective", choices=("overlap", "phase", "magnitude"),
+    parser.add_argument("--objective", choices=("overlap", "phase", "magnitude", "gate"),
                         default="overlap",
                         help="overlap is the phase/gain-invariant overlap the schedule has "
                              "always used; phase is the phase-aware complex-field error up "
                              "to one LO-lock phase per task; magnitude grades only the "
                              "amplitude of every element, with all phases left free -- the "
-                             "term the what-if puts the signed gate's error in")
+                             "term the what-if puts the signed gate's error in; gate is "
+                             "pta.verify.gate_error on the four tasks' columns assembled "
+                             "into one S-matrix -- it can only score (--epochs 0) and needs "
+                             "--inputs, because a line's readout sums both input lanes")
+    parser.add_argument("--inputs", type=Path, default=None,
+                        help="npz with an (N, K) 'inputs' array, the same file "
+                             "`pta verify --inputs` reads; required by --objective gate, "
+                             "which scores W x")
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--from-map", type=Path, default=None,
                         help="start from a map this driver saved (its `*_stepNN.npz`) instead of the "
@@ -769,6 +834,55 @@ def main(argv=None):
     print(f"  map: {density_summary(density)}", flush=True)
     print(f"  moments: {moments}", flush=True)
 
+    gate = args.objective == "gate"
+    gate_inputs = None
+    if gate:
+        if args.inputs is None:
+            raise SystemExit(
+                "--objective gate needs --inputs: the gate is W x, so its input vector has "
+                "to be named, and --inputs reads the same npz `pta verify --inputs` does"
+            )
+        try:
+            gate_inputs = np.asarray(np.load(args.inputs)["inputs"], dtype=float)
+        except FileNotFoundError as exc:
+            raise SystemExit(f"inputs file not found: {args.inputs}") from exc
+        except Exception as exc:
+            raise SystemExit(f"cannot read inputs {args.inputs}: not a valid npz") from exc
+        wanted = (np.asarray(e1.targets()).shape[1], np.asarray(e1.targets()).shape[0])
+        if gate_inputs.shape != wanted:
+            raise SystemExit(f"inputs must have shape {wanted}, got {gate_inputs.shape}")
+        if len(tasks) != wanted[0] * wanted[1]:
+            raise SystemExit(
+                "--objective gate needs all four tasks: they are the four columns of one "
+                "S-matrix, and a line's readout sums both input lanes"
+            )
+        if args.epochs > 0:
+            raise SystemExit(
+                "--objective gate can only score (--epochs 0 ...): a line's readout sums "
+                "both input columns, so the four tasks are coupled into one objective and "
+                "Meep's adjoint differentiates one task's own objective; a step from it "
+                "would not be the gate's step. Score a saved map with --epochs 0 "
+                "--from-map <map> --inputs <x.npz>"
+            )
+        # The cost is stated before any solve: the gate is scored from the four forward
+        # solves, and it takes no adjoint.
+        print(f"  gate: {len(tasks)} forward solves per scoring pass, no adjoint (the gate "
+              f"couples the four tasks; a stepped epoch would be 8 solves)", flush=True)
+        # Checked in numpy before any solve: the four columns assembled into one S-matrix
+        # must read the same E_k as the transmission matrix read directly. The check's
+        # S-matrix is synthetic -- `--from-map`'s map has no S-matrix until a solve runs --
+        # so it pins the assembly, not the map: the target with its second input column
+        # scaled by 1.1 and rotated by 0.3 rad, which a common scale and a per-line phase
+        # would leave invisible.
+        target_matrix = np.asarray(e1.targets(), dtype=complex)
+        perturbation = np.ones_like(target_matrix)
+        perturbation[:, :, 1] = 1.1 * np.exp(0.3j)
+        errors, difference = pv.gate_value_identity(
+            target_matrix * perturbation, target_matrix, gate_inputs
+        )
+        print(f"  gate identity: four-column assembly vs the transmission read, max "
+              f"{difference:.2e} on a synthetic S-matrix; {len(errors)} line(s)", flush=True)
+
     plan = []
     for step in range(start + 1, start + args.epochs + 1):
         lr = args.lr if args.lr is not None else lr_schedule(step)
@@ -792,6 +906,9 @@ def main(argv=None):
                       "error with one fitted LO-lock phase per task, summed over the tasks"),
             "magnitude": ("adjoint_probe.make_objective(mode=magnitude): magnitude-only "
                           "complex-field error, all phases free, summed over the tasks"),
+            "gate": ("pta.verify.gate_objective: the gate on the four task columns "
+                     "assembled into one S-matrix (E_k per line, summed and negated); "
+                     "scored only, no step"),
         }[args.objective],
         "objective_mode": args.objective,
         "lr_override": args.lr,
@@ -835,7 +952,7 @@ def main(argv=None):
         jobs, total, g_rho = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta,
             args.monitor_width, maximum_run_time, gradient=True, processes=processes,
-            mode=args.objective,
+            mode=args.objective, inputs=gate_inputs,
         )
         grad_norm = float(np.linalg.norm(g_rho))
         before = density.copy()
@@ -851,7 +968,7 @@ def main(argv=None):
         own_jobs, own_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta,
             args.monitor_width, maximum_run_time, gradient=False, processes=processes,
-            mode=args.objective,
+            mode=args.objective, inputs=gate_inputs,
         )
         entry = {
             "step": step,
@@ -909,7 +1026,7 @@ def main(argv=None):
         final_jobs, final_total, _ = evaluate(
             density, tasks, args.resolution, args.checkpoint, beta_schedule(last),
             args.monitor_width, maximum_run_time, gradient=False, processes=processes,
-            mode=args.objective,
+            mode=args.objective, inputs=gate_inputs,
         )
         scoring_seconds = time.perf_counter() - t_final
         # `--epochs 0` is how a stored map is scored at its own beta; the score belongs on its step,

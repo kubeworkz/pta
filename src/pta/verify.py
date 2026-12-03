@@ -31,12 +31,15 @@ photocurrents the circuit solve records.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .config import AcceleratorConfig
-from .core import CoreModel
+if TYPE_CHECKING:
+    # Annotation-only: the Meep solve environment has no yaml, and `pta.verify` has to
+    # import there to grade the epoch's map (see `pta.__init__`).
+    from .config import AcceleratorConfig
+    from .core import CoreModel
 
 
 def _element(s_matrix, in_name: str, out_name: str) -> np.ndarray:
@@ -102,7 +105,9 @@ def gate_readout(pos: np.ndarray, weights: np.ndarray, inputs: np.ndarray):
         if np.any(np.abs(pos[k][:, 0]) < 1e-12):
             raise ValueError(f"comb line {k} has a dark pilot; the gate cannot be read")
         readout[k] = np.real((pos[k] @ inputs[:, k]) / pos[k][:, 0])
-        ratio[k] = (weights[k] @ inputs[:, k]) / weights[k][:, 0]
+        # The ideal ratio is real: a per-line LO-lock phase on the target weights cancels
+        # in it, so `np.real` drops only that phase's round-off.
+        ratio[k] = np.real((weights[k] @ inputs[:, k]) / weights[k][:, 0])
     return readout, ratio
 
 
@@ -121,6 +126,86 @@ def gate_error(readout, ratio, pilot_weight=None) -> np.ndarray:
         if denominator:
             errors[k] = float(np.linalg.norm(weight * (read - ideal)) / denominator)
     return errors
+
+
+def gate_read_from_transmission(transmission, weights, inputs) -> np.ndarray:
+    """``E_k`` read directly from a core's ``(K, N, N)`` transmission matrix.
+
+    This is the core form of the gate (`gate_error_check.core_gate`): the lane trims are
+    fitted on the transmission's reference row and the pilot beat amplitude is the core's
+    own ``|s_i0|``, because a bare core has no LO path. `gate_error_check.py` and the
+    epoch's identity check both read here, so the two cannot drift apart.
+    """
+    weights = np.asarray(weights, dtype=complex)
+    transmission = np.asarray(transmission, dtype=complex)
+    trim, _ = lane_trim(weights, transmission[:, 0, :])
+    trimmed = transmission * trim
+    readout, ratio = gate_readout(trimmed, weights, inputs)
+    return gate_error(readout, ratio, np.abs(trimmed[:, :, 0]))
+
+
+def gate_objective(s_matrix, weights, inputs) -> np.ndarray:
+    """The coupled four-task gate: the epoch's columns assembled into one S-matrix.
+
+    An epoch has one task per comb line and input: the solve drives that input lane and
+    reads every output, i.e. one column of the S-matrix. The gate is not four scores --
+    line ``k``'s readout sums over every input lane -- so the four columns are assembled
+    here, keyed the way `io.save_smatrix` keys a chip (``(in@0, out@0) -> (K,)``), and
+    scored as a core: the pilot beat amplitude is the assembled ``|S[i,0]|``.
+
+    The weights may carry the target's per-line LO-lock phase: it is one scalar factor
+    per line, so it cancels in the ideal ratio and `lane_trim` absorbs it, as the lock
+    does. Returns the per-line errors ``E_k``, whose sum is the epoch's one gate number.
+    """
+    weights = np.asarray(weights, dtype=complex)
+    inputs = np.asarray(inputs, dtype=float)
+    k_count, n = weights.shape[0], weights.shape[1]
+    pos = np.zeros((k_count, n, n), dtype=complex)
+    for k in range(k_count):
+        for i in range(n):
+            for j in range(n):
+                pos[k, i, j] = _element(s_matrix, f"COMB_SIG_IN_{j}_{k}", f"PD_POS_{i}")[k]
+    trim, _ = lane_trim(weights, pos[:, 0, :])
+    trimmed = pos * trim
+    readout, ratio = gate_readout(trimmed, weights, inputs)
+    return gate_error(readout, ratio, np.abs(trimmed[:, :, 0]))
+
+
+def gate_value_identity(transmission, weights, inputs, tolerance: float = 1e-12):
+    """Check, in numpy with no solve, that the four-task assembly reads E_k itself.
+
+    The epoch's gate is the four task columns assembled into one S-matrix; the offline
+    check reads a core's transmission matrix directly. Running both on `transmission` and
+    requiring the same per-line errors catches a transposed column, a wrong input order
+    or a trim on the wrong axis before any solve is spent. It pins the assembly -- not a
+    map, which no solve has measured yet.
+
+    Returns the assembled errors and the largest difference between the two reads.
+    """
+    transmission = np.asarray(transmission, dtype=complex)
+    weights = np.asarray(weights, dtype=complex)
+    k_count, n = weights.shape[0], weights.shape[1]
+    expected = (k_count, n, n)
+    if transmission.shape != expected:
+        raise ValueError(f"transmission must have shape {expected}, got {transmission.shape}")
+    columns = {
+        (f"COMB_SIG_IN_{j}_{k}@0", f"PD_POS_{i}@0"): np.array(
+            transmission[:, i, j], dtype=complex
+        )
+        for k in range(k_count)
+        for i in range(n)
+        for j in range(n)
+    }
+    assembled = gate_objective(columns, weights, inputs)
+    direct = gate_read_from_transmission(transmission, weights, inputs)
+    difference = float(np.max(np.abs(assembled - direct)))
+    if difference > tolerance:
+        raise ValueError(
+            f"the four-task assembly reads E_k {difference:.3e} away from the transmission's "
+            f"own read (tolerance {tolerance:g}): the columns, their order or the lane trim "
+            "is not the direct read's"
+        )
+    return assembled, difference
 
 
 @dataclass

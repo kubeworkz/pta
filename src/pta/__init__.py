@@ -16,8 +16,25 @@ Pipeline stages (see ``docs/implementation-plan.md``):
 
 from __future__ import annotations
 
+from typing import Any
+
 __version__ = "0.1.0"
 
-from .config import AcceleratorConfig, load_config
-
 __all__ = ["AcceleratorConfig", "load_config", "__version__"]
+
+
+def __getattr__(name: str) -> Any:
+    """Load the configuration names on first use, so the numpy modules import alone.
+
+    ``pta.verify`` is pure numpy and has to import where the Meep solves run, and that
+    environment has no ``yaml``: importing ``pta.verify`` must not pull in ``pta.config``.
+    ``from pta import AcceleratorConfig`` and ``load_config`` still work, and are cached
+    on first use.
+    """
+    if name in ("AcceleratorConfig", "load_config"):
+        from . import config
+
+        value = getattr(config, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pta.verify import chip_s_matrix, gate_accounting, gate_error, gate_readout, lane_trim
+from pta.verify import chip_s_matrix, gate_accounting, gate_error, gate_read_from_transmission
 
 # The (N, K) input matrix the two recorded verification runs used, one column per comb line.
 INPUTS = np.array(
@@ -52,22 +52,20 @@ ROWS = (
 )
 
 
-def core_gate(core_path: str | Path, inputs: np.ndarray):
+def core_gate(core_path: str | Path, inputs: np.ndarray) -> np.ndarray:
     """The same gate on the core transmission alone, ``s_ij = T[k, out i, in j]``.
 
     A bare core has no LO path, so the pilot weight is its own ``|s_i0|``: the lock supplies
-    one common positive factor per line, which the norm divides out.
+    one common positive factor per line, which the norm divides out. The read is
+    `pta.verify.gate_read_from_transmission`, the function the epoch's pre-solve identity
+    check compares its four-column assembly against, so this script and the driver cannot
+    read two different gates.
     """
     data = np.load(Path(core_path), allow_pickle=False)
     weights = np.asarray(data["weights"], dtype=float)
     s_matrix = np.asarray(data["s_matrix"], dtype=complex)
     n = weights.shape[1]
-    transmission = s_matrix[:, n:, :n]
-    trim, _ = lane_trim(weights, transmission[:, 0, :])
-    trimmed = transmission * trim
-    readout, ratio = gate_readout(trimmed, weights, inputs)
-    pilot = [np.abs(trimmed[k][:, 0]) for k in range(trimmed.shape[0])]
-    return readout, ratio, gate_error(readout, ratio, pilot)
+    return gate_read_from_transmission(s_matrix[:, n:, :n], weights, inputs)
 
 
 def run_row(label: str, core_dir: str, chip_dir: str, inputs: np.ndarray) -> dict:
@@ -80,7 +78,7 @@ def run_row(label: str, core_dir: str, chip_dir: str, inputs: np.ndarray) -> dic
     ledger = gate_accounting(chip_s_matrix(chip["ports"], chip["s_matrix"]), weights, inputs)
 
     sketch = gate_error(ledger.readout, ledger.ratio)
-    _, _, core = core_gate(core_path, inputs)
+    core = core_gate(core_path, inputs)
     recorded = json.loads(record_path.read_text(encoding="utf-8"))
     recorded_errors = [line["relative_error"] for line in recorded["lines"]]
 
@@ -139,11 +137,7 @@ def gauge_probe(core_path: str | Path, inputs: np.ndarray) -> dict:
     transmission = s_matrix[:, n:, :n]
 
     def error(signals: np.ndarray) -> np.ndarray:
-        trim, _ = lane_trim(weights, signals[:, 0, :])
-        trimmed = signals * trim
-        readout, ratio = gate_readout(trimmed, weights, inputs)
-        pilot = [np.abs(trimmed[k][:, 0]) for k in range(trimmed.shape[0])]
-        return gate_error(readout, ratio, pilot)
+        return gate_read_from_transmission(signals, weights, inputs)
 
     return {
         "common scale": error(1.3 * transmission),
