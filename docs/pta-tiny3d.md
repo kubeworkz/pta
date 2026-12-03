@@ -435,6 +435,45 @@ A magnitude-only variant, $\vert{}\, \vert{}S_{ij}\vert{} - \alpha\vert{}W_{ij}\
 
 Every epoch record the schedule driver writes names its own start: `from_map` (the init map as an absolute path, `null` when it started from the checkpoint) and `objective_mode` (the objective it was solved with, named even when it is the default), beside the checkpoint, resolution and tasks. A row therefore traces to the map and objective it was solved from without guessing, and a phase epoch run from a fresh map is distinguishable from one run from a momentum chain.
 
+#### Reproducing the gate lines from a core S-matrix
+
+The two Meep lines quoted above are read from the built chip's circuit solve (`pta verify`), not from the epoch objective, and they reproduce from the exported cores to the printed digits. `artifacts_verify_raw/core_smatrix.npz` (the overlap objective, from `epoch_schedule_hadamard_fresh_step43.npz`) reads 18.56/21.46 %, and `artifacts_verify_short/core_smatrix.npz` (the phase objective, from `epoch_schedule_phase_step_short_10px_step44.npz`) reads 19.83/23.31 %. Both S-matrices were measured in Meep from that core's map at 10 px/µm with 2 µm port monitors and projected at beta 5.00; the design region is the chain's 6 × 6 µm on a 40 nm pixel grid (150 × 150).
+
+The verification runs at N=2 and 1550/1555 nm over that same 6 × 6 µm region at 40 nm (`design_lx=6`, `design_ly=6`, `dl_opt=0.04`, the last also the density grid the core ingest checks), with the polygon DRC skipped. `--no-drc` changes only the mask DRC: the circuit solve reads the core's measured S-matrix, so the printed lines are untouched. The inputs are the ones the verification record used, an `(N, K) = (2, 2)` array with one column per comb line:
+
+```python
+np.savez("verify_inputs.npz", inputs=np.array([
+    [-0.20138846156485446, 0.43482935857643223],   # lane 0 at 1550 and 1555 nm
+    [-0.4383533439279932, -0.8345501640037674],    # lane 1 at 1550 and 1555 nm
+]))
+```
+
+Then, with that npz in the repository root:
+
+```bash
+PYTHONIOENCODING=utf-8 PYTHONPATH=src .venv/Scripts/python.exe -m pta.cli verify \
+    --core artifacts_verify_raw/core_smatrix.npz --out artifacts_verify_repro_raw \
+    --no-drc --inputs verify_inputs.npz \
+    --set N=2 --set 'wavelengths_um=[1.55,1.555]' \
+    --set design_lx=6 --set design_ly=6 --set dl_opt=0.04
+```
+
+The raw core prints
+
+```
+1550 nm | error 18.56 % | measured [-0.317  0.153]
+1555 nm | error 21.46 % | measured [-0.122  0.678]
+```
+
+and the same flags on `artifacts_verify_short/core_smatrix.npz` print
+
+```
+1550 nm | error 19.83 % | measured [-0.318  0.157]
+1555 nm | error 23.31 % | measured [-0.117  0.682]
+```
+
+The build reports `port pads 1 on the ingested core`: it fills 0.30 µm of mask in front of IN_1 only, a layout repair outside the solve, so the core's S-matrix and the lines above are the measured ones.
+
 ```python
 import autograd.numpy as anp
 from autograd import value_and_grad
