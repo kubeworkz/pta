@@ -405,6 +405,49 @@ def test_ingested_core_port_pad_is_repaired_and_warned(cfg):
     assert pipeline.port_pad_warnings(cfg, build_core(cfg), patches, cfg.stub_landing_max_um) == []
 
 
+def test_layout_manifest_carries_the_core_report(pipeline_result):
+    """The manifest's warnings are the core report, not a second, stale list."""
+    manifest = json.loads(pipeline_result.artifacts["layout"].read_text())
+    assert manifest["warnings"] == pipeline_result.drc_core["warnings"]
+
+
+def test_padded_ingested_core_is_reported_in_manifest_and_cli(tmp_path, small_cfg, capsys):
+    """A port the build had to pad is named in the manifest and the CLI summary.
+
+    The ingested core stops 0.3 um short of its port bands, so the build pads every
+    port. ``drc_core.json`` is not the only place that states it: the layout manifest
+    carries the same report and ``pta layout`` prints it, so the mask difference is
+    visible without opening the JSON.
+    """
+    core = build_core(small_cfg, backend="tidy3d")
+    density = np.zeros((small_cfg.nx, small_cfg.ny))
+    inner = int(round(0.15 / small_cfg.dl_opt))
+    for index in range(small_cfg.N):
+        low = int(round((small_cfg.port_y(index) + 0.45 + small_cfg.design_ly / 2) / small_cfg.dl_opt))
+        high = int(round((small_cfg.port_y(index) + 0.75 + small_cfg.design_ly / 2) / small_cfg.dl_opt))
+        # 0.3 um of material beside each port's band, 0.15 um inside the boundary.
+        density[inner:, low:high] = 1.0
+    core.density = density
+    path = core.save(tmp_path / "padded_core.npz")
+    config_path = small_cfg.save(tmp_path / "config.yaml")
+
+    exit_code = main(
+        ["layout", "--config", str(config_path), "--core", str(path), "--out", str(tmp_path / "run")]
+    )
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    run = tmp_path / "run"
+    manifest = json.loads((run / "layout_manifest.json").read_text(encoding="utf-8"))
+    drc_core = json.loads((run / "drc_core.json").read_text(encoding="utf-8"))
+    assert drc_core["warnings"]
+    assert manifest["warnings"] == drc_core["warnings"]
+    assert any("IN_0" in line for line in manifest["warnings"])
+    assert f"port pads       {len(drc_core['warnings'])} on the ingested core" in captured.out
+    for line in drc_core["warnings"]:
+        assert line in captured.out
+
+
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
     import tidy3d as td
 

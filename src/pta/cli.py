@@ -98,6 +98,11 @@ def _print_summary(result) -> None:
     print(f"  chip            {summary['chip_size_mm'][0]:.3f} x {summary['chip_size_mm'][1]:.3f} mm")
     print(f"  blocks/ports    {summary['blocks']} / {summary['ports']}")
     print(f"  DRC core/chip   {summary['drc_core_passes']} / {summary['drc_chip_passes']}")
+    core_report = result.drc_core.get("warnings", [])
+    if core_report:
+        print(f"  port pads       {len(core_report)} on the ingested core")
+        for line in core_report:
+            print(f"                  {line}")
     print(f"  signed MVM      {summary['mvm_worst_relative_error']*100:.2f} % worst relative error")
     print(f"  throughput      {m['tops']:.1f} TOPS at {m['baud_ghz']:.0f} GBd")
     print(f"  efficiency      {m['tops_per_w']:.2f} TOPS/W  ({m['energy_per_mac_fj']:.1f} fJ/MAC)")

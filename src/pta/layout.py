@@ -99,6 +99,7 @@ def build_chip(
     core,
     polygons: list[list[tuple[float, float]]],
     freqs_hz: np.ndarray,
+    warnings: list[str] | None = None,
 ) -> LayoutResult:
     """Assemble the full accelerator chip.
 
@@ -111,10 +112,16 @@ def build_chip(
         core: :class:`pta.core.CoreModel` for the freeform core.
         polygons: DRC-clean freeform polygons in micrometres.
         freqs_hz: comb frequencies used for every model.
+        warnings: core-report lines (``pipeline.port_pad_warnings``) naming every port the
+            build had to pad. The manifest carries them, so a padded ingested core is
+            visible without opening ``drc_core.json``.
     """
     pdk.install(cfg)
 
-    result = LayoutResult(component=pf.Component("PTA_GOLDEN_BUILD"))
+    result = LayoutResult(
+        component=pf.Component("PTA_GOLDEN_BUILD"),
+        warnings=[str(line) for line in warnings or ()],
+    )
     top = result.component
 
     core_comp, _ = blocks.freeform_core(cfg, core, polygons, freqs_hz)

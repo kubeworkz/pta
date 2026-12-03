@@ -145,7 +145,7 @@ group index from the phase slope.
 | `lo_splitter.gds` | PhotonForge | 1×N MMI star coupler, standalone |
 | `core_smatrix.npz` | — | Core S-matrix, density map, target weights, backend label |
 | `chip_smatrix.npz` | — | Full-chip circuit S-matrix, `(K, P, P)` complex |
-| `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status |
+| `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, padded-port (core report) warnings |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening and connectivity defects |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB |

@@ -118,7 +118,7 @@ def port_pad_repair(
     minimum feature): a pad with no material in reach would be a floating island, and the
     build fails that port in ``blocks._stub_landing`` instead. Only the density changes;
     an ingested core's S-matrix, and so its MVM, is untouched. Every pad is named in the
-    core report (``port_pad_warnings``).
+    core report, the layout manifest and the CLI summary (``port_pad_warnings``).
     """
     density = np.array(density, dtype=float, copy=True)
     patches: dict[str, list[float]] = {}
@@ -167,7 +167,9 @@ def port_pad_warnings(
     nothing is reported. On an ingested EM-solved core it is the threshold cutting a
     sub-micron step off a taper the solve had: the build repairs the mask and says so,
     because the built geometry then differs from the solved design at that port while the
-    core's S-matrix, and so its MVM, stay the solve's.
+    core's S-matrix, and so its MVM, stay the solve's. The build reports the list as
+    ``drc_core["warnings"]``, the layout manifest's ``warnings`` and the CLI summary, so
+    a padded ingested core is visible without opening ``drc_core.json``.
     """
     if core.backend == "analytic":
         return []
@@ -214,6 +216,7 @@ def run_pipeline(
     artifacts["core_npz"] = core.save(cfg.path("core_npz"))
     landing_limit = blocks.stub_landing_limit(cfg, core)
     density, port_pads = port_pad_repair(cfg, core.density, landing_limit)
+    core_report = port_pad_warnings(cfg, core, port_pads, landing_limit)
     polygons_um = polygons.density_to_polygons(density, cfg)
     if not polygons_um:
         raise RuntimeError("the freeform density map produced no polygons")
@@ -242,7 +245,7 @@ def run_pipeline(
     artifacts["lo_gds"] = layout.export_gds(splitter, cfg.path("lo_gds"))
 
     # -- 4. full chip ------------------------------------------------------
-    layout_result = layout.build_chip(cfg, core, polygons_um, freqs_hz)
+    layout_result = layout.build_chip(cfg, core, polygons_um, freqs_hz, warnings=core_report)
     artifacts["chip_gds"] = layout.export_gds(layout_result.component, cfg.path("chip_gds"))
     drc_chip = (
         drc.check_gds(
@@ -260,7 +263,7 @@ def run_pipeline(
     drc_core["stub_landing_um"] = core_landings
     drc_core["port_pads"] = port_pads
     drc_core["stub_landing_limit_um"] = landing_limit
-    drc_core["warnings"] = port_pad_warnings(cfg, core, port_pads, landing_limit)
+    drc_core["warnings"] = list(layout_result.warnings)
 
     layout_payload = layout_result.manifest()
     layout_payload["drc"] = drc_chip
