@@ -323,13 +323,20 @@ def measure(
     resolution: float,
     input_monitor: bool = False,
     monitor_width: float = 2.0,
+    periods: float | None = None,
 ):
-    """Run one task and return the two complex output amplitudes (plus the input one)."""
+    """Run one task and return the two complex output amplitudes (plus the input one).
+
+    `periods` overrides the 500 optical periods this script always runs, so a driver that
+    scores a stored map at another per-solve cap reads these same monitors for that length
+    instead of keeping a second copy of this loop beside it.
+    """
     sim, monitors = build_simulation(
         line, input_index, weights, resolution, input_monitor, monitor_width
     )
     sim.init_sim()
-    sim.run(until=PERIODS / float(FREQS_MEEP[line]))      # Meep time units: 500 optical periods
+    # Meep time units: 500 optical periods, unless the caller names its own cap.
+    sim.run(until=(PERIODS if periods is None else periods) / float(FREQS_MEEP[line]))
     coeffs = []
     for mon in monitors:
         eigmode = sim.get_eigenmode_coefficients(mon, [1])

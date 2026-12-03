@@ -200,7 +200,13 @@ Two things this is not:
   `pta.verify.gate_error` on the four tasks' columns assembled into one S-matrix: a line's
   readout sums both input lanes, so the four columns are coupled and the mode can only
   score (`--epochs 0 ...`), not step -- Meep's adjoint differentiates one task's own
-  objective, and a step from it would not be the gate's step. `--inputs` names the
+  objective, and a step from it would not be the gate's step. Each column is the plain port
+  monitor's output divided by the plain incident one, the identical monitor set and division
+  `meep/to_core.py` saves a core's S-matrix with, so the gate pass and the chip's circuit
+  solve read one set of numbers: the differentiable `EigenmodeCoefficient` pair measures
+  20.01/23.56 % on the step-44 map against those monitors' 19.83/23.31 %, and a single
+  probe with both sets on one solve per task (`meep/monitor_probe_short_step44.json`) puts
+  the whole 0.18/0.25 pp on the monitor extraction. `--inputs` names the
   ``(N, K)`` input vector (the npz `pta verify --inputs` reads), the total is the negated
   sum of the per-line errors like the phase and magnitude objectives, and every task's
   entry keeps its line's error in `gate_error`. Before any solve the driver checks in
@@ -353,20 +359,56 @@ def solve_task(
 
     Top-level and picklable, and every input is an argument rather than driver state, so
     `evaluate` can hand the four of these to a process pool and get the same numbers back.
+
+    In `mode == "gate"` it returns the plain-monitor amplitudes instead of building an
+    `OptimizationProblem`: the gate is assembled from the four tasks by `gate_scores` and takes
+    no adjoint, so that mode never reads `checkpoint` or `gradient`.
     """
     sim_freq = float(e1.FREQS_MEEP[line])
+    if mode == "gate":
+        # The gate is a score, not a step, so it can read the same plain port monitors
+        # `meep/to_core.py` builds the saved core's S-matrix from. The engine's
+        # differentiable `EigenmodeCoefficient` measures the pair (`yee_grid=True`) and
+        # reads 20.01/23.56 % on the step-44 map, where the plain monitors read
+        # 19.83/23.31 %, the chip's circuit solve. One probe carried both sets in one
+        # solve per task (`meep/monitor_probe_short_step44.json`) and put the whole
+        # 0.18/0.25 pp on the monitor extraction: the geometry moves <=0.0002 pp.
+        projected = e1.project(
+            e1.conic_filter(density, e1.FILTER_RADIUS / e1.PIXEL), beta=beta
+        )
+        weights = e1.resample(projected, resolution)
+        # `maximum_run_time` is `--periods` over the fastest line (`main`), so this is
+        # the period count the gate pass was asked for, not a re-derived default.
+        periods = maximum_run_time * float(e1.FREQS_MEEP.min())
+        t0 = time.perf_counter()
+        amplitudes, incident = e1.measure(
+            line, index, weights, resolution, True, monitor_width, periods=periods
+        )
+        # Divided exactly as the saved core is (`to_core.py`), so the gate's columns
+        # are the core's S-matrix elements: a per-line common factor would cancel in
+        # the readout either way, but this is the core's own ratio being read.
+        ratio = np.asarray(amplitudes, dtype=complex) / complex(incident)
+        seconds = time.perf_counter() - t0
+        entry = {
+            "objective": 0.0,               # `gate_scores` fills the line's E_k
+            "amplitudes": [float(abs(c)) for c in ratio],
+            "amplitudes_complex": [[float(c.real), float(c.imag)] for c in ratio],
+            "incident": float(abs(incident)),
+            "seconds_forward": seconds,
+        }
+        print(f"    {name}: |a| {np.round(entry['amplitudes'], 4).tolist()} "
+              f"(|a_in| {abs(incident):.4f}, {seconds:.0f} s forward, plain "
+              f"monitors)", flush=True)
+        return name, entry, 0.0, None
     line_out, index_out, sim, grid, weights, dropped = ap.build(
         name, resolution, checkpoint, beta, monitor_width, density
     )
     target = e1.targets()[line][:, index]
-    # The gate needs both input columns of a line and `evaluate` assembles it from the four
-    # tasks, so one task has no gate objective of its own. `mpa` still wants one callable,
-    # and the overlap is the one that is not recorded: the gate overwrites `objective`.
-    objective = ap.make_objective(target, "overlap" if mode == "gate" else mode)
+    objective = ap.make_objective(target, mode)
     region = ap.make_design_region(grid, weights.shape, resolution)
     ports = ap.make_ports(
         sim, monitor_width,
-        input_index=index if mode not in ("overlap", "gate") else None,
+        input_index=index if mode != "overlap" else None,
     )
     opt = mpa.OptimizationProblem(
         simulation=sim,
@@ -409,16 +451,10 @@ def solve_task(
         entry["seconds_adjoint"] = time.perf_counter() - t1
     # Printed from inside the task, so a parallel run reports each task as it finishes instead of
     # holding four lines back until the slowest one returns. Children inherit this stdout.
-    # The gate has no per-task objective -- `evaluate` assembles it from the four tasks -- so
-    # the placeholder overlap is not printed as if it were one.
-    if mode == "gate":
-        print(f"    {name}: |a| {np.round(entry['amplitudes'], 4).tolist()} "
-              f"({seconds:.0f} s forward)", flush=True)
-    else:
-        print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
-              f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
-              f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
-              flush=True)
+    print(f"    {name}: objective {value:.6f} overlap {entry['overlap']:.6f} "
+          f"|a| {np.round(entry['amplitudes'], 4).tolist()} ({seconds:.0f} s forward"
+          f"{', %.0f s adjoint' % entry['seconds_adjoint'] if gradient else ''})",
+          flush=True)
     return name, entry, value, g_rho
 
 
@@ -432,8 +468,10 @@ def gate_scores(jobs: dict, tasks: list[tuple[str, int, int]], inputs: np.ndarra
 
     The four tasks are the four columns of one S-matrix -- one per comb line and input --
     and a line's readout sums both input lanes, so the gate is one number rather than four
-    task scores. Every task's own `objective` is its line's negated E_k (the same number
-    for both inputs of the line, so the two cancel when the total sums the lines once) and
+    task scores. Each column holds the plain port monitor's output over the plain incident
+    one, the ratio `meep/to_core.py` saves a core with. Every task's own `objective` is its
+    line's negated E_k (the same number for both inputs of the line, so the two cancel when
+    the total sums the lines once) and
     `gate_error` keeps the error itself. Negated like the phase and magnitude objectives:
     the record's totals ascend and an error descends.
     """
@@ -482,7 +520,10 @@ def evaluate(
     there is nothing to exchange mid-solve, so there is no domain decomposition and no MPI.
     `mode="gate"` scores nothing per task: `gate_scores` assembles the four columns into
     one S-matrix after the solves, and `inputs` is the ``(N, K)`` input vector the gate's
-    ``W x`` needs.
+    ``W x`` needs. Its columns come from `epoch1.measure`'s plain port monitors, divided
+    by the plain incident one -- the prepared map this driver builds, not the
+    `EigenmodeCoefficient` pair -- so a gate pass and `meep/to_core.py`'s saved core read
+    the same monitors, and `checkpoint`/`gradient` are not used in that mode.
     """
     payloads = [
         (name, line, index, density, resolution, checkpoint, beta, monitor_width,
@@ -768,7 +809,9 @@ def main(argv=None):
                              "term the what-if puts the signed gate's error in; gate is "
                              "pta.verify.gate_error on the four tasks' columns assembled "
                              "into one S-matrix -- it can only score (--epochs 0) and needs "
-                             "--inputs, because a line's readout sums both input lanes")
+                             "--inputs, because a line's readout sums both input lanes; "
+                             "it reads the plain port monitors the saved core is built "
+                             "from, not the EigenmodeCoefficient pair")
     parser.add_argument("--inputs", type=Path, default=None,
                         help="npz with an (N, K) 'inputs' array, the same file "
                              "`pta verify --inputs` reads; required by --objective gate, "
@@ -878,7 +921,8 @@ def main(argv=None):
         # The cost is stated before any solve: the gate is scored from the four forward
         # solves, and it takes no adjoint.
         print(f"  gate: {len(tasks)} forward solves per scoring pass, no adjoint (the gate "
-              f"couples the four tasks; a stepped epoch would be 8 solves)", flush=True)
+              f"couples the four tasks; a stepped epoch would be 8 solves); plain port "
+              f"monitors, the set the saved core is built from", flush=True)
         # Checked in numpy before any solve: the four columns assembled into one S-matrix
         # must read the same E_k as the transmission matrix read directly. The check's
         # S-matrix is synthetic -- `--from-map`'s map has no S-matrix until a solve runs --
@@ -919,7 +963,8 @@ def main(argv=None):
                           "complex-field error, all phases free, summed over the tasks"),
             "gate": ("pta.verify.gate_objective: the gate on the four task columns "
                      "assembled into one S-matrix (E_k per line, summed and negated); "
-                     "scored only, no step"),
+                     "scored only, no step, from the plain port monitors the saved "
+                     "core is built from"),
         }[args.objective],
         "objective_mode": args.objective,
         "lr_override": args.lr,
