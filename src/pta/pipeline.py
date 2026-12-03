@@ -185,6 +185,42 @@ def port_pad_warnings(
     ]
 
 
+def ingest_core(
+    cfg: AcceleratorConfig, core_path: str | Path | None
+) -> core_module.CoreModel:
+    """Load the ``--core`` file, or build the analytic core when none is given."""
+    if core_path is None:
+        core = core_module.build_core(cfg)
+    else:
+        try:
+            core = core_module.CoreModel.from_npz(core_path)
+        except FileNotFoundError as exc:
+            raise CoreIngestError(f"core file not found: {core_path}") from exc
+        except Exception as exc:  # malformed npz: bad zip, wrong keys, bad shapes, ...
+            raise CoreIngestError(f"cannot read core {core_path}: not a valid npz") from exc
+    if core.density is None:
+        if core.backend != "analytic":
+            raise CoreDensityError(
+                f"ingested core {core_path} has no density map: an S-matrix alone cannot "
+                "build the layout for a non-analytic core, and the analytic surrogate is "
+                "not a substitute for the real geometry. Re-export the core with its "
+                "density (CoreModel.save stores it) or run the analytic build."
+            )
+        core.density = core_module.surrogate_density(cfg)
+    return core
+
+
+def port_pad_count(cfg: AcceleratorConfig, core_path: str | Path) -> int:
+    """How many ports the build would pad on an ingested core, without building it.
+
+    ``pta metrics --core`` uses this so its printed count is the same number
+    ``pta all --core`` records from the layout stage for the same core.
+    """
+    core = ingest_core(cfg, core_path)
+    landing_limit = blocks.stub_landing_limit(cfg, core)
+    return len(port_pad_repair(cfg, core.density, landing_limit)[1])
+
+
 def run_pipeline(
     cfg: AcceleratorConfig,
     inputs: np.ndarray | None = None,
@@ -196,25 +232,7 @@ def run_pipeline(
     artifacts: dict[str, Path] = {}
 
     # -- 1. core model -----------------------------------------------------
-    if core_path is not None:
-        try:
-            core = core_module.CoreModel.from_npz(core_path)
-        except FileNotFoundError as exc:
-            raise CoreIngestError(f"core file not found: {core_path}") from exc
-        except Exception as exc:  # malformed npz: bad zip, wrong keys, bad shapes, ...
-            raise CoreIngestError(f"cannot read core {core_path}: not a valid npz") from exc
-    else:
-        core = core_module.build_core(cfg)
-
-    if core.density is None:
-        if core.backend != "analytic":
-            raise CoreDensityError(
-                f"ingested core {core_path} has no density map: an S-matrix alone cannot "
-                "build the layout for a non-analytic core, and the analytic surrogate is "
-                "not a substitute for the real geometry. Re-export the core with its "
-                "density (CoreModel.save stores it) or run the analytic build."
-            )
-        core.density = core_module.surrogate_density(cfg)
+    core = ingest_core(cfg, core_path)
     artifacts["core_npz"] = core.save(cfg.path("core_npz"))
     landing_limit = blocks.stub_landing_limit(cfg, core)
     density, port_pads = port_pad_repair(cfg, core.density, landing_limit)

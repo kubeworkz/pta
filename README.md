@@ -54,6 +54,9 @@ Point the pipeline at an electromagnetic core with `pta all --core artifacts/cor
 the schema is the one `pta design` writes, so the Tidy3D S-matrix drops in without code
 changes. Build that file from the solved jobs with:
 
+`pta metrics --core artifacts/core_smatrix.npz` counts the same pads the build applies and
+prints that count with the other metrics, without rebuilding the chip.
+
 ```bash
 pta import-em --density optimized_density.npy --monitors tidy3d_results/
 pta all --core artifacts/core_smatrix.npz

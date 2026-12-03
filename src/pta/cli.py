@@ -288,7 +288,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     from . import pipeline as pipeline_module
 
     if args.command == "metrics":
-        system = metrics_module.evaluate(cfg)
+        try:
+            port_pads = 0 if core_path is None else pipeline_module.port_pad_count(cfg, core_path)
+        except pipeline_module.CoreIngestError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        system = metrics_module.evaluate(cfg, port_pads=port_pads)
         path = layout_module.save_manifest(system, cfg.path("metrics"))
         # Print the same shape that goes to metrics.json, so the padded-port count is
         # visible from the command itself and not only in the file.

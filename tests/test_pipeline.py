@@ -466,6 +466,28 @@ def test_padded_ingested_core_is_reported_everywhere(tmp_path, small_cfg, monkey
     for line in drc_core["warnings"]:
         assert line in captured.out
 
+    # ``pta metrics`` on the same core must print the padded count it records,
+    # not the analytic zero, since the terminal is the only place a reviewer who
+    # re-runs the metrics sees the mask difference.
+    exit_code = main(
+        [
+            "metrics",
+            "--config",
+            str(config_path),
+            "--core",
+            str(path),
+            "--out",
+            str(tmp_path / "metrics_run"),
+        ]
+    )
+    captured = capsys.readouterr()
+    metrics_only = json.loads(
+        (tmp_path / "metrics_run" / "metrics.json").read_text(encoding="utf-8")
+    )
+    assert exit_code == 0
+    assert metrics_only["port_pads"] == pads
+    assert f'"port_pads": {pads}' in captured.out
+
     # ``pta bundle`` repackages without a summary, so it reads the packaged report.
     for stale in (tmp_path / "dist").iterdir():
         stale.unlink()
