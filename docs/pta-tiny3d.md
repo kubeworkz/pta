@@ -433,6 +433,8 @@ Instead of matching power $(\vert{}S\vert{}^2)$, the objective function now mini
 
 A magnitude-only variant, $\vert{}\, \vert{}S_{ij}\vert{} - \alpha\vert{}W_{ij}\vert{} \,\vert{}^2$ with every phase left free, grades the same target without demanding a relative phase: on the Meep core the phase-aware epoch measured 19.83/23.31 % against the overlap's 18.56/21.46 %, while the what-if split puts the signed-MVM gate's error in the magnitudes (target magnitudes with the measured phases read 2.30/2.09 %, target phases with the measured magnitudes 22.98/24.40 %). A common scale is not part of that error: the pilot-calibrated link gain absorbs it exactly, so a rescaling of the whole kernel leaves the gate unchanged.
 
+Every epoch record the schedule driver writes names its own start: `from_map` (the init map as an absolute path, `null` when it started from the checkpoint) and `objective_mode` (the objective it was solved with, named even when it is the default), beside the checkpoint, resolution and tasks. A row therefore traces to the map and objective it was solved from without guessing, and a phase epoch run from a fresh map is distinguishable from one run from a momentum chain.
+
 ```python
 import autograd.numpy as anp
 from autograd import value_and_grad

@@ -798,7 +798,8 @@ def main(argv=None):
         "processes": processes,
         "phase": ("continuation, beta held at %.1f" % BETA_MAX
                   if start >= EPOCHS else "notebook schedule"),
-        "from_map": str(args.from_map) if args.from_map is not None else None,
+        # Absolute, so a record names its start map whatever directory it was run from.
+        "from_map": str(args.from_map.resolve()) if args.from_map is not None else None,
         "moments": moments,
         "epochs": [],
     }
