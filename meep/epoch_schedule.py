@@ -932,9 +932,12 @@ def main(argv=None):
         "epochs": [],
     }
     if start >= EPOCHS:
+        # A zero-step run scores a stored map, and `start + 1-start` would read as a reversed
+        # range; name the map's own step instead.
+        span = (f"steps {start + 1}-{start + args.epochs}" if args.epochs
+                else f"the map after step {start}")
         print(f"  phase: continuation after the closed {EPOCHS}-step schedule -- beta held at "
-              f"{BETA_MAX:.1f}, lr {CONTINUATION_LR:.2f}, steps {start + 1}-{start + args.epochs}",
-              flush=True)
+              f"{BETA_MAX:.1f}, lr {CONTINUATION_LR:.2f}, {span}", flush=True)
     if args.append and args.json is not None and args.json.exists():
         record = json.loads(args.json.read_text())
         record.setdefault("epochs", [])
