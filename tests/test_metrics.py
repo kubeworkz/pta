@@ -10,15 +10,11 @@ sweep's agreement with the model, so neither can regress silently.
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import numpy as np
 
+from conftest import DOCS, load_fence
 from pta import metrics
 from pta.config import AcceleratorConfig
-
-DOC = Path(__file__).resolve().parents[1] / "docs" / "pta-tiny3d.md"
 
 
 def _wavelengths(k: int) -> tuple[float, ...]:
@@ -33,23 +29,6 @@ def _metrics(cfg, n: int, k: int, baud_ghz: float, laser_mw: float):
         laser_mw_per_line=laser_mw,
     )
     return metrics.evaluate(cfg.with_overrides(**overrides))
-
-
-def _documented_sweep():
-    """Execute the ``compute_design_point`` fence from the design doc."""
-    text = DOC.read_text(encoding="utf-8")
-    blocks = re.findall(r"```python\r?\n(.*?)```", text, re.S)
-    assert blocks, f"{DOC.name} has no python fences"
-    source = next((block for block in blocks if "def compute_design_point(" in block), None)
-    assert source is not None, f"{DOC.name} has no compute_design_point fence"
-    source = source.replace("\r\n", "\n")
-    source = source.replace(
-        "from src.photonic_accelerator.config import AcceleratorConfig",
-        "from pta.config import AcceleratorConfig",
-    ).replace("import matplotlib.pyplot as plt\n", "\n")
-    namespace: dict[str, object] = {}
-    exec(compile(source, str(DOC), "exec"), namespace)
-    return namespace["compute_design_point"]
 
 
 def test_enob_does_not_fall_with_n_at_a_fixed_per_line_laser_power(cfg):
@@ -84,7 +63,7 @@ def test_documented_sweep_matches_metrics_at_every_size(cfg):
     It used its own ``min(0.65, 0.9/sqrt(N))`` and read 6.68 bits at 16 × 16
     where the model read 7.68, so the doc published two different ENOB curves.
     """
-    sweep = _documented_sweep()
+    sweep = load_fence(DOCS / "pta-tiny3d.md", "def compute_design_point(", "compute_design_point")
     sizes = ((4, 3), (16, 8), (32, 16))
 
     documented_alpha = AcceleratorConfig(N=32, wavelengths_um=_wavelengths(16)).alpha_scale
