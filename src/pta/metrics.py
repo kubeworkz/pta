@@ -71,7 +71,10 @@ def evaluate(
     v_rms = 0.35 * link.v_pi
     p_rf = n * k * v_rms**2 / link.rf_termination_ohm
     p_conversion = n * k * link.electrical_pj_per_symbol * 1e-12 * symbol_rate
-    heaters = 2 * n * k + n
+    # One TiN trimmer per mux ring, per hybrid LO arm and on every route's lead-in:
+    # ``layout.build`` draws N*K + N + N*(K + 2) shapes on layer (10, 0), so the
+    # thermal budget has to count the route trimmers as well as the rings and LO arms.
+    heaters = 2 * n * k + 3 * n
     p_thermal = heaters * link.heater_mw * 1e-3
 
     p_total = p_laser_wall + p_rf + p_conversion + p_thermal

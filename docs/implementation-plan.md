@@ -51,8 +51,8 @@ Golden-build results (`configs/pta.yaml`, seed 7):
 |---|---|
 | Signed MVM error (worst line) | **0.51 %** (0.07 / 0.11 / 0.51 %) |
 | Throughput | 2.4 TOPS at 25 GBd |
-| Wall-plug power | 2.60 W (laser 1.20, RF 0.74, DAC/ADC 0.60, thermal 0.07) |
-| Energy efficiency | 0.92 TOPS/W, 2167 fJ/MAC |
+| Wall-plug power | 2.62 W (laser 1.20, RF 0.74, DAC/ADC 0.60, thermal 0.09) |
+| Energy efficiency | 0.92 TOPS/W, 2184 fJ/MAC |
 | Receiver | 48.0 dB SNR, 7.68-bit ENOB |
 | DRC | core 140 nm **pass**, chip 800/250 nm **pass** |
 
@@ -225,7 +225,7 @@ inverse-design loop) and `lo_splitter.gds`. The circuit model is reproducible fr
 |---|---|---|
 | Core is an analytic surrogate | Numbers are optimistic until EM sign-off | G6 is a hard gate; ingestion path already wired (`--core`) |
 | 5 mm MZM, Vπ = 5 V at 25 GBd | Driver swing and RF loss | 50 Ω GSG, 0.735 W RF budget; driver is a v0.2 item |
-| Ring thermal drift (Q = 20 k, 5 nm grid) | Channel crosstalk | 2.5 mW heater per ring, 25 heaters, 0.07 W total |
+| Ring thermal drift (Q = 20 k, 5 nm grid) | Channel crosstalk | 2.5 mW per TiN trimmer, 36 trimmers (12 ring, 20 lane, 4 LO), 0.09 W total |
 | Laser wall-plug dominates (45.6 % of power) | Caps TOPS/W at 0.92 in the 4 × 4 / 3-line / 25 GBd golden build; on the same model 5.19 TOPS/W at 16 × 16 / 8 lines / 40 GBd and 10.39 at 32 × 32 / 16 / 40 GBd, and 15–30 TOPS/W needs N ≈ 46–93 at the current component assumptions | Higher-WPE laser or fewer lines (40 % WPE moves 16 × 16 / 40 from 5.19 to 6.50 TOPS/W); the Pareto sweep quantifies it |
 | Off-chip LO per hybrid (24 ports) | Fibre attach cost | Accept for v0.1; on-chip splitter ready but unroutable in this floorplan (D3) |
 | Morphological DRC ≠ foundry deck | False sense of cleanliness | Explicit limitation; run the PDK deck before tapeout |

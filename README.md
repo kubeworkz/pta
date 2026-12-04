@@ -22,7 +22,7 @@ COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform cor
 | Kernel | 4×4 signed complex, K = 3 lines @ 1545/1550/1555 nm |
 | Signed MVM error | **0.51 %** worst line (0.07 / 0.11 / 0.51 %) |
 | Throughput | 2.4 TOPS at 25 GBd |
-| Power / efficiency | 2.60 W, 0.92 TOPS/W, 2167 fJ/MAC |
+| Power / efficiency | 2.62 W, 0.92 TOPS/W, 2184 fJ/MAC |
 | Receiver | 48.0 dB SNR, 7.68-bit ENOB |
 | DRC | core 140 nm pass; chip 800/250 nm pass — 0.7998 µm width, 0.2988 µm gap measured |
 

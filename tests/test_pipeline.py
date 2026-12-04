@@ -26,6 +26,28 @@ def test_gds_and_json_artifacts_exist(pipeline_result):
         assert path.exists() and path.stat().st_size > 0
 
 
+def test_heater_count_matches_the_drawn_heaters(pipeline_result, small_cfg):
+    """The heater count must be the TiN trimmers the chip GDS actually draws.
+
+    The count drives the thermal term of ``metrics.evaluate``: it said 28 for the
+    golden layout while the chip drew 36, so the budget understated the tuning power
+    and the risk register named a third number for the same hardware. Counting the
+    merged layer-(10, 0) components pins the metric to the mask.
+    """
+    import gdstk
+
+    lib = gdstk.read_gds(pipeline_result.artifacts["chip_gds"])
+    root = lib.top_level()[0]
+    drawn = root.get_polygons(layer=10, datatype=0, depth=None)
+    merged = gdstk.boolean(drawn, [], "or", layer=10, datatype=0)
+
+    rings = small_cfg.N * small_cfg.K
+    lo_arms = small_cfg.N
+    routes = small_cfg.N * (small_cfg.K + 2)
+    assert pipeline_result.metrics["heater_count"] == rings + lo_arms + routes
+    assert len(merged) == rings + lo_arms + routes
+
+
 def test_chip_smatrix_is_reciprocal(pipeline_result, small_cfg):
     path = pipeline_result.artifacts["chip_npz"]
     freqs, ports, matrix, meta = io.load_smatrix(path)
