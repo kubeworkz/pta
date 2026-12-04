@@ -1891,7 +1891,7 @@ if __name__ == "__main__":
 
 ### Key Scaling Takeaways for Our Architecture
 
-- **Why** $N^{2}$ **Scaling Wins:** Notice how **compute throughput scales as** $O(N^2 K)$ while **DAC/RF modulator energy scales only as** $O(N K)$. Moving from a 4 × 4 prototype to a 16 × 16 or 32 × 32 freeform core amortizes the high-speed DAC, ADC, and TFLN RF drive power across $N^{2}$ multiply-accumulates, pushing efficiency from ~1–2 TOPS/W in small prototypes to **> 15–30 TOPS/W** at scale.
+- **Why** $N^{2}$ **Scaling Wins:** Notice how **compute throughput scales as** $O(N^2 K)$ while **DAC/RF modulator energy scales only as** $O(N K)$. Moving from a 4 × 4 prototype to a 16 × 16 or 32 × 32 freeform core amortizes the high-speed DAC, ADC, and TFLN RF drive power across $N^{2}$ multiply-accumulates: on the `src/pta/metrics.py` model, efficiency goes from 0.92 TOPS/W at the 4 × 4 / 3-line / 25 GBd golden build to 5.19 TOPS/W at 16 × 16 / 8 lines / 40 GBd and 10.39 TOPS/W at 32 × 32 / 16 lines / 40 GBd. **15–30 TOPS/W needs N ≈ 46–93 at 40 GBd** with the current component assumptions (laser wall-plug 20 %, DAC + ADC at 2.0 pJ/symbol, 6 dB LO boost), so it is a scaling target rather than a property of a 16 × 16 or 32 × 32 chip.
 - **Homodyne Gain Boosts ENOB:** Increasing `lo_to_sig_power_ratio_db` amplifies the balanced signal current $(I_{\text{sig}} \propto \sqrt{P_{\text{sig}} P_{\text{LO}}})$, lifting the signal well above the electronic TIA thermal noise floor (`tia_noise_pa_sqrt_hz`) to achieve **6–8 bits ENOB**—sufficient for quantized INT8 / FP8 AI inference workloads without retraining.
 - **Reducing RF Drive Power:** Terminating traveling-wave TFLN electrodes into 50 Ω burns steady-state power $(V_{\text{rms}}^2 / 50\,\Omega)$. Using **capacitive segmented slow-wave electrodes** on our TFLN modulators reduces RF drive energy to $CV^{2}f_{\text{baud}}$, cutting modulator power by more than 5×.
 
@@ -3069,7 +3069,7 @@ if __name__ == "__main__":
 python sweep_pareto.py
 ```
 
-- **Sweet Spot for AI Inference:** You will typically see **N = 16 or N = 32** with **K = 8 or 16 comb lines** at **~1.5–4 mW per comb line** land right on the Pareto knee - delivering **> 6.5 bits ENOB** (ideal for INT8/FP8 quantized weights) at **20–45 TOPS/W** total wall-plug efficiency.
+- **Sweet Spot for AI Inference:** On the `src/pta/metrics.py` model at 40 GBd, **N = 16 / K = 8** reads **5.19 TOPS/W** with 7.34 bits ENOB at 4 mW per comb line, or **6.94 TOPS/W** with 6.72 bits at 1.5 mW per line, and **N = 32 / K = 16** reads **10.39 TOPS/W** with 7.34 bits (both above the 6.5-bit INT8/FP8 target). **20–45 TOPS/W is not reachable at N = 16 or 32** with the current component assumptions (laser wall-plug 20 %, DAC + ADC 2.0 pJ/symbol, 6 dB LO boost); it needs N ≈ 46–93 at 40 GBd, so treat it as a scaling target rather than the knee of this sweep.
 - **Checking our Current Prototype:**
 
   Look at the `4x4` cluster on the plot to see how much extra optical power or TIA noise reduction is needed on our first test chip to hit our target inference bit-width before scaling the reticle to `16x16`.
