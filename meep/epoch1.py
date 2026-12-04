@@ -158,7 +158,7 @@ def targets() -> np.ndarray:
     parity = np.array([[bin(int(v)).count("1") % 2 for v in row] for row in rows], dtype=float)
     base = 0.5 * (1.0 - 2.0 * parity)          # n=2: [[0.5, 0.5], [0.5, -0.5]]
     weights = np.broadcast_to(base, (K, n, n)).copy()
-    phi_ref = np.array([0.0, 0.35])[:K]
+    phi_ref = np.linspace(0.0, 0.35, K)          # 2 lines: [0.0, 0.35]; 3 adds 0.175
     return weights * np.exp(1j * phi_ref)[:, None, None]
 
 
