@@ -94,6 +94,21 @@ def _describe(component: pf.Component, kind: str, model: str, status: str) -> di
     }
 
 
+def core_status(backend: str) -> str:
+    """Manifest status for the core block, from the S-matrix's backend string.
+
+    ``em_verified`` is reserved for a core a solve produced. The analytic surrogate is
+    ``analytic`` like every other block, and a legacy npz with no backend string is
+    ``unverified``: it is in the build, but it is neither a solve nor a model we can name,
+    so the manifest must not pass it off as either.
+    """
+    if backend == "analytic":
+        return "analytic"
+    if backend == "unknown":
+        return "unverified"
+    return "em_verified"
+
+
 def build_chip(
     cfg: AcceleratorConfig,
     core,
@@ -126,7 +141,9 @@ def build_chip(
 
     core_comp, _ = blocks.freeform_core(cfg, core, polygons, freqs_hz)
     hybrid_comp = blocks.homodyne_hybrid(cfg, "HOMODYNE_HYBRID", freqs_hz)
-    result.blocks.append(_describe(core_comp, "freeform_core", "tidy3d", "em_verified"))
+    result.blocks.append(
+        _describe(core_comp, "freeform_core", "tidy3d", core_status(core.backend))
+    )
     result.blocks.append(_describe(hybrid_comp, "homodyne_hybrid", "ideal_2x2", "analytic"))
 
     # -- floorplan ---------------------------------------------------------

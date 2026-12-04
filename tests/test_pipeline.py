@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pta import io
+from pta import io, layout
 from pta.cli import main
 from pta.config import load_config
 from pta.core import build_core
@@ -18,6 +18,19 @@ def test_chip_ports_and_blocks(pipeline_result, small_cfg):
     assert len(pipeline_result.layout_result.ports) == expected_ports
     for name in pipeline_result.layout_result.ports:
         assert name.startswith(("COMB_SIG_IN_", "COMB_LO_IN_", "PD_POS_", "PD_NEG_"))
+
+
+def test_core_status_follows_the_backend():
+    """Only a solve may claim em_verified, and an unlabelled core is neither label.
+
+    A legacy npz with no ``backend`` key loads as ``unknown``, so it must not be filed
+    under ``analytic`` (a model we did not solve) or ``em_verified`` (a solve we do not
+    have): it gets its own ``unverified`` status.
+    """
+    assert layout.core_status("analytic") == "analytic"
+    assert layout.core_status("unknown") == "unverified"
+    for solved in ("tidy3d", "meep", "fdtd"):
+        assert layout.core_status(solved) == "em_verified"
 
 
 def test_gds_and_json_artifacts_exist(pipeline_result):
@@ -72,8 +85,13 @@ def test_layout_manifest(pipeline_result):
     assert manifest["chip"] == "PTA_GOLDEN_BUILD"
     assert manifest["bounds_um"]["width"] > 1000.0
     assert len(manifest["connections"]) == pipeline_result.cfg.N * pipeline_result.cfg.K + 2 * pipeline_result.cfg.N
-    statuses = {block["status"] for block in manifest["blocks"]}
-    assert "em_verified" in statuses
+    # The surrogate core is not sign-off material, so its status follows the backend:
+    # an analytic S-matrix is labelled analytic like every other block in this build.
+    core = next(block for block in manifest["blocks"] if block["kind"] == "freeform_core")
+    assert manifest["core_backend"] == "analytic"
+    assert core["status"] == "analytic"
+    assert manifest["model_status"]["freeform_core"] == "analytic"
+    assert {block["status"] for block in manifest["blocks"]} == {"analytic"}
 
 
 def test_ingested_core_without_density_fails_before_the_layout(tmp_path, cfg):
@@ -656,6 +674,11 @@ def test_padded_ingested_core_is_reported_everywhere(tmp_path, small_cfg, monkey
     assert manifest["warnings"] == drc_core["warnings"]
     assert any("IN_0" in line for line in manifest["warnings"])
     assert metrics["port_pads"] == pads
+    # A solved core is the one block allowed to claim em_verified, and it must claim it.
+    core_block = next(b for b in manifest["blocks"] if b["kind"] == "freeform_core")
+    assert manifest["core_backend"] == "tidy3d"
+    assert core_block["status"] == "em_verified"
+    assert manifest["model_status"]["freeform_core"] == "em_verified"
     assert bundle_manifest["summary"]["port_pads"] == pads
     assert "Padded core" in readme
     assert f"padded {pads} port(s)" in readme

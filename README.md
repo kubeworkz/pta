@@ -190,8 +190,10 @@ group index from the phase slope.
 | MZM, rings, hybrid, splitter | **Analytic models** — labelled `analytic` in `layout_manifest.json` |
 | System metrics | **Model** — laser/RF/conversion/thermal budget, shot-noise-limited receiver |
 
-The core block is the only one labelled `em_verified`; after the Tidy3D run its extracted
-S-matrix replaces the surrogate and the label becomes accurate for the fabricated mask.
+The core block carries `em_verified` only when a solve produced its S-matrix: the surrogate
+golden build labels it `analytic` like every other block, and after the Tidy3D run its
+extracted S-matrix replaces the surrogate and the label becomes accurate for the fabricated
+mask. `layout_manifest.json`'s `core_backend` records the raw backend either way.
 
 ## Configuration
 

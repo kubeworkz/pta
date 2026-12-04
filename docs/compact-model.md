@@ -1,0 +1,349 @@
+# Compact-model contract: ports, parameters, conventions
+
+This is the interface specification for any model of the accelerator that is not the Python
+pipeline — a Verilog-A module, an S-parameter block, or a hand-written netlist. It states
+what the existing S-matrix tables already mean, so a second model can be checked against
+them instead of re-deriving the conventions.
+
+It does **not** define a Verilog-A module, and no module exists in this repository. Where the
+build has no data yet (electrical terminals, bandwidth, thermal dynamics) this document says
+so rather than inventing a parameter.
+
+Source of truth for every number below: `src/pta/config.py` (`AcceleratorConfig`),
+`src/pta/layout.py`, `src/pta/blocks.py`, `src/pta/smodels.py`, `src/pta/core.py`,
+`src/pta/io.py`, `src/pta/verify.py`. If this document and the code disagree, the code is
+right and this document is stale.
+
+---
+
+## 1. What a model has to reproduce
+
+The build's contract is a set of complex S-matrices on the comb grid, plus a link budget:
+
+| Artifact | Shape | Meaning |
+|---|---|---|
+| `chip_smatrix.npz` | `(K, P, P)`, `P = 24` | full chip, `[line, out, in]`, port names in `ports` |
+| `core_smatrix.npz` | `(K, 2N, 2N)`, `N = 4` | freeform core alone, port order `IN_0..IN_{N-1}, OUT_0..OUT_{N-1}` |
+| `layout_manifest.json` | — | per-block ports, centers, directions, model class, status |
+| `metrics.json` | — | TOPS, wall-plug power, SNR, ENOB from the same config |
+| `verification.json` | — | per-line measured vs ideal MVM, lane and LO phases |
+
+A replacement model is correct when, driven at the same bias points, it reproduces these
+numbers within the tolerances in §8. It is not free to change port names, port order,
+reference planes or sign conventions.
+
+---
+
+## 2. Port table (chip level, `P = 24`)
+
+Every port is an **optical** port on the 800 nm SiN strip: single mode, TE, `width = 0.800 µm`,
+SiN core 0.300 µm thick, 0.050 µm gap to the 0.300 µm bonded TFLN slab. Amplitude units are
+`√W` (see §3). `direction` is the angle of power *entering* the chip, in degrees (PhotonForge
+`Port.input_direction`): `0` = travelling `+x`, `180` = travelling `−x`.
+
+| Port name | Count | Block port | Reference plane (µm, chip frame) | Direction | Domain |
+|---|---|---|---|---|---|
+| `COMB_SIG_IN_{i}_{k}` | `N·K = 12` | `MZM_L{i}_C{k}.OPT_IN` | `(0, lane_y − (k − (K−1)/2)·127)` | 0 | optical in |
+| `COMB_LO_IN_{i}` | `N = 4` | `HOMODYNE_HYBRID.LO_IN` | `(hybrid_x − 70, lane_y − 6)` | 0 | optical in |
+| `PD_POS_{i}` | `N = 4` | `HOMODYNE_HYBRID.PD_POS` | `(hybrid_x + 70, lane_y + 6)` | 180 | optical out |
+| `PD_NEG_{i}` | `N = 4` | `HOMODYNE_HYBRID.PD_NEG` | `(hybrid_x + 70, lane_y − 6)` | 180 | optical out |
+
+with `i = 0..N−1` (lane, i.e. matrix row/column index), `k = 0..K−1` (comb line),
+`lane_y = (i − (N−1)/2) · lane_pitch`, `lane_pitch = K·127 + 250 = 631 µm`, `hybrid_x = 11 749.0 µm`
+in the checked-in golden build (read `layout_manifest.json → floorplan_um`; `hybrid_x` is
+computed from lengths, not fixed).
+
+Checked against `artifacts/layout_manifest.json` of the golden build: `P = 24`, all 24 names as
+above, `COMB_SIG_IN_0_0` at `(0, −819.5)`, `COMB_LO_IN_0` at `(11 679.0, −952.5)`,
+`PD_POS_0` at `(11 819.0, −940.5)`, `PD_NEG_0` at `(11 819.0, −952.5)`, 18 blocks
+(12 MZM, 4 mux, 1 hybrid, 1 core), 20 routes in `connections`.
+
+Modulator rows descend with `k` inside a lane (`mzm_y = lane_y − (k − (K−1)/2)·127`), because
+the mux drops descend with `k`. A model that assumes ascending rows will invert the channel
+map.
+
+**Reference plane definition.** A port plane is the drawn port centre, perpendicular to the
+propagation direction, with the incident field normalized to unit amplitude at that plane.
+Nothing between the chip edge and that port is part of the chip model: fibre coupling, the
+off-chip comb source and the off-chip LO are boundary conditions, not parameters.
+
+---
+
+## 3. Units and amplitude normalization
+
+| Quantity | Unit | Notes |
+|---|---|---|
+| Optical amplitude `a`, `b` | `√W` | `|a|²` is the power in W crossing the plane |
+| S-matrix elements | dimensionless | `b_o = Σ_i S[o,i] a_i` |
+| Wavelength `λ` | µm (config), nm (reports) | vacuum |
+| Frequency | Hz (arrays), THz (reports) | `f = c/λ`, `c = 299 792 458 m/s` |
+| Length | µm (layout, config lengths), mm (die) | `1 mm = 1000 µm` |
+| Insertion / excess loss | dB, **positive = loss** | amplitude factor `10^(−dB/20)`, power factor `10^(−dB/10)` |
+| Phase | rad | unwrapped, `+` with increasing propagation length |
+| `V_π` | V | `v_pi_l` is stored in V·cm in the config; see §5 |
+| Input vector `x` | dimensionless, `[−1, 1]` | applied as a signed MZM drive |
+| Weights `W` | dimensionless, real signed | unit spectral norm, `‖W‖₂ = 1` |
+
+Power convention: with unit incident amplitude at one input and matched loads elsewhere,
+`|S[out,in]|²` is the fraction of that power leaving at `out`. Absolute power enters only
+through the link budget (`laser_mw_per_line`, `lo_boost_db`).
+
+---
+
+## 4. Sign and phase conventions
+
+These are the conventions the code actually uses; a replacement model must match them or it
+will report a transposed channel, an inverted sign, or a conjugated kernel.
+
+**Propagation phase.** `φ = +2π · n_eff · L / λ`, with `L` the physical length in µm and `λ`
+the vacuum wavelength in µm. Used in `smodels.route_model`, `smodels.mzm_transfer` (full arm
+length), the mux drop path (fixed 40 µm) and `cfg.phi_ref = 2π·n_eff·design_lx/λ` for the core.
+The sign matters only relatively: a square-law detector is blind to a global phase, but lane
+and output phases set the beat sign.
+
+**S-matrix orientation.** Stored as `[line, out, in]` in `.npz`; keyed `(f"{in}@0",
+f"{out}@0")` inside PhotonForge. The `@0` suffix is the spatial mode index (mode 0 only).
+Reciprocity is `S = Sᵀ`, not `S[o,i] = S*[i,o]`: no conjugation anywhere in the tables.
+
+**Weights and signs.** `W` is real and signed. A negative weight is a π optical phase from a
+null-biased push-pull MZM (`E_out/E_in = sin(πV/(2V_π))`, odd in `V`), not a negative optical
+amplitude. The core transmission is `T[k] = alpha_scale · 10^(−core_loss_db/20) · W[k] ·
+exp(j(φ_ref[k] + δ))`, so the realized kernel is the target *shape* times a per-line scalar;
+the scalar is calibrated away, the shape is the specification.
+
+**Core block structure.** `S = [[0, T], [Tᵀ, 0]]` with `T[o,i] = transmission IN_i → OUT_o`.
+Passivity `‖S‖₂ = ‖T‖₂ = alpha_scale·‖W‖₂ = 0.45 ≤ 1` holds at every line by construction;
+clipping a replacement model's S-matrix after the fact is a contract violation, it must be
+passive as built.
+
+**Hybrid.** `PD_POS = (SIG + LO)/√2`, `PD_NEG = (SIG − LO)/√2`, both scaled by
+`10^(−hybrid_excess_db/20)`. Balanced detection then gives
+`y = R(|E_pos|² − |E_neg|²) = 2R·Re(E_sig·E_LO*)`, so `y > 0` means `PD_POS` is brighter and
+the beat phase is within ±90° of the LO. The model is symmetric (`S[PD_POS,SIG] =
+S[SIG,PD_POS]`), and the `−1` sits only on `(LO_IN, PD_NEG)`.
+
+**LO lock.** The hybrid's LO-arm heater is locked to lane 0's pilot: per line and output,
+`phase = angle(pilot · conj(E_LO))` and the LO field is rotated by `+phase`. The pilot itself
+is not rotated. After locking, every balanced photocurrent is real and positive for a positive
+target element.
+
+**Lane trim.** One scalar per lane and line, `exp(j(angle(W[i,0,k]) − angle(pilot_field)))`,
+applied to the *input* field of that lane. One scalar suffices because the output-route phase
+is common to all lanes and is absorbed by the LO lock. A model must apply trims on the input
+side, per `(lane, line)`.
+
+**Boundary conditions.** `COMB_SIG_IN` and `COMB_LO_IN` are driven; `PD_POS`/`PD_NEG` are
+terminated in detectors (power exit, no reflection); the chip has no other optical ports, and
+the route joints are ideal butt joints.
+
+---
+
+## 5. Per-block parameter set and bias points
+
+Golden-build values from `configs/pta.yaml`. `N = 4`, `K = 3`, comb `1545 / 1550 / 1555 nm`,
+`25 GBd`. Status values are the `status` field the layout manifest writes.
+
+### 5.1 Waveguide route (`ROUTE_*`) — status `analytic`
+
+| Parameter | Value | Unit |
+|---|---|---|
+| `wg_width` | 0.800 | µm |
+| `n_eff` (phase model) | 2.0955 = ½(`n_sin` 1.980 + `n_tfln_o` 2.211) | — |
+| `waveguide_loss_db_cm` | 0.30 | dB/cm |
+| physical length | from `path.length()` per route | µm |
+| heater | 2.4 µm wide TiN over 80 % of the 60 µm lead-in | µm |
+| bias point | heater at nominal power, no phase target of its own | — |
+
+Transfer: `10^(−0.30·L·1e-4/10) · exp(+j2π·n_eff·L/λ)`; 20 routes, none crossing.
+
+**Known inconsistency, deliberately not hidden:** the phase model uses `n_eff = 2.0955`,
+while the Tidy3D straight-guide fit gives a *group* index of `n_g = 2.186`. Those are
+different quantities (phase index vs group index), so both can be right, but a broadband or
+time-domain model must use the group index for delay and the phase index for phase, not one
+for both. No dispersion model (`dn/dλ`) exists yet.
+
+### 5.2 TFLN MZM (`MZM_L{i}_C{k}`) — status `analytic`
+
+| Parameter | Value | Unit |
+|---|---|---|
+| `v_pi_l` | 2.5 | V·cm |
+| `mod_length_mm` | 5.0 | mm |
+| `V_π` | **5.0** = `v_pi_l/mod_length_mm·10` | V |
+| `mod_insertion_db` | 1.50 | dB |
+| `taper_loss_db` | 0.08 | dB |
+| arm separation / 2 | 5.0 | µm |
+| splitter slab | 12.0 wide × 30.0 long, 20 µm tapers | µm |
+| GSG electrode | 6.0 signal, 12.0 grounds at ±18.0 | µm |
+| electro-optic bandwidth | **not modelled** | — |
+
+Bias point: **`V = V_π` on every MZM**, i.e. `sin(π·V/(2V_π)) = 1`, so the solved S-matrix is
+the linear kernel and one layout serves every input vector. The operand is applied as a
+modulation depth around that bias during verification, with `x ∈ [−1, 1]`.
+
+Transfer: `sin(πV/(2V_π)) · 10^(−(mod_insertion+taper)/20) · exp(+j2π·n_eff·mod_length/λ)`,
+with the full arm length as `L`. Three consequences a replacement model must not silently
+"improve": the response is **frequency-flat** (no `S21`, no `RC`, no velocity mismatch), it is
+**bias-independent** in `V_π`, and it has **no chirp parameter**. All three are v0.2 items, not
+measurements.
+
+### 5.3 Ring WDM mux (`WDM_MUX_L{i}`) — status `analytic`
+
+| Parameter | Value | Unit |
+|---|---|---|
+| `ring_radius_um` | 12.0 | µm |
+| `ring_q` | 20 000 | — |
+| FWHM | `λ_c / Q` ≈ 0.0775 | nm |
+| `mux_loss_db` | 0.60 | dB |
+| ring–bus gap | `drc_min_gap + 0.05` = 0.300 | µm |
+| drop path (phase) | 40.0 | µm |
+| channel centers | `wavelengths_um[k]` | µm |
+| drop port pitch | 40.0 | µm |
+| heater | 16.8 × 2.4 µm TiN per ring | µm |
+
+Add-drop response `1/(1 + 2j·Δλ/FWHM)` per channel, times the loss and the drop-path phase;
+`CH_IN_k → BUS_OUT` and its transpose only (no through port in the model). Bias point:
+**each ring trimmed onto its comb line at resonance**, 2.5 mW per trimmer. Thermal crosstalk
+between neighbouring rings is **not modelled**; `ring_q` is fixed, so no bias-dependent `Q`.
+
+### 5.4 180° hybrid (`HOMODYNE_HYBRID`) — status `analytic`
+
+| Parameter | Value | Unit |
+|---|---|---|
+| `hybrid_excess_db` | 0.20 | dB |
+| splitting | `1/√2` per output, ideal | — |
+| port pitch (SIG/LO, PD_POS/PD_NEG) | 12.0 | µm |
+| length (port to port) | 140.0 | µm |
+| LO-arm heater | 20.0 × 2.4 µm | µm |
+| `LO` level | `lo_boost_db = +6.0` above the signal per line | dB |
+
+Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. Bias point:
+**LO lock** per line and output, as in §4.
+
+### 5.5 Freeform core (`FREEFORM_CORE`) — status follows `core_backend`
+
+| Parameter | Value | Unit |
+|---|---|---|
+| `design_lx × design_ly` | 18.0 × 20.0 | µm |
+| `dl_opt` (pixel) | 0.040 | µm |
+| grid | 450 × 500 | px |
+| `port_pitch` | 4.0 | µm |
+| `stub_len` (access waveguide) | 1.5 | µm |
+| stub landing limit | 6.0 analytic / 0.6 ingested | µm |
+| port pad | 0.30 deep, 0.02 margin | µm |
+| `alpha_scale` | 0.45 | — |
+| `core_loss_db` | 0.35 | dB |
+| analytic phase error | ±0.06 (uniform) | rad |
+| reciprocity / passivity | `S = Sᵀ`, `‖S‖₂ = 0.45` | — |
+
+Ports: `IN_0..IN_3` at `x = −(9 + 1.5) = −10.5`, `OUT_0..OUT_3` at `+10.5`, `y = (i − 1.5)·4.0`
+= `−6, −2, +2, +6`. Bias point: none, the core is passive.
+
+Status mapping, applied by `layout.core_status(core.backend)`:
+
+| `core_backend` | block status | meaning |
+|---|---|---|
+| `analytic` | `analytic` | closed-form surrogate, no solve |
+| `unknown` | `unverified` | legacy npz with no backend string: neither a solve nor a named model |
+| `tidy3d`, `meep`, `fdtd` | `em_verified` | the S-matrix came from an electromagnetic solve |
+
+So the manifest never files an unlabelled core as `analytic` or as `em_verified`. It still
+carries the raw string in `core_backend`, plus `metrics.json → port_pads`. A model that needs
+to know whether the kernel came from a solve reads `core_backend`, since a label is a summary
+and the backend string is the fact. Statuses other than `em_verified` are not sign-off
+material.
+
+### 5.6 LO splitter (`LO_SPLITTER`, standalone) — status `analytic`
+
+`1×N` MMI star coupler, 0.20 dB excess, equal amplitude `1/√N`, equal phase, `12 µm` leaf
+pitch, `140 µm` long. Delivered as a separate GDS and **not part of the chip** in this
+revision (LO arrives per hybrid from off chip), so it is outside the chip netlist boundary.
+
+### 5.7 Link and receiver (model boundary, not a photonic block)
+
+| Parameter | Value | Unit |
+|---|---|---|
+| `laser_mw_per_line` | 4.0 | mW |
+| `laser_wpe` | 0.20 | — |
+| `lo_boost_db` | 6.0 | dB |
+| `responsivity` | 0.85 | A/W |
+| `tia_noise_pa_sqrt_hz` | 12.0 | pA/√Hz |
+| `rin_db_hz` | −145.0 | dB/Hz |
+| `cmrr_db` | 25.0 | dB |
+| `electrical_pj_per_symbol` | 2.0 (0.8 DAC + 1.2 ADC) | pJ/symbol |
+| `baud_ghz` | 25.0 | GBd |
+| `temperature_k` | 300 | K |
+| heaters | `2NK + 3N = 36` at 2.5 mW | — |
+
+The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR_dB −
+1.76)/6.02`. Detector bandwidth is `0.75·symbol_rate`, an assumption, not a measurement.
+
+---
+
+## 6. Electrical and thermal terminals — **proposed, not implemented**
+
+No electrical or thermal port exists in the build: the GDS has RF metal on `(12,0)` and TiN
+heaters on `(10,0)`, drawn as polygons with **no terminals, no netlist and no drive model**.
+`chip_smatrix.npz` is purely optical (`P = 24`). Anything below is the proposed contract for
+when those terminals are added; nothing here is currently simulated.
+
+| Proposed terminal | Block | Quantity | Reference |
+|---|---|---|---|
+| `RF_P`, `RF_N` (or `RF` + `GND`) | MZM | differential drive voltage | electrode midpoint, 50 Ω |
+| `HEAT_RING_{k}` | mux ring | heater power / temperature rise | heater pad, `2.5 mW` nominal |
+| `HEAT_LO` | hybrid | phase-trim power | LO arm pad |
+| `HEAT_LANE_{i}` | route | phase-trim power | lead-in pad |
+
+Conventions to fix before use: drive referred to `V_π` (`±1` input = `±V_π/2` around the
+`V_π` bias, or `0..2V_π` single-ended — this choice is not made yet and must be made once);
+50 Ω single-ended reference impedance; positive heater power increases the waveguide phase
+(thermo-optic `dn/dT > 0`), with `π` phase per `2.5 mW` as the current nominal, not a measured
+efficiency; thermal time constants and crosstalk are absent.
+
+---
+
+## 7. What is deliberately absent
+
+A model must not present any of these as if the pipeline had them:
+
+- optical bandwidth/dispersion (`dn/dλ`, ring dispersion, MZM `S21`), time-domain behaviour;
+- electro-optic bandwidth, chirp, velocity mismatch, or bias-dependent `V_π`;
+- thermal transients, thermal crosstalk, or a calibrated heater efficiency (mW per π);
+- waveguide length-dependent loss separated from coupling loss (the Tidy3D straight guide
+  reads 0.9299 at 20 µm — **not** a per-mm attenuation, see `tidy3d-validation.md`);
+- detector bandwidth, TIA transfer function, ADC quantization beyond `dac_bits`;
+- any EM-verified mux, MZM or hybrid: all three are analytic fits.
+
+---
+
+## 8. Validation anchors
+
+A replacement model is acceptable when it reproduces these from the same config, in this
+order of strictness:
+
+| Anchor | Value | Tolerance | Where |
+|---|---|---|---|
+| Reciprocity `\|S − Sᵀ\|` | 0 | `< 1e-9` | `core.physics_report` |
+| Passivity `‖S‖₂` | 0.45 | `≤ 1` | `core.physics_report` |
+| Port names and order | §2 table | exact set, exact order | `chip_smatrix.npz → ports` |
+| Signed MVM, worst line | 0.51 % (0.07 / 0.11 / 0.51) | `< 2 %` (gate), 10 % default | `verification.json` |
+| ENOB | 7.68 bits | `> 4` | `metrics.json` |
+| TOPS/W | 0.92 | model, not a measurement | `metrics.json` |
+| Core off-diagonal blocks | `Tᵀ` | exact transpose | `core_smatrix.npz` |
+| Phase slope, straight guide | `n_g = 2.186` over 20 µm | fit residual | `pta.validate_straight` |
+
+The MVM check is the sensitive one: it exercises the whole chain (mux channel map, MZM sign,
+core transpose, hybrid `±1`, lane trim, LO lock). A model that gets port order or the `−1` on
+`PD_NEG` wrong passes the physics checks and fails this one.
+
+---
+
+## 9. Change rules
+
+- Adding a port means bumping `P` in `chip_smatrix.npz` and updating §2 in the same commit;
+  the `ports` array is the authority, and `verify.chip_s_matrix` keys by it.
+- Adding a parameter means adding it to `AcceleratorConfig` (with a unit in the name) and to
+  §5, so the doc cannot drift from the YAML round-trip.
+- A model may not rename `IN_i`/`OUT_i`/`CH_IN_k`/`BUS_OUT`/`SIG_IN`/`LO_IN`/`PD_POS`/
+  `PD_NEG`: `verify.verify_mvm` and `smodels` both hard-code them.
+- Any change to a sign convention above invalidates the recorded MVM error; re-run the suite
+  and re-state the anchor in §8.
