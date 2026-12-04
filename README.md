@@ -66,6 +66,12 @@ pta all --core artifacts/core_smatrix.npz \
 A core from `pta design`, or the golden import below that overwrites that path, is on the
 golden 18 x 20 um region (`N = 4`) and needs none of those overrides.
 
+A core file also records the design region it was solved on, as `design_lx`, `design_ly` and
+`dl_opt` in um. `--core` refuses a core whose region differs from the config's even when the
+density shapes match, and names both regions and pixel steps. Cores written before those
+keys existed carry no region and still ingest when their density shape matches the config
+grid, since the keys only sharpen that error.
+
 `pta metrics --core artifacts/core_smatrix.npz` takes the same four overrides on the replica;
 it counts the pads the build applies and prints that count with the other metrics, without
 rebuilding the chip.
@@ -159,7 +165,7 @@ group index from the phase slope.
 | `pta_chip.gds` | PhotonForge | Full chip: SiN core, TFLN slab, heaters, RF pads, device marker |
 | `pta_core.gds` | PhotonForge / Tidy3D | Freeform core only, for the inverse-design loop |
 | `lo_splitter.gds` | PhotonForge | 1×N MMI star coupler, standalone |
-| `core_smatrix.npz` | — | Core S-matrix, density map, target weights, backend label |
+| `core_smatrix.npz` | — | Core S-matrix, density map, target weights, backend label, solved design region (`design_lx`, `design_ly`, `dl_opt`) |
 | `chip_smatrix.npz` | — | Full-chip circuit S-matrix, `(K, P, P)` complex |
 | `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, padded-port (core report) warnings |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening and connectivity defects |
