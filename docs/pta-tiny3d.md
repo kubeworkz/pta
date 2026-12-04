@@ -1891,7 +1891,7 @@ if __name__ == "__main__":
 
 ### Key Scaling Takeaways for Our Architecture
 
-- **Why** $N^{2}$ **Scaling Wins:** Notice how **compute throughput scales as** $O(N^2 K)$ while **DAC/RF modulator energy scales only as** $O(N K)$. Moving from a 4 × 4 prototype to a 16 × 16 or 32 × 32 freeform core amortizes the high-speed DAC, ADC, and TFLN RF drive power across $N^{2}$ multiply-accumulates: on the `src/pta/metrics.py` model, efficiency goes from 0.92 TOPS/W at the 4 × 4 / 3-line / 25 GBd golden build to 5.19 TOPS/W at 16 × 16 / 8 lines / 40 GBd and 10.39 TOPS/W at 32 × 32 / 16 lines / 40 GBd. **15–30 TOPS/W needs N ≈ 46–93 at 40 GBd** with the current component assumptions (laser wall-plug 20 %, DAC + ADC at 2.0 pJ/symbol, 6 dB LO boost), so it is a scaling target rather than a property of a 16 × 16 or 32 × 32 chip.
+- **Why** $N^{2}$ **Scaling Wins:** Notice how **compute throughput scales as** $O(N^2 K)$ while **DAC/RF modulator energy scales only as** $O(N K)$. Moving from a 4 × 4 prototype to a 16 × 16 or 32 × 32 freeform core amortizes the high-speed DAC, ADC, and TFLN RF drive power across $N^{2}$ multiply-accumulates: on the `src/pta/metrics.py` model, efficiency goes from 0.92 TOPS/W at the 4 × 4 / 3-line / 25 GBd golden build to 5.19 TOPS/W at 16 × 16 / 8 lines / 40 GBd and 10.39 TOPS/W at 32 × 32 / 16 lines / 40 GBd. **15–30 TOPS/W needs N ≈ 46–93 at 40 GBd** with the current component assumptions (laser wall-plug 20 %, DAC + ADC at 2.0 pJ/symbol, 6 dB LO boost) and the config's 4 mW per line, so it is a scaling target rather than a property of a 16 × 16 or 32 × 32 chip.
 - **Homodyne Gain Boosts ENOB:** Increasing `lo_to_sig_power_ratio_db` amplifies the balanced signal current $(I_{\text{sig}} \propto \sqrt{P_{\text{sig}} P_{\text{LO}}})$, lifting the signal well above the electronic TIA thermal noise floor (`tia_noise_pa_sqrt_hz`) to achieve **6–8 bits ENOB**—sufficient for quantized INT8 / FP8 AI inference workloads without retraining.
 - **Reducing RF Drive Power:** Terminating traveling-wave TFLN electrodes into 50 Ω burns steady-state power $(V_{\text{rms}}^2 / 50\,\Omega)$. Using **capacitive segmented slow-wave electrodes** on our TFLN modulators reduces RF drive energy to $CV^{2}f_{\text{baud}}$, cutting modulator power by more than 5×.
 
@@ -2513,15 +2513,15 @@ def evaluate_system_metrics(
 
     # Power Breakdown (W)
     p_sig_w = N * K * (laser_mw_per_line * 1e-3)
-    p_lo_w = p_sig_w * 4.0  # +6 dB LO boost
+    p_lo_w = p_sig_w * 10 ** (cfg.lo_boost_db / 10.0)  # cfg's +6 dB LO boost
     p_laser = (p_sig_w + p_lo_w) / laser_wpe
     p_rf = (N * K) * ((0.35 * cfg.v_pi) ** 2 / 50.0)
     p_dac_adc = (N * K) * (2.0e-12) * sym_rate  # 0.8 pJ DAC + 1.2 pJ ADC
-    p_thermal = (2 * N * K + N) * 2.5e-3
+    p_thermal = (2 * N * K + 3 * N) * 2.5e-3  # mux rings + hybrid LO arms + route lead-ins
     p_total = p_laser + p_rf + p_dac_adc + p_thermal
 
     # Homodyne SNR & ENOB
-    link_trans = 10 ** (-2.9 / 10.0)
+    link_trans = 10 ** (-(cfg.mux_loss_db + cfg.mod_insertion_db + cfg.taper_loss_db + cfg.hybrid_excess_db) / 10.0)
     p_sig_pd = (laser_mw_per_line * 1e-3) * link_trans * (cfg.alpha_scale**2)
     p_lo_pd = (p_lo_w / (N * K)) * (10 ** (-0.6 / 10.0))
 
@@ -2529,7 +2529,8 @@ def evaluate_system_metrics(
     bw = 0.75 * sym_rate
     var_shot = 2.0 * Q_E * (cfg.responsivity * p_lo_pd) * bw
     var_tia = ((tia_noise_pa_sqrt_hz * 1e-12) ** 2) * bw
-    snr_db = 10.0 * np.log10((i_sig_rms**2) / (var_shot + var_tia))
+    var_rin = (10 ** (-25.0 / 10.0)) * (10 ** (cfg.rin_db_hz / 10.0)) * ((cfg.responsivity * p_lo_pd) ** 2) * bw  # 25 dB CMRR
+    snr_db = 10.0 * np.log10((i_sig_rms**2) / (var_shot + var_tia + var_rin))
     enob = (snr_db - 1.76) / 6.02
 
     tops_per_w = tops / p_total
@@ -2912,10 +2913,10 @@ def compute_design_point(
     N: int,
     K: int,
     laser_mw_per_line: float,
-    baud_rate_ghz: float = 32.0,
+    baud_rate_ghz: float = 25.0,
     laser_wpe: float = 0.20,
     tia_noise_pa_sqrt_hz: float = 12.0,
-    capacitive_mzm: bool = True,
+    capacitive_mzm: bool = False,  # built chip: 50-ohm traveling-wave electrodes (True = the segmented what-if)
 ) -> dict[str, float]:
     """
     Evaluates TOPS/W and ENOB for a given (N, K, P_laser) hardware configuration,
@@ -2932,7 +2933,7 @@ def compute_design_point(
 
     # 3. Wall-Plug Power Breakdown (W)
     p_sig_w = N * K * (laser_mw_per_line * 1e-3)
-    p_lo_w = p_sig_w * 4.0  # +6 dB LO comb boost
+    p_lo_w = p_sig_w * 10 ** (cfg.lo_boost_db / 10.0)  # cfg's +6 dB LO boost
     p_laser = (p_sig_w + p_lo_w) / laser_wpe
 
     if capacitive_mzm:
@@ -2943,14 +2944,14 @@ def compute_design_point(
         # Standard 50-Ohm terminated traveling-wave electrodes
         p_rf = (N * K) * (((0.35 * cfg.v_pi) ** 2) / 50.0)
 
-    p_dac_adc = (N * K) * (1.8e-12) * sym_rate  # 0.7 pJ DAC + 1.1 pJ ADC
-    p_thermal = (2 * N * K + N) * 2.0e-3        # 2.0 mW/heater with thermal isolation trenches
+    p_dac_adc = (N * K) * (2.0e-12) * sym_rate  # 0.8 pJ DAC + 1.2 pJ ADC, as metrics.py
+    p_thermal = (2 * N * K + 3 * N) * 2.5e-3  # 2.5 mW per TiN trimmer, as metrics.py
     p_total = p_laser + p_rf + p_dac_adc + p_thermal
 
     # 4. Balanced Homodyne SNR & ENOB
-    link_trans = 10 ** (-2.6 / 10.0)  # Mux + bilayer taper + MZM + 3dB coupler loss
+    link_trans = 10 ** (-(cfg.mux_loss_db + cfg.mod_insertion_db + cfg.taper_loss_db + cfg.hybrid_excess_db) / 10.0)  # as metrics.py
     p_sig_pd = (laser_mw_per_line * 1e-3) * link_trans * (alpha_n**2)
-    p_lo_pd = (p_lo_w / (N * K)) * (10 ** (-0.5 / 10.0))
+    p_lo_pd = (p_lo_w / (N * K)) * (10 ** (-0.6 / 10.0))  # MMI star-coupler excess, as metrics.py
 
     i_sig_rms = (2.0 * cfg.responsivity * np.sqrt(p_sig_pd * p_lo_pd)) / np.sqrt(3.0)
     bw = 0.75 * sym_rate
@@ -3069,7 +3070,7 @@ if __name__ == "__main__":
 python sweep_pareto.py
 ```
 
-- **Sweet Spot for AI Inference:** On the `src/pta/metrics.py` model at 40 GBd, **N = 16 / K = 8** reads **5.19 TOPS/W** with 7.34 bits ENOB at 4 mW per comb line, or **6.94 TOPS/W** with 6.72 bits at 1.5 mW per line, and **N = 32 / K = 16** reads **10.39 TOPS/W** with 7.34 bits (both above the 6.5-bit INT8/FP8 target). **20–45 TOPS/W is not reachable at N = 16 or 32** with the current component assumptions (laser wall-plug 20 %, DAC + ADC 2.0 pJ/symbol, 6 dB LO boost); it needs N ≈ 46–93 at 40 GBd, so treat it as a scaling target rather than the knee of this sweep.
+- **Sweet Spot for AI Inference:** On the `src/pta/metrics.py` model at 40 GBd, **N = 16 / K = 8** reads **5.19 TOPS/W** with 7.34 bits ENOB at 4 mW per comb line, or **6.94 TOPS/W** with 6.72 bits at 1.5 mW per line, and **N = 32 / K = 16** reads **10.39 TOPS/W** with 7.34 bits (both above the 6.5-bit INT8/FP8 target). **20–45 TOPS/W is not reachable at N = 16 or 32** with the current component assumptions (laser wall-plug 20 %, DAC + ADC 2.0 pJ/symbol, 6 dB LO boost); it needs N ≈ 46–93 at 40 GBd on the config's 4 mW per line (N ≈ 35–69 at the 1.5 mW per line that still clears 6.72 bits, where 32 × 32 reaches 13.91 TOPS/W), so treat it as a scaling target rather than the knee of this sweep. The sweep's `compute_design_point` matches `metrics.evaluate` on power and TOPS/W at 4 × 4, 16 × 16 and 32 × 32 (2.62 / 27.75 / 110.77 W), but it applies its own `alpha_n = min(0.65, 0.9/sqrt(N))` passive amplitude scaling instead of the config's flat `alpha_scale = 0.45`, so above N = 4 its ENOB reads 6.68 bits at 16 × 16 where the config reads 7.68 and its frontier sits below the figures above.
 - **Checking our Current Prototype:**
 
   Look at the `4x4` cluster on the plot to see how much extra optical power or TIA noise reduction is needed on our first test chip to hit our target inference bit-width before scaling the reticle to `16x16`.
