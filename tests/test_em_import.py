@@ -415,7 +415,7 @@ def test_cli_all_ingests_synthetic_em_core(tmp_path, em_cfg, monkeypatch, capsys
     assert exit_code == 0
     assert captured.err == ""
     assert (tmp_path / "run" / "core_smatrix.npz").exists()
-    assert (tmp_path / "dist" / "pta_portal_bundle.zip").exists()
+    assert (tmp_path / "run" / "pta_portal_bundle.zip").exists()
     manifest = json.loads((tmp_path / "run" / "layout_manifest.json").read_text(encoding="utf-8"))
     assert manifest["core_backend"] == "tidy3d"
     drc_core = json.loads((tmp_path / "run" / "drc_core.json").read_text(encoding="utf-8"))

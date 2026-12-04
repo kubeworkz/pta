@@ -281,6 +281,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     run_drc = not getattr(args, "no_drc", False)
     core_path = getattr(args, "core", None)
+    # ``--out`` moves the whole run, portal bundle included, so a throwaway build
+    # cannot overwrite the shipped ``dist`` bundle; without it both commands keep
+    # that historical directory.
+    out_dir = args.out if getattr(args, "out", None) else "dist"
 
     from . import bundle as bundle_module
     from . import layout as layout_module
@@ -311,7 +315,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "layout", "drc_core", "drc_chip", "verify", "metrics",
                                              "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
-        path = bundle_module.build_bundle(cfg, files, out_dir="dist")
+        path = bundle_module.build_bundle(cfg, files, out_dir=out_dir)
         print(f"bundle: {path}")
         return 0
 
@@ -330,7 +334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cfg,
             files,
             manifest_extra={"summary": result.summary()},
-            out_dir="dist",
+            out_dir=out_dir,
         )
         print(f"\n  portal bundle   {path}")
 

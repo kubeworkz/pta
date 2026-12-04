@@ -450,8 +450,8 @@ def test_padded_ingested_core_is_reported_everywhere(tmp_path, small_cfg, monkey
     manifest = json.loads((run / "layout_manifest.json").read_text(encoding="utf-8"))
     drc_core = json.loads((run / "drc_core.json").read_text(encoding="utf-8"))
     metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
-    bundle_manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text(encoding="utf-8"))
-    readme = (tmp_path / "dist" / "README_UPLOAD.md").read_text(encoding="utf-8")
+    bundle_manifest = json.loads((tmp_path / "run" / "portal_manifest.json").read_text(encoding="utf-8"))
+    readme = (tmp_path / "run" / "README_UPLOAD.md").read_text(encoding="utf-8")
     pads = len(drc_core["port_pads"])
 
     assert pads
@@ -488,12 +488,36 @@ def test_padded_ingested_core_is_reported_everywhere(tmp_path, small_cfg, monkey
     assert metrics_only["port_pads"] == pads
     assert f'"port_pads": {pads}' in captured.out
 
-    # ``pta bundle`` repackages without a summary, so it reads the packaged report.
-    for stale in (tmp_path / "dist").iterdir():
-        stale.unlink()
+    # ``pta bundle`` repackages without a summary, so it reads the packaged report
+    # and writes the bundle beside those artifacts, not into ``dist``.
+    for name in ("portal_manifest.json", "README_UPLOAD.md", "pta_portal_bundle.zip"):
+        (tmp_path / "run" / name).unlink(missing_ok=True)
     assert main(["bundle", "--config", str(config_path), "--out", str(tmp_path / "run")]) == 0
-    readme = (tmp_path / "dist" / "README_UPLOAD.md").read_text(encoding="utf-8")
+    readme = (tmp_path / "run" / "README_UPLOAD.md").read_text(encoding="utf-8")
     assert f"padded {pads} port(s)" in readme
+
+
+def test_bundle_without_out_packs_the_shipped_dist(tmp_path, monkeypatch):
+    """``pta bundle`` with no ``--out`` still writes ``dist/pta_portal_bundle.zip``.
+
+    ``--out`` moves the bundle beside the artifacts it reads, so the default that
+    README.md and the upload checklist name has to be pinned on its own: the
+    padded-core test always passes ``--out`` and no longer reaches it.
+    """
+    monkeypatch.chdir(tmp_path)
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    report = {"passes": True, "port_pads": {"IN_0": [0.0, 1.0, -1.1, -0.9]}}
+    (artifacts / "drc_core.json").write_text(json.dumps(report), encoding="utf-8")
+
+    assert main(["bundle"]) == 0
+
+    dist = tmp_path / "dist"
+    assert (dist / "pta_portal_bundle.zip").exists()
+    assert (dist / "portal_manifest.json").exists()
+    readme = (dist / "README_UPLOAD.md").read_text(encoding="utf-8")
+    assert "padded 1 port(s)" in readme
+    assert not (artifacts / "pta_portal_bundle.zip").exists()
 
 
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
