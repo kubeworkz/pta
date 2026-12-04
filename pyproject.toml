@@ -27,3 +27,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # websockets 14 deprecates its legacy client/server imports, which automerge
+    # still uses; match only messages naming websockets so our own stay visible.
+    "ignore:^websockets\\.:DeprecationWarning",
+]
