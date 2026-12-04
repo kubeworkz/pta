@@ -157,3 +157,36 @@ def test_documented_frontier_keeps_the_below_4mw_optimum():
     per_n = best["tops_per_w"] / best["N"]
     np.testing.assert_allclose(15.0 / per_n, 33.0, rtol=0.0, atol=0.5)
     np.testing.assert_allclose(30.0 / per_n, 66.0, rtol=0.0, atol=1.0)
+
+
+def test_documented_knee_holds_at_4_and_1p5_mw_per_line(cfg):
+    """The N ≈ 46–93 and 35–69 knee is the config's 32 × 32 read as per-N.
+
+    ``docs/pta-tiny3d.md`` sizes the 15–30 TOPS/W target as N ≈ 46–93 at 4 mW
+    per line and N ≈ 35–69 at the 1.5 mW per line that still clears 6.72 bits,
+    where 32 × 32 reaches 13.91 TOPS/W at 40 GBd. TOPS/W grows as N, so the
+    knee is 15 / per-N to 30 / per-N; pinning it keeps the sentence tied to the
+    curve instead of a stale copy.
+    """
+    row = {laser: _metrics(cfg, 32, 16, 40.0, laser) for laser in (4.0, 1.5)}
+
+    np.testing.assert_allclose(row[4.0]["tops_per_w"], 10.39, rtol=0.0, atol=1e-2)
+    np.testing.assert_allclose(row[1.5]["tops_per_w"], 13.91, rtol=0.0, atol=1e-2)
+    np.testing.assert_allclose(row[1.5]["enob_bits"], 6.72, rtol=0.0, atol=1e-2)
+
+    for laser_mw, n_for_15, n_for_30 in ((4.0, 46.0, 93.0), (1.5, 35.0, 69.0)):
+        per_n = row[laser_mw]["tops_per_w"] / 32.0
+        np.testing.assert_allclose(
+            15.0 / per_n,
+            n_for_15,
+            rtol=0.0,
+            atol=0.75,
+            err_msg=f"the documented knee at {laser_mw:g} mW per line for 15 TOPS/W",
+        )
+        np.testing.assert_allclose(
+            30.0 / per_n,
+            n_for_30,
+            rtol=0.0,
+            atol=1.0,
+            err_msg=f"the documented knee at {laser_mw:g} mW per line for 30 TOPS/W",
+        )
