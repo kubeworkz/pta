@@ -26,6 +26,10 @@ class CoreDesignRegionError(CoreIngestError):
     """An ingested core was solved on a different design region than this config."""
 
 
+class CoreCombError(CoreIngestError):
+    """An ingested core has a different comb-line count than this config."""
+
+
 @dataclass
 class PipelineResult:
     cfg: AcceleratorConfig
@@ -234,6 +238,16 @@ def ingest_core(
                 "not land on this pattern. Re-export the core for this design region, or "
                 "pass --set design_lx=... --set design_ly=... --set dl_opt=... to match the core."
             )
+    if core.K != cfg.K or core.freqs_hz.shape != (core.K,):
+        wavelengths = ", ".join(f"{w * 1e3:g} nm" for w in cfg.wavelengths_um)
+        raise CoreCombError(
+            f"ingested core {core_path} holds {core.K} comb lines on "
+            f"{core.freqs_hz.shape[0]} frequencies, but this configuration solves "
+            f"{cfg.K} lines ({wavelengths}); the core's S-matrix rows would be "
+            "relabelled onto this config's lines, which is not the solve it came from. "
+            "Re-export the core for these wavelengths, or pass "
+            "--set wavelengths_um=[...] to match the core."
+        )
     return core
 
 
@@ -268,7 +282,8 @@ def run_pipeline(
     if not polygons_um:
         raise RuntimeError("the freeform density map produced no polygons")
 
-    freqs_hz = core.freqs_hz if core.freqs_hz.shape == (cfg.K,) else cfg.freqs_hz
+    # ``ingest_core`` already refused a core on another comb, so its own lines stand.
+    freqs_hz = core.freqs_hz
     inputs = default_inputs(cfg) if inputs is None else np.asarray(inputs, dtype=float)
 
     # -- 2. standalone core GDS + DRC --------------------------------------

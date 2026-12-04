@@ -417,6 +417,39 @@ def test_cli_reports_core_from_a_smaller_region_with_the_same_grid(tmp_path, cfg
     assert not (tmp_path / "artifacts" / "core_smatrix.npz").exists()
 
 
+def test_cli_reports_core_from_a_different_comb(tmp_path, cfg, capsys):
+    """A core with another comb-line count must be refused, not relabelled.
+
+    ``run_pipeline`` used to substitute ``cfg.freqs_hz`` when the core's frequencies
+    did not fit, so a core solved on two lines slipped past both guards and died
+    later in ``blocks.freeform_core``; the count must be named instead.
+    """
+    golden = Path(__file__).resolve().parents[1] / "configs" / "pta.yaml"
+    solved = load_config(
+        golden,
+        wavelengths_um=[1.55, 1.56],
+        artifacts_dir=tmp_path / "solved_artifacts",
+    )
+    core = build_core(solved, backend="tidy3d")
+    assert core.K == 2
+    assert core.density.shape == (cfg.nx, cfg.ny)
+    path = core.save(tmp_path / "two_line_core.npz")
+
+    exit_code = main(["all", "--core", str(path), "--out", str(tmp_path / "artifacts")])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.err.startswith("pta: error:")
+    assert str(path) in captured.err
+    assert "2 comb lines" in captured.err
+    assert f"{cfg.K} lines" in captured.err
+    assert "1550 nm" in captured.err
+    assert "--set wavelengths_um=" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert not (tmp_path / "artifacts" / "core_smatrix.npz").exists()
+
+
 def test_core_saved_without_a_design_region_still_ingests(tmp_path, cfg):
     """A core written before the region fields existed must still ingest.
 
