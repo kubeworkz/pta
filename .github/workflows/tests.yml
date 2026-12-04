@@ -121,6 +121,21 @@ jobs:
           set -o pipefail
           pytest -v -rs 2>&1 | tee pytest-suite.txt
 
+      # The three Verilog-A smoke tests skip here on purpose: this job has no OpenVAF, and
+      # the verilog-a job owns them. A skip anywhere else means a check quietly did nothing,
+      # which is exactly the green that hides a broken test.
+      - name: No skips outside tests/test_veriloga_smoke.py
+        shell: bash
+        run: |
+          unexpected=$(grep -a '^SKIPPED' pytest-suite.txt \
+            | grep -av '\[[0-9]*\] tests/test_veriloga_smoke\.py:' || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::a test skipped outside tests/test_veriloga_smoke.py"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+          echo "only the three expected Verilog-A smoke tests skipped"
+
       - name: Upload the log
         if: always()
         uses: actions/upload-artifact@v4
