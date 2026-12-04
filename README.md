@@ -68,9 +68,11 @@ golden 18 x 20 um region (`N = 4`) and needs none of those overrides.
 
 A core file also records the design region it was solved on, as `design_lx`, `design_ly` and
 `dl_opt` in um. `--core` refuses a core whose region differs from the config's even when the
-density shapes match, and names both regions and pixel steps. Cores written before those
-keys existed carry no region and still ingest when their density shape matches the config
-grid, since the keys only sharpen that error.
+density shapes match, and names both regions and pixel steps. A core solved on a different
+comb-line count is refused the same way: the error names the core's count, the config's
+count and the configured wavelengths, and `--set wavelengths_um=[...]` matches it. Cores
+written before those keys existed carry no region and still ingest when their density shape
+matches the config grid, since the keys only sharpen that error.
 
 `pta metrics --core artifacts/core_smatrix.npz` takes the same four overrides on the replica;
 it counts the pads the build applies and prints that count with the other metrics, without
