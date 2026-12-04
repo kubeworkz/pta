@@ -129,6 +129,37 @@ def _wrap(prefix: str, items: list[str], width: int = 72) -> list[str]:
     return lines
 
 
+def _simulate(ngspice: Path, environment: dict[str, str], directory: Path, netlist: str) -> str:
+    """Run one netlist in batch mode and return its output; a non-zero exit fails here."""
+    result = subprocess.run(
+        [str(ngspice), "-b", netlist],
+        cwd=directory,
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "singular matrix" not in output.lower(), output
+    return output
+
+
+def _line_input(ports: list[str], line: int) -> str:
+    """The COMB_SIG_IN pair used to drive ``line``'s module.
+
+    Ports are named ``COMB_SIG_IN_<line>_<lane>``, so a module driven from its own line's
+    input gets a nonzero row. A config whose SIG groups do not reach the comb line count
+    falls back to the first SIG port, which is still a valid column of that line.
+    """
+    signal = [port for port in ports if port.startswith("COMB_SIG_IN_")]
+    preferred = [f"COMB_SIG_IN_{line}_1", f"COMB_SIG_IN_{line}_0"]
+    candidates = preferred + [port for port in signal if port.startswith(f"COMB_SIG_IN_{line}_")]
+    for name in candidates + signal:
+        if name in ports:
+            return name
+    raise AssertionError(f"{list(ports)} has no COMB_SIG_IN port for line {line}")
+
+
 def _network_testbench(ports: list[str], model: str, driven: str) -> str:
     """Drive one COMB pair with 1+0j, ground every other COMB pair, leave PD pairs open.
 
@@ -138,7 +169,7 @@ def _network_testbench(ports: list[str], model: str, driven: str) -> str:
     makes this the *forward* network - 0 V is an unexcited input.
     """
     lines = [
-        "* pta_chip_network smoke testbench",
+        f"* pta_chip_network smoke testbench for {model}",
         "*",
         f"* {driven}_re = 1 V, {driven}_im = 0 V, every other COMB_*_IN pair grounded;",
         "* the PD_* pairs stay open so the module alone sets their voltage.",
@@ -163,13 +194,20 @@ def _network_testbench(ports: list[str], model: str, driven: str) -> str:
     return "\n".join(lines)
 
 
-def test_ngspice_drives_the_network_module_from_one_comb_input(tmp_path, cfg):
-    """The 24-port chip network solves from a netlist and reproduces the stored S-matrix.
+def test_ngspice_drives_every_network_module_from_one_comb_input(tmp_path, cfg):
+    """Every per-line module solves from a netlist and reproduces that line's S-matrix rows.
 
     This is the case the earlier all-ports-forced module could not pass: every optical port
     was a potential contribution, so any netlist source conflicted with it. Now one
     ``COMB_SIG_IN`` pair is driven, the rest are grounded, and every ``PD_*`` pair has to
-    land on its ``S[0, PD, driven]`` element from ``artifacts/chip_smatrix.npz``.
+    land on the ``S[line, PD, driven]`` elements of ``artifacts/chip_smatrix.npz``.
+
+    Each line gets its own netlist, so a module that emitted another line's numbers - or
+    line 0's under every name - fails here; each is driven from its own line's SIG input.
+    Regenerating all modules from line 0's rows does fail: lines 1 and 2 miss by 7.6e-2 and
+    6.7e-4. Two guards keep that from turning into a vacuous pass - the stored rows have to
+    be nonzero, and each line has to differ from at least one other line at the driven
+    column, otherwise the per-line modules could not be told apart at all.
     """
     source = cfg.path("chip_npz")
     if not source.exists():
@@ -183,36 +221,54 @@ def test_ngspice_drives_the_network_module_from_one_comb_input(tmp_path, cfg):
     )
     library = _compile(openvaf, environment, tmp_path, name)
 
-    driven = "COMB_SIG_IN_0_1"
-    netlist = _network_testbench(ports, f"{veriloga.NETWORK_MODULE}_l0", driven).replace(
-        "OSDI_PATH", library.as_posix()
-    )
-    (tmp_path / "network.sp").write_text(netlist, encoding="utf-8")
-    result = subprocess.run(
-        [str(ngspice), "-b", "network.sp"],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-    )
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert "singular matrix" not in output.lower(), output
-    # ngspice lowercases the node names it prints, so the probes come back in lower case.
-    values = {node.lower(): float(value) for node, value in _VALUE.findall(result.stdout)}
-
-    column = list(ports).index(driven)
-    detectors = [port for port in ports if port.startswith("PD_")]
-    assert detectors, list(ports)
+    order = list(ports)
+    detectors = [port for port in order if port.startswith("PD_")]
+    assert detectors, order
     probes = {f"{port}_{part}".lower() for port in detectors for part in ("re", "im")}
-    assert probes <= set(values), output
-    # The stored rows, not a re-derived kernel: the module is the npz numbers verbatim.
-    # ngspice prints six or seven significant digits, and the detectors here are ~1e-4, so
-    # the comparison is relative to that printout rather than to a double.
-    for port in detectors:
-        expected = complex(s_matrix[0, list(ports).index(port), column])
-        gained = complex(values[f"{port}_re".lower()], values[f"{port}_im".lower()])
-        assert gained == pytest.approx(expected, rel=1e-5, abs=1e-12), (port, gained, expected)
+
+    for line in range(len(freqs_hz)):
+        driven = _line_input(order, line)
+        model = f"{veriloga.NETWORK_MODULE}_l{line}"
+        filename = f"network_l{line}.sp"
+        netlist = _network_testbench(order, model, driven).replace(
+            "OSDI_PATH", library.as_posix()
+        )
+        (tmp_path / filename).write_text(netlist, encoding="utf-8")
+        output = _simulate(ngspice, environment, tmp_path, filename)
+        # ngspice lowercases the node names it prints, so the probes come back lower case.
+        values = {node.lower(): float(value) for node, value in _VALUE.findall(output)}
+        assert probes <= set(values), output
+
+        column = order.index(driven)
+        # Every line's detector rows at this column, so the guard below can show that this
+        # line's numbers are actually distinguishable from the rest.
+        rows = {
+            other: [complex(s_matrix[other, order.index(port), column]) for port in detectors]
+            for other in range(len(freqs_hz))
+        }
+        expected = rows[line]
+        # A module emitting zeros would compare equal to a zero row for every bit of the
+        # netlist, so an all-zero row is a broken fixture, not a pass.
+        assert max(abs(element) for element in expected) > 1e-9, (line, driven)
+        # If no other line differs here, a module repeating another line's numbers could not
+        # be detected, so say that instead of passing quietly on a degenerate fixture.
+        assert len(freqs_hz) == 1 or any(
+            other != line
+            and max(abs(left - right) for left, right in zip(rows[other], expected))
+            > 1e-3 * max(abs(element) for element in expected)
+            for other in rows
+        ), (
+            f"every comb line stores the same detector rows at {driven}, so this test "
+            "cannot tell the per-line modules apart"
+        )
+
+        # ngspice prints six or seven significant digits, and the detectors here are ~1e-4,
+        # so the comparison is relative to that printout rather than to a double. The rows
+        # are the stored numbers, not a re-derived kernel: the module is the npz verbatim.
+        for port, element in zip(detectors, expected):
+            gained = complex(values[f"{port}_re".lower()], values[f"{port}_im".lower()])
+            assert gained == pytest.approx(element, rel=1e-5, abs=1e-12), (
+                line, port, gained, element)
 
 
 def test_ngspice_simulates_the_hybrid_testbench(tmp_path, small_cfg):
@@ -226,16 +282,8 @@ def test_ngspice_simulates_the_hybrid_testbench(tmp_path, small_cfg):
         "OSDI_PATH", library.as_posix()
     )
     (tmp_path / "smoke.sp").write_text(netlist, encoding="utf-8")
-    result = subprocess.run(
-        [str(ngspice), "-b", "smoke.sp"],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-    )
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    values = {name: float(value) for name, value in _VALUE.findall(result.stdout)}
+    output = _simulate(ngspice, environment, tmp_path, "smoke.sp")
+    values = {name: float(value) for name, value in _VALUE.findall(output)}
     assert {"pos_re", "pos_im", "neg_re", "neg_im"} <= set(values), output
 
     # PD_POS = amp*(SIG + LO) = amp*(1 + j) and PD_NEG = amp*(1 - j). ngspice prints seven
