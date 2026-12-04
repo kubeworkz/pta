@@ -10,6 +10,8 @@ sweep's agreement with the model, so neither can regress silently.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 
 from conftest import DOCS, load_fence
@@ -111,3 +113,47 @@ def test_documented_sweep_matches_metrics_at_every_size(cfg):
             atol=5e-3,
             err_msg=f"docs/pta-tiny3d.md documents {documented_tops_per_w} TOPS/W at {n} × {n}",
         )
+
+
+def test_documented_frontier_keeps_the_below_4mw_optimum():
+    """The frontier's 14.58 TOPS/W at 6.54 bits and its N ≈ 33–66 knee are claims.
+
+    ``docs/pta-tiny3d.md`` says the frontier extends below the 4 mW row to 14.58
+    TOPS/W at 6.54 bits, where 15–30 TOPS/W lands at N ≈ 33–66 at 40 GBd.
+    Pinning it keeps the sweep from silently losing the sub-4 mW optimum the doc
+    now quotes.
+    """
+    doc = DOCS / "pta-tiny3d.md"
+    needle = "def compute_design_point("
+    point = load_fence(doc, needle, "compute_design_point")
+    frontier = load_fence(doc, needle, "extract_pareto_frontier")
+
+    grid = [
+        point(N=n, K=k, laser_mw_per_line=float(mw), baud_rate_ghz=40.0)
+        for n, k, mw in itertools.product((4, 8, 16, 32), (4, 8, 16), np.geomspace(0.25, 25.0, 25))
+    ]
+    front = frontier(grid)
+    feasible = [candidate for candidate in front if candidate["enob"] >= 6.5]
+    best = max(feasible, key=lambda candidate: candidate["tops_per_w"])
+
+    assert (best["N"], best["K"]) == (32, 16)
+    assert best["laser_mw"] < 4.0, "the documented optimum sits below the 4 mW row"
+    np.testing.assert_allclose(
+        best["tops_per_w"],
+        14.58,
+        rtol=0.0,
+        atol=1e-2,
+        err_msg="docs/pta-tiny3d.md quotes 14.58 TOPS/W at 6.54 bits",
+    )
+    np.testing.assert_allclose(
+        best["enob"],
+        6.54,
+        rtol=0.0,
+        atol=1e-2,
+        err_msg="docs/pta-tiny3d.md quotes 6.54 bits for the 14.58 TOPS/W point",
+    )
+    # TOPS/W scales as N (power grows with N, TOPS with N²), so per-N is flat
+    # and the 15–30 TOPS/W knee is N ≈ 15 / per-N to 30 / per-N.
+    per_n = best["tops_per_w"] / best["N"]
+    np.testing.assert_allclose(15.0 / per_n, 33.0, rtol=0.0, atol=0.5)
+    np.testing.assert_allclose(30.0 / per_n, 66.0, rtol=0.0, atol=1.0)
