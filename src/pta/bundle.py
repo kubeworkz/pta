@@ -115,14 +115,20 @@ def build_bundle(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    artifacts_dir = Path(cfg.artifacts_dir)
     entries: list[dict[str, Any]] = []
     resolved: list[Path] = []
+    packed: list[tuple[Path, str]] = []
     for item in files:
         path = Path(item)
         if not path.exists():
             continue
         resolved.append(path)
-        entries.append({"name": path.name, "bytes": path.stat().st_size, "sha256": sha256(path)})
+        # The manifest entry names the file where the archive holds it, so a reader can
+        # find ``touchstone/...`` or ``tidy3d/...`` instead of guessing the folder.
+        arcname = _arcname(path, artifacts_dir)
+        packed.append((path, arcname))
+        entries.append({"name": arcname, "bytes": path.stat().st_size, "sha256": sha256(path)})
 
     manifest = {
         "schema": "pta.portal_bundle.v1",
@@ -168,8 +174,8 @@ def build_bundle(
 
     bundle_path = out_dir / "pta_portal_bundle.zip"
     with zipfile.ZipFile(bundle_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in resolved:
-            archive.write(path, arcname=_arcname(path, Path(cfg.artifacts_dir)))
+        for path, arcname in packed:
+            archive.write(path, arcname=arcname)
         archive.write(manifest_path, arcname=manifest_path.name)
         archive.write(readme_path, arcname=readme_path.name)
     return bundle_path

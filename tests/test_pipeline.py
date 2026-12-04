@@ -740,6 +740,31 @@ def test_bundle_without_out_packs_the_shipped_dist(tmp_path, monkeypatch):
     assert not (artifacts / "pta_portal_bundle.zip").exists()
 
 
+def test_bundle_lists_files_where_the_zip_holds_them(tmp_path, monkeypatch):
+    """``portal_manifest.json`` names the archive path, so subfolders are not lost.
+
+    The zip keeps ``tidy3d/`` (and ``touchstone/``) as folders, so a base-name entry
+    would leave a reader unable to find the file it describes.
+    """
+    import zipfile
+
+    monkeypatch.chdir(tmp_path)
+    artifacts = tmp_path / "artifacts"
+    (artifacts / "tidy3d").mkdir(parents=True)
+    (artifacts / "drc_core.json").write_text(json.dumps({"passes": True}), encoding="utf-8")
+    (artifacts / "tidy3d" / "tidy3d_verify_in0.json").write_text("{}", encoding="utf-8")
+
+    assert main(["bundle"]) == 0
+
+    manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
+    names = [entry["name"] for entry in manifest["files"]]
+    assert names == ["drc_core.json", "tidy3d/tidy3d_verify_in0.json"]
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        assert sorted(archive.namelist()) == sorted(
+            names + ["portal_manifest.json", "README_UPLOAD.md"]
+        )
+
+
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
     import tidy3d as td
 

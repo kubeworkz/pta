@@ -161,7 +161,11 @@ def test_bundle_touchstone_packs_the_export(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "touchstone: 1 file(s)" in captured.out
     manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
-    assert "pta_chip_line0_1550nm.s2p" in [entry["name"] for entry in manifest["files"]]
+    names_in_manifest = [entry["name"] for entry in manifest["files"]]
+    # The entry says where the file sits in the zip, not just its base name.
+    assert "touchstone/pta_chip_line0_1550nm.s2p" in names_in_manifest
+    # Nothing is listed that the archive lacks, apart from the two files written beside it.
+    assert sorted(set(names) - set(names_in_manifest)) == ["README_UPLOAD.md", "portal_manifest.json"]
 
 
 def test_missing_chip_npz_names_the_command_that_writes_it(tmp_path, monkeypatch, capsys):
