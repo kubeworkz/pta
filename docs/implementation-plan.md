@@ -111,8 +111,10 @@ pilot LO lock, signed MVM comparison, power/SNR/ENOB model, Pareto sweep.
 ### P5 — Portal packaging · **done**
 `dist/pta_portal_bundle.zip` with GDSII, S-matrices, manifests, DRC/verification/metrics
 reports, Tidy3D specs and `README_UPLOAD.md`.
-**Gate G5**: bundle unpacks standalone; every JSON parses; `portal_manifest.json` lists
-each file's purpose and portal.
+**Gate G5**: bundle unpacks standalone; every JSON parses; `portal_manifest.json` names each
+file at the path the zip holds it (`tidy3d/tidy3d_verify_in0.json`,
+`touchstone/pta_chip_line0_1545nm.s24p`; flat artifacts keep plain names) with its size and
+sha256.
 
 ### P6 — Electromagnetic sign-off · **next**
 First run `tidy3d_validate_straight.json` and follow

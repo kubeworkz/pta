@@ -179,7 +179,13 @@ group index from the phase slope.
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
 | `tidy3d/tidy3d_verify_in*.json` | Tidy3D | Forward 3D FDTD of the core, one per input port |
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |
-| `portal_manifest.json`, `README_UPLOAD.md` | both | Upload checklist and build summary (including `port_pads`) |
+| `portal_manifest.json`, `README_UPLOAD.md` | both | File index (size and sha256 per file) plus upload checklist and build summary (including `port_pads`) |
+
+The zip keeps `tidy3d/` and `touchstone/` as folders, so each `files` entry in
+`portal_manifest.json` gives a file's whole path inside the archive
+(`tidy3d/tidy3d_verify_in0.json`, `touchstone/pta_chip_line0_1545nm.s24p`); artifacts that
+sit directly under `artifacts/` keep their plain names. The manifest declares
+`schema: pta.portal_bundle.v1`, the version in which `name` means that archive path.
 
 `touchstone/` is the exception in this table: `pta all` does not write it, and the bundle only
 carries it when asked. `pta touchstone` converts an existing `chip_smatrix.npz` into per-line
