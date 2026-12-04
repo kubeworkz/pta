@@ -1,0 +1,353 @@
+"""Verilog-A hand-off for the chip network, the homodyne hybrid and the MZM.
+
+The modules are generated from the same numbers the Python pipeline uses, so a netlist
+cannot drift from ``chip_smatrix.npz`` or from ``AcceleratorConfig``: the network carries
+the stored S-matrix verbatim (one module per comb line), the hybrid carries
+``1/sqrt(2)`` with the configured excess loss, and the MZM carries ``V_pi``, the insertion
+loss, the arm phase and the drive convention settled in ``docs/compact-model.md`` §6.
+
+Optical ports are electrical node *pairs* ``<port>_re`` / ``<port>_im`` holding a complex
+field ratio at the port plane, the same quantity the Touchstone export writes with ``R 1``
+as a placeholder. The node units are not a 50 ohm interface and must not be read as one.
+
+The modules are real OSDI sources: ``openvaf <module>.va`` compiles one into a shared
+library that ngspice loads with ``pre_osdi``, and ``tests/test_veriloga_smoke.py`` does
+exactly that: the hybrid through ``tests/veriloga_smoke.sp`` and the 24-port network from a
+netlist it generates against ``chip_smatrix.npz``. ``tests/test_veriloga.py`` independently
+parses the emitted equations with a Python evaluator and compares the numbers against
+``smodels`` and ``chip_smatrix.npz``, so a drift is caught without a simulator.
+"""
+
+from __future__ import annotations
+
+import textwrap
+from pathlib import Path
+from typing import Sequence
+
+import numpy as np
+
+from . import io
+
+#: Directory (inside the artifacts directory) the modules are written to.
+VERILOGA_DIR = "veriloga"
+
+#: Module name prefixes. The network gets one module per comb line: ``..._l0``, ``..._l1``.
+NETWORK_MODULE = "pta_chip_network"
+HYBRID_MODULE = "pta_homodyne_hybrid"
+MZM_MODULE = "pta_mzm"
+
+OPTICAL_NOTE = (
+    "OPTICAL complex amplitudes - NOT a 50 ohm electrical interface. Each optical port is a "
+    "node pair <port>_re/<port>_im holding a field ratio at the port plane (|a|^2 in W); the "
+    "node units are a placeholder, as R 1 is in the Touchstone export."
+)
+
+COMPILED_NOTE = (
+    "Build: `openvaf <module>.va` writes <module>.osdi; load it in ngspice with "
+    "`pre_osdi <module>.osdi` before the netlist. On Windows the system linker has to be on "
+    "PATH (msvcrt.lib on LIB). tests/veriloga_smoke.sp is a testbench for the hybrid; drive "
+    "the network the same way, with sources on the COMB_*_IN pairs and the PD_* pairs open."
+)
+
+
+class VerilogAError(ValueError):
+    """The chip S-matrix or the configuration cannot be turned into a module."""
+
+
+def _num(value: float) -> str:
+    """17 significant digits: a double round-trips exactly at that width."""
+    return f"{float(value):.17g}"
+
+
+def _identifier(name: str) -> str:
+    if not name or not (name[0].isalpha() or name[0] == "_"):
+        raise VerilogAError(f"{name!r} is not a Verilog-A identifier")
+    if not all(char.isalnum() or char in "_$" for char in name):
+        raise VerilogAError(f"{name!r} is not a Verilog-A identifier")
+    return name
+
+
+def _sum(pairs: Sequence[tuple[float, str]]) -> str:
+    """Render ``coefficient*V(node)`` terms as one expression, dropping exact zeros."""
+    terms: list[tuple[str, str]] = []
+    for coefficient, node in pairs:
+        value = float(coefficient)
+        if value == 0.0:
+            continue
+        terms.append(("-" if value < 0.0 else "+", f"{_num(abs(value))}*V({node})"))
+    if not terms:
+        return "0.0"
+    head = "-" if terms[0][0] == "-" else ""
+    return head + terms[0][1] + "".join(f" {sign} {text}" for sign, text in terms[1:])
+
+
+def _comment(text: str, width: int = 92) -> list[str]:
+    return [f"// {line}" if line else "//" for line in textwrap.wrap(text, width=width)]
+
+
+def _declaration(keyword: str, names: Sequence[str], per_line: int = 6) -> list[str]:
+    lines: list[str] = []
+    for start in range(0, len(names), per_line):
+        chunk = ", ".join(names[start : start + per_line])
+        prefix = f"  {keyword} " if start == 0 else "      "
+        lines.append(f"{prefix}{chunk}{',' if start + per_line < len(names) else ';'}")
+    return lines
+
+
+def network_modules(
+    ports: Sequence[str],
+    s_matrix: np.ndarray,
+    wavelengths_nm: Sequence[float],
+    *,
+    chip: str = "PTA_GOLDEN_BUILD",
+) -> str:
+    """One module per comb line: the detector rows of that line's ``(P, P)`` S-matrix.
+
+    Only ``V(PD_*)`` is contributed, from the incident fields at the driven ports, so the
+    module solves as a forward network in a netlist: inputs are sources, detectors are
+    terminations. The ``S[PD, PD]`` and ``S[COMB, *]`` entries are not emitted -- they
+    describe fields that a terminated detector never launches.
+    """
+    names = [_identifier(port) for port in ports]
+    count = len(names)
+    matrix = np.asarray(s_matrix, dtype=complex)
+    if matrix.ndim != 3 or matrix.shape[1:] != (count, count):
+        raise VerilogAError(
+            f"S-matrix shape {matrix.shape} does not match {count} ports (expected "
+            f"(lines, {count}, {count}))"
+        )
+    if matrix.shape[0] != len(wavelengths_nm):
+        raise VerilogAError(
+            f"{matrix.shape[0]} S-matrix lines but {len(wavelengths_nm)} wavelengths"
+        )
+
+    # Detector ports are outputs (the photodiodes terminate them, docs/compact-model.md
+    # section 4); every other port is an input a netlist drives.
+    detectors = [index for index, name in enumerate(names) if name.startswith("PD_")]
+    driven = [index for index, name in enumerate(names) if not name.startswith("PD_")]
+    if not detectors or not driven:
+        raise VerilogAError(
+            "the network needs both PD_* detector ports and COMB_* input ports, got "
+            f"{list(names)}"
+        )
+
+    nodes = [f"{name}_{part}" for name in names for part in ("re", "im")]
+    blocks = []
+    for line in range(matrix.shape[0]):
+        module = f"{NETWORK_MODULE}_l{line}"
+        body = [
+            "`include \"disciplines.vams\"",
+            "",
+            *_comment(
+                f"{module} - full-chip optical network, comb line {line} of "
+                f"{matrix.shape[0]} ({float(wavelengths_nm[line]):.1f} nm), {chip}."
+            ),
+            *_comment(OPTICAL_NOTE),
+            *_comment(
+                "Ports keep the chip_smatrix.npz order. Drive the COMB_*_IN pairs with "
+                "voltage sources (ground every pair you do not drive: 0 V is an unexcited "
+                "input) and read the PD_* pairs. The PD_* pairs are potential-forced from "
+                "the incident fields because the photodiodes terminate them; the COMB_*_IN "
+                "pairs are read-only, so a netlist can drive them."
+            ),
+            *_comment(
+                "The reverse elements (PD_* into COMB_*) are not emitted, for the same reason "
+                "as in pta_homodyne_hybrid: a terminated detector sends nothing back. What is "
+                "emitted is the stored S[PD, COMB] numbers verbatim, not a transposed or "
+                "conjugated kernel."
+            ),
+            *_comment(COMPILED_NOTE),
+            "",
+            f"module {module}({', '.join(nodes)});",
+            *_declaration("inout", nodes),
+            *_declaration("electrical", nodes),
+            f"  parameter real lambda_um = {_num(float(wavelengths_nm[line]) / 1000.0)};"
+            "  // comb line this module was solved on",
+            "",
+            "  analog begin",
+        ]
+        for out_index in detectors:
+            out_name = names[out_index]
+            real_pairs: list[tuple[float, str]] = []
+            imag_pairs: list[tuple[float, str]] = []
+            for in_index in driven:
+                in_name = names[in_index]
+                element = complex(matrix[line, out_index, in_index])
+                if element.real != 0.0:
+                    real_pairs.append((element.real, f"{in_name}_re"))
+                    imag_pairs.append((element.real, f"{in_name}_im"))
+                if element.imag != 0.0:
+                    real_pairs.append((-element.imag, f"{in_name}_im"))
+                    imag_pairs.append((element.imag, f"{in_name}_re"))
+            body.append(f"    V({out_name}_re) <+ {_sum(real_pairs)};")
+            body.append(f"    V({out_name}_im) <+ {_sum(imag_pairs)};")
+        body += ["  end", "endmodule", ""]
+        blocks.append("\n".join(body))
+    return "\n".join(blocks)
+
+
+def hybrid_coefficients(cfg) -> float:
+    """Amplitude from one hybrid input to one output, ``1/sqrt(2)`` times excess loss."""
+    return float(10.0 ** (-cfg.hybrid_excess_db / 20.0) / np.sqrt(2.0))
+
+
+def hybrid_module(cfg) -> str:
+    """Ideal 180 degree hybrid: ``PD_POS = (SIG+LO)/sqrt(2)``, ``PD_NEG = (SIG-LO)/sqrt(2)``."""
+    amplitude = hybrid_coefficients(cfg)
+    nodes = ["SIG_IN_re", "SIG_IN_im", "LO_IN_re", "LO_IN_im", "PD_POS_re", "PD_POS_im",
+             "PD_NEG_re", "PD_NEG_im"]
+    body = [
+        "`include \"disciplines.vams\"",
+        "",
+        *_comment(
+            f"{HYBRID_MODULE} - ideal 180 degree 2x2 hybrid, "
+            f"{cfg.hybrid_excess_db:.2f} dB excess loss, 1/sqrt(2) splitting."
+        ),
+        *_comment(OPTICAL_NOTE),
+        *_comment(
+            "PD_POS = (SIG_IN + LO_IN)/sqrt(2) and PD_NEG = (SIG_IN - LO_IN)/sqrt(2), so "
+            "subtracting the two photocurrents gives 2*Re(E_sig * conj(E_lo))."
+        ),
+        *_comment(
+            "The reverse elements in smodels.hybrid_model (PD_* -> SIG_IN/LO_IN) are not "
+            "emitted: the photodiodes terminate those nodes."
+        ),
+        *_comment(
+            "No imbalance, no wavelength dependence and no fabrication phase error: the "
+            "hybrid is an analytic fit, not an FDTD result. LO lock and lane trim are "
+            "per-instance phases a netlist adds."
+        ),
+        *_comment(COMPILED_NOTE),
+        "",
+        f"module {HYBRID_MODULE}({', '.join(nodes)});",
+        *_declaration("inout", nodes),
+        *_declaration("electrical", nodes),
+        f"  parameter real amp = {_num(amplitude)};  // 10^(-{cfg.hybrid_excess_db:.2f}/20)/sqrt(2)",
+        "",
+        "  analog begin",
+        f"    V(PD_POS_re) <+ {_sum([(amplitude, 'SIG_IN_re'), (amplitude, 'LO_IN_re')])};",
+        f"    V(PD_POS_im) <+ {_sum([(amplitude, 'SIG_IN_im'), (amplitude, 'LO_IN_im')])};",
+        f"    V(PD_NEG_re) <+ {_sum([(amplitude, 'SIG_IN_re'), (-amplitude, 'LO_IN_re')])};",
+        f"    V(PD_NEG_im) <+ {_sum([(amplitude, 'SIG_IN_im'), (-amplitude, 'LO_IN_im')])};",
+        "  end",
+        "endmodule",
+        "",
+    ]
+    return "\n".join(body)
+
+
+def mzm_loss(cfg) -> float:
+    """Field loss of one MZM: insertion loss plus the tapers on both sides."""
+    return float(10.0 ** (-(cfg.mod_insertion_db + cfg.taper_loss_db) / 20.0))
+
+
+def mzm_module(cfg, wavelength_um: float | None = None) -> str:
+    """Push-pull MZM with the differential drive convention of ``docs/compact-model.md`` §6.
+
+    ``V_drive = V(RF_P) - V(RF_N)`` and ``E_out/E_in = sin(pi*V_drive/(2*V_pi)) * loss *
+    exp(+j*phase)``: 0 V is the null, ``V_drive = V_pi`` is the peak the solved kernel uses,
+    and a drive of ``x*V_pi`` gives the odd field ``sin(pi*x/2)`` that carries the operand's
+    sign as a 0/pi phase.
+    """
+    wavelength = float(wavelength_um if wavelength_um is not None else cfg.wavelengths_um[0])
+    loss = mzm_loss(cfg)
+    nodes = ["OptIn_re", "OptIn_im", "OptOut_re", "OptOut_im"]
+    body = [
+        "`include \"disciplines.vams\"",
+        "",
+        *_comment(
+            f"{MZM_MODULE} - TFLN push-pull MZM, V_pi = {cfg.v_pi:.3f} V, "
+            f"{cfg.mod_insertion_db:.2f} dB insertion + {cfg.taper_loss_db:.2f} dB taper, "
+            f"{cfg.mod_length_um:.0f} um arms, default line {wavelength:.3f} um."
+        ),
+        *_comment(OPTICAL_NOTE),
+        *_comment(
+            "Drive convention (docs/compact-model.md 6): RF_P/RF_N are one differential "
+            "pair, V_drive = V(RF_P) - V(RF_N), 50 ohm single-ended reference on each "
+            "terminal. E_out/E_in = sin(pi*V_drive/(2*V_pi)): 0 V is the null, V_drive = "
+            "V_pi is the peak the solved S-matrix was taken at, and an operand x in "
+            "[-1, 1] is a drive of x*V_pi around the null."
+        ),
+        *_comment(
+            "Frequency-flat by construction: no electro-optic bandwidth, no chirp and no "
+            "bias-dependent V_pi. Set lambda_um per instance to place the module on a "
+            "comb line."
+        ),
+        *_comment(
+            "Arm phase mirrors smodels.mzm_transfer line for line, including its 1e-6 on "
+            "the wavelength denominator, so this module matches the chip S-matrix. Read "
+            "the absolute phase as a pipeline reference, not a calibrated delay - "
+            "docs/compact-model.md 5.2 states the ideal 2*pi*n_eff*L/lambda."
+        ),
+        *_comment(COMPILED_NOTE),
+        "",
+        f"module {MZM_MODULE}(OptIn_re, OptIn_im, OptOut_re, OptOut_im, RF_P, RF_N);",
+        "  inout OptIn_re, OptIn_im, OptOut_re, OptOut_im, RF_P, RF_N;",
+        "  electrical OptIn_re, OptIn_im, OptOut_re, OptOut_im, RF_P, RF_N;",
+        f"  parameter real v_pi_v = {_num(cfg.v_pi)};  // v_pi_l/mod_length_mm*10",
+        f"  parameter real loss = {_num(loss)};  // "
+        f"10^(-({cfg.mod_insertion_db:.2f}+{cfg.taper_loss_db:.2f})/20)",
+        f"  parameter real n_eff = {_num(cfg.n_eff)};",
+        f"  parameter real mod_length_um = {_num(cfg.mod_length_um)};",
+        f"  parameter real lambda_um = {_num(wavelength)};",
+        "  real ph;",
+        "",
+        "  analog begin",
+        f"    ph = {_num(2.0 * np.pi)}*n_eff*mod_length_um/(lambda_um*{_num(1e-6)}*{_num(1e-6)});",
+        f"    V(OptOut_re) <+ loss*(sin({_num(np.pi / 2.0)}*(V(RF_P) - V(RF_N))/v_pi_v)"
+        "*(cos(ph)*V(OptIn_re) - sin(ph)*V(OptIn_im)));",
+        f"    V(OptOut_im) <+ loss*(sin({_num(np.pi / 2.0)}*(V(RF_P) - V(RF_N))/v_pi_v)"
+        "*(sin(ph)*V(OptIn_re) + cos(ph)*V(OptIn_im)));",
+        "  end",
+        "endmodule",
+        "",
+    ]
+    return "\n".join(body)
+
+
+def export(cfg, out_dir: str | Path | None = None, chip_npz: str | Path | None = None) -> list[Path]:
+    """Write the network, hybrid and MZM modules; return their paths in that order.
+
+    Reads ``chip_smatrix.npz`` for the network, so it needs no solve, and takes every other
+    number from ``AcceleratorConfig``.
+    """
+    source = Path(chip_npz) if chip_npz is not None else cfg.path("chip_npz")
+    if not source.exists():
+        raise VerilogAError(
+            f"chip S-matrix not found: {source} (run `pta layout` or `pta all` first)"
+        )
+    freqs_hz, ports, s_matrix, meta = io.load_smatrix(source)
+    wavelengths_nm = 299792458.0 / np.asarray(freqs_hz, dtype=float) * 1e9
+    chip = str(meta.get("chip", "PTA_GOLDEN_BUILD"))
+
+    directory = Path(out_dir) if out_dir is not None else source.parent / VERILOGA_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    written = [
+        (
+            f"{NETWORK_MODULE}.va",
+            network_modules(ports, s_matrix, wavelengths_nm, chip=chip),
+        ),
+        (f"{HYBRID_MODULE}.va", hybrid_module(cfg)),
+        (f"{MZM_MODULE}.va", mzm_module(cfg)),
+    ]
+    paths = []
+    for filename, text in written:
+        path = directory / filename
+        path.write_text(text, encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+__all__ = [
+    "HYBRID_MODULE",
+    "MZM_MODULE",
+    "NETWORK_MODULE",
+    "VERILOGA_DIR",
+    "VerilogAError",
+    "export",
+    "hybrid_coefficients",
+    "hybrid_module",
+    "mzm_loss",
+    "mzm_module",
+    "network_modules",
+]

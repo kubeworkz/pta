@@ -174,6 +174,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write one Touchstone S-parameter file per comb line for an external simulator",
         parents=[common],
     )
+    subparsers.add_parser(
+        "veriloga",
+        help="write Verilog-A modules for the chip network, the hybrid and the MZM",
+        parents=[common],
+    )
     import_parser = subparsers.add_parser(
         "import-em",
         help="assemble a core S-matrix from Tidy3D density and verify monitors",
@@ -361,6 +366,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"\n  touchstone      {len(files)} file(s) from {source}"
             f" (optical amplitudes, R 1 placeholder)"
+        )
+        return 0
+
+    if args.command == "veriloga":
+        from . import veriloga as veriloga_module
+
+        try:
+            modules = veriloga_module.export(cfg)
+        except veriloga_module.VerilogAError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        for path in modules:
+            print(f"  {path}")
+        print(
+            f"\n  verilog-a       {len(modules)} file(s) from {cfg.path('chip_npz')}"
+            f" (OSDI: compile with openvaf, load with pre_osdi in ngspice)"
         )
         return 0
 

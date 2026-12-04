@@ -46,6 +46,7 @@ pta layout && pta verify && pta metrics
 pta bundle                   # repackage existing artifacts
 pta bundle --touchstone      # repackage, exporting and bundling the Touchstone files too
 pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
+pta veriloga                 # Verilog-A network, hybrid and MZM modules (no solve; OSDI)
 pytest                       # regression suite
 ```
 
@@ -179,6 +180,7 @@ group index from the phase slope.
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
 | `tidy3d/tidy3d_verify_in*.json` | Tidy3D | Forward 3D FDTD of the core, one per input port |
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |
+| `veriloga/*.va` | any OSDI simulator (openvaf + ngspice) | Chip network (one module per line), homodyne hybrid, push-pull MZM. Written by `pta veriloga`, not `pta all`, and not bundled |
 | `portal_manifest.json`, `README_UPLOAD.md` | both | File index (size and sha256 per file) plus upload checklist and build summary (including `port_pads`) |
 
 The zip keeps `tidy3d/` and `touchstone/` as folders, so each `files` entry in
@@ -187,12 +189,36 @@ The zip keeps `tidy3d/` and `touchstone/` as folders, so each `files` entry in
 sit directly under `artifacts/` keep their plain names. The manifest declares
 `schema: pta.portal_bundle.v1`, the version in which `name` means that archive path.
 
-`touchstone/` is the exception in this table: `pta all` does not write it, and the bundle only
-carries it when asked. `pta touchstone` converts an existing `chip_smatrix.npz` into per-line
-files, so it re-reads a result instead of solving anything and spends no solve credits -- run
-`pta all` first, then export. Add `--touchstone` to `pta bundle` to run that export and pack
-the files (plus `touchstone_index.json`) into `dist/pta_portal_bundle.zip` under
-`touchstone/`; plain `pta bundle` and `pta all` still leave them out.
+`touchstone/` and `veriloga/` are the exceptions in this table: `pta all` writes neither, and
+the bundle only carries `touchstone/` when asked. `pta touchstone` converts an existing
+`chip_smatrix.npz` into per-line files, so it re-reads a result instead of solving anything and
+spends no solve credits -- run `pta all` first, then export. Add `--touchstone` to `pta bundle`
+to run that export and pack the files (plus `touchstone_index.json`) into
+`dist/pta_portal_bundle.zip` under `touchstone/`; plain `pta bundle` and `pta all` still leave
+them out.
+
+`pta veriloga` emits the three modules from the existing `chip_smatrix.npz` and the
+configuration, so it also solves nothing. The MZM drive convention it implements is settled in
+[`docs/compact-model.md`](docs/compact-model.md) §6. They are OSDI sources, so they compile
+and simulate:
+
+```bash
+openvaf artifacts/veriloga/pta_homodyne_hybrid.va    # -> pta_homodyne_hybrid.osdi
+ngspice -b tests/veriloga_smoke.sp                   # pre_osdi + op, PD_POS/PD_NEG printed
+```
+
+`tests/test_veriloga_smoke.py` runs that pair and checks the hybrid's four output nodes
+against `smodels`, compiles all three modules, and also simulates the 24-port
+`pta_chip_network` from a generated netlist (one `COMB_SIG_IN` pair driven, the rest
+grounded, `PD_*` left open) against `chip_smatrix.npz`; it skips when `openvaf` or `ngspice`
+is missing. OpenVAF comes from openvaf.semimod.de and ngspice from the SourceForge files; on
+this machine they are `%USERPROFILE%\opt\openvaf` and `%USERPROFILE%\opt\ngspice-47\Spice64\bin`,
+both on the user PATH. OpenVAF needs the system linker on Windows (`link.exe` on PATH,
+`msvcrt.lib` on `LIB`), which the test finds through `vswhere`. `tests/test_veriloga.py` additionally parses
+the emitted equations and compares them against `smodels` and `chip_smatrix.npz`, so the
+numbers are covered on a machine without a simulator. The network modules drive only the
+`PD_*` nodes, because the photodiodes terminate them; drive the `COMB_*_IN` pairs and ground
+the ones you leave idle.
 
 ## What is verified vs modelled
 

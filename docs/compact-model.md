@@ -5,9 +5,19 @@ pipeline — a Verilog-A module, an S-parameter block, or a hand-written netlist
 what the existing S-matrix tables already mean, so a second model can be checked against
 them instead of re-deriving the conventions.
 
-It does **not** define a Verilog-A module, and no module exists in this repository. Where the
-build has no data yet (electrical terminals, bandwidth, thermal dynamics) this document says
-so rather than inventing a parameter.
+`pta veriloga` writes `pta_chip_network_l*`, `pta_homodyne_hybrid` and `pta_mzm` into
+`artifacts/veriloga/` from the numbers below, so the modules are generated from the same
+config the pipeline solves, rather than transcribed by hand. They are OSDI sources:
+`openvaf <module>.va` compiles one to a shared library and ngspice loads it with `pre_osdi`.
+`tests/test_veriloga_smoke.py` compiles all three, simulates the hybrid through
+`tests/veriloga_smoke.sp`, and simulates the 24-port network from a generated netlist (one
+`COMB_SIG_IN` pair driven, every other input pair grounded, `PD_*` left open) against
+`chip_smatrix.npz`; `tests/test_veriloga.py` separately checks the emitted numbers against
+`smodels` and the same `npz` with a Python evaluator. The network modules force only the
+`PD_*` nodes (the detectors terminate them) and read the `COMB_*_IN` nodes, so a netlist
+drives the inputs and grounds the ones it leaves idle. Where the build has no data
+yet (electrical terminals, bandwidth, thermal dynamics) this document says so rather than
+inventing a parameter.
 
 Source of truth for every number below: `src/pta/config.py` (`AcceleratorConfig`),
 `src/pta/layout.py`, `src/pta/blocks.py`, `src/pta/smodels.py`, `src/pta/core.py`,
@@ -209,6 +219,14 @@ with the full arm length as `L`. Three consequences a replacement model must not
 **bias-independent** in `V_π`, and it has **no chirp parameter**. All three are v0.2 items, not
 measurements.
 
+**Phase constant.** `smodels.mzm_transfer` computes the arm phase as
+`2π·n_eff·mod_length_um/(λ·1e-6)` with `λ` already in metres, which is ~4e16 rad for the
+5 mm arms instead of the ideal `2π·n_eff·L/λ` (~4e4 rad) written here in §3. A double cannot
+reduce an angle that large, so the sine of it depends on evaluation order; the phase is only
+meaningful modulo 2π and the pipeline's value is the reference. `pta_mzm` reproduces that
+constant so the module agrees with the chip S-matrix. Correcting the unit is a separate
+change: it moves every chip phase and therefore the recorded MVM error.
+
 ### 5.3 Ring WDM mux (`WDM_MUX_L{i}`) — status `analytic`
 
 | Parameter | Value | Unit |
@@ -316,11 +334,20 @@ when those terminals are added; nothing here is currently simulated.
 | `HEAT_LO` | hybrid | phase-trim power | LO arm pad |
 | `HEAT_LANE_{i}` | route | phase-trim power | lead-in pad |
 
-Conventions to fix before use: drive referred to `V_π` (`±1` input = `±V_π/2` around the
-`V_π` bias, or `0..2V_π` single-ended — this choice is not made yet and must be made once);
-50 Ω single-ended reference impedance; positive heater power increases the waveguide phase
-(thermo-optic `dn/dT > 0`), with `π` phase per `2.5 mW` as the current nominal, not a measured
-efficiency; thermal time constants and crosstalk are absent.
+**MZM drive convention — settled.** `RF_P` and `RF_N` are one differential pair and the drive
+is `V_drive = V(RF_P) − V(RF_N)` in volts, with a 50 Ω single-ended reference impedance on
+each terminal. The field transfer is `E_out/E_in = sin(π·V_drive/(2V_π))`
+(`smodels.mzm_transfer`), so `V_drive = 0` is the null and the solved kernel is taken at
+`V_drive = V_π`, where the sine is 1 — that is the `V = V_π` bias point of §5.2. An operand
+`x ∈ [−1, 1]` is a drive of `x·V_π` about the null, giving the field `sin(πx/2)`: odd, so
+the sign of the operand is a 0/π phase and no DC bias is needed. Element-level validation
+drives `x = ±1` and must read `±1` from the module. `pta_mzm` is emitted with this
+convention; the heaters below are not.
+
+**Thermal.** Positive heater power increases the waveguide phase (thermo-optic `dn/dT > 0`),
+with `π` phase per `2.5 mW` as the current nominal, not a measured efficiency; thermal time
+constants and crosstalk are absent. No heater terminal is emitted until an efficiency is
+measured and a netlist exists.
 
 ---
 
