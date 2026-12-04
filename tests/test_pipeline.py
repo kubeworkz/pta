@@ -417,6 +417,28 @@ def test_cli_reports_core_from_a_smaller_region_with_the_same_grid(tmp_path, cfg
     assert not (tmp_path / "artifacts" / "core_smatrix.npz").exists()
 
 
+def test_core_saved_without_a_design_region_still_ingests(tmp_path, cfg):
+    """A core written before the region fields existed must still ingest.
+
+    The fields only sharpen the mismatch error; they are not part of the required
+    schema, so a legacy core whose density already matches the config grid must
+    load instead of turning into a read error.
+    """
+    from pta import pipeline
+
+    core = build_core(cfg)
+    core.design_lx = core.design_ly = core.dl_opt = None
+    path = core.save(tmp_path / "legacy_core.npz")
+    assert "design_lx" not in np.load(path)
+
+    loaded = pipeline.ingest_core(cfg, path)
+    assert loaded.design_lx is None
+    assert loaded.design_ly is None
+    assert loaded.dl_opt is None
+    assert loaded.density.shape == (cfg.nx, cfg.ny)
+    np.testing.assert_allclose(loaded.density, core.density)
+
+
 def test_core_stub_landing_is_reported(pipeline_result, small_cfg):
     landings = pipeline_result.drc_core["stub_landing_um"]
     expected = {f"{side}_{i}" for side in ("IN", "OUT") for i in range(small_cfg.N)}
