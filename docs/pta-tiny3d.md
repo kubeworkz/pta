@@ -2892,7 +2892,7 @@ Adding a **Pareto frontier sweep script (**`sweep_pareto.py`**)** lets you ident
 ### Why a Pareto Sweep Matters Physically
 
 - **Shot-Noise vs. Wall-Plug Trade-off:** Raising laser power per comb line increases homodyne signal current $(I_{\text{sig}} \propto \sqrt{P_{\text{sig}} P_{\text{LO}}})$, pushing ENOB higher, until **quantum shot noise** $(\sigma_{\text{shot}}^2 \propto P_{\text{LO}})$ overtakes TIA thermal noise and ENOB saturates while wall-plug laser power continues climbing.
-- **Passive Core Energy Scaling (**`alpha_scale`**):** As matrix size N grows, passive energy conservation limits the per-element amplitude scaling $(\alpha \propto 1/\sqrt{N} for unitary/random matrices)$, requiring slightly higher optical power to hold a target ENOB (e.g., 6-bit or 8-bit inference), while the N² compute density still drives net TOPS/W sharply upward.
+- **Passive Core Energy Scaling (**`alpha_scale`**):** Passivity bounds the kernel by $||S||_2 = \alpha ||W||_2 \le 1$, so a 0.45 kernel is legal at every N and needs no $1/\sqrt{N}$ shrink; the per-element amplitude $\alpha/\sqrt{N}$ does fall as the core grows, but a lane's N contributions add back to $\alpha^2 P_\text{lane}$ at each detector, so ENOB at a given per-line power stays N-independent and only the N² compute density moves net TOPS/W.
 
 ---
 
@@ -2920,7 +2920,7 @@ def compute_design_point(
 ) -> dict[str, float]:
     """
     Evaluates TOPS/W and ENOB for a given (N, K, P_laser) hardware configuration,
-    accounting for 1/sqrt(N) passive freeform amplitude scaling.
+    with the kernel's flat, passivity-bounded per-element amplitude (no 1/sqrt(N) shrink).
     """
     cfg = AcceleratorConfig(N=N, wavelengths_um=np.linspace(1.535, 1.565, K))
     sym_rate = baud_rate_ghz * 1e9
@@ -2928,8 +2928,8 @@ def compute_design_point(
     # 1. Throughput (TOPS)
     tops = (2.0 * (N**2) * K * sym_rate) / 1e12
 
-    # 2. Passive freeform amplitude scaling: scales as ~0.9 / sqrt(N) to satisfy ||S||_2 <= 1
-    alpha_n = min(0.65, 0.90 / np.sqrt(N))
+    # 2. Kernel amplitude: passivity bounds ||S||_2 = alpha * ||W||_2 <= 1, so alpha is flat in N
+    alpha_n = cfg.alpha_scale
 
     # 3. Wall-Plug Power Breakdown (W)
     p_sig_w = N * K * (laser_mw_per_line * 1e-3)
@@ -3070,7 +3070,7 @@ if __name__ == "__main__":
 python sweep_pareto.py
 ```
 
-- **Sweet Spot for AI Inference:** On the `src/pta/metrics.py` model at 40 GBd, **N = 16 / K = 8** reads **5.19 TOPS/W** with 7.34 bits ENOB at 4 mW per comb line, or **6.94 TOPS/W** with 6.72 bits at 1.5 mW per line, and **N = 32 / K = 16** reads **10.39 TOPS/W** with 7.34 bits (both above the 6.5-bit INT8/FP8 target). **20–45 TOPS/W is not reachable at N = 16 or 32** with the current component assumptions (laser wall-plug 20 %, DAC + ADC 2.0 pJ/symbol, 6 dB LO boost); it needs N ≈ 46–93 at 40 GBd on the config's 4 mW per line (N ≈ 35–69 at the 1.5 mW per line that still clears 6.72 bits, where 32 × 32 reaches 13.91 TOPS/W), so treat it as a scaling target rather than the knee of this sweep. The sweep's `compute_design_point` matches `metrics.evaluate` on power and TOPS/W at 4 × 4, 16 × 16 and 32 × 32 (2.62 / 27.75 / 110.77 W), but it applies its own `alpha_n = min(0.65, 0.9/sqrt(N))` passive amplitude scaling instead of the config's flat `alpha_scale = 0.45`, so above N = 4 its ENOB reads 6.68 bits at 16 × 16 where the config reads 7.68 and its frontier sits below the figures above.
+- **Sweet Spot for AI Inference:** On the `src/pta/metrics.py` model at 40 GBd, **N = 16 / K = 8** reads **5.19 TOPS/W** with 7.34 bits ENOB at 4 mW per comb line, or **6.94 TOPS/W** with 6.72 bits at 1.5 mW per line, and **N = 32 / K = 16** reads **10.39 TOPS/W** with 7.34 bits (both above the 6.5-bit INT8/FP8 target). **20–45 TOPS/W is not reachable at N = 16 or 32** with the current component assumptions (laser wall-plug 20 %, DAC + ADC 2.0 pJ/symbol, 6 dB LO boost); it needs N ≈ 46–93 at 40 GBd on the config's 4 mW per line (N ≈ 35–69 at the 1.5 mW per line that still clears 6.72 bits, where 32 × 32 reaches 13.91 TOPS/W), so treat it as a scaling target rather than the knee of this sweep. The sweep's `compute_design_point` reproduces `metrics.evaluate` at 4 × 4, 16 × 16 and 32 × 32 (2.62 / 27.75 / 110.77 W, and 7.68 bits at every size), because it uses the config's flat `alpha_scale = 0.45`: passivity bounds ||S||₂ = 0.45 for any N, and the 1/√N per-element factor is already inside the unit-norm targets, so ENOB does not fall with N. Its frontier reproduces this curve at the config's 4 mW per line (7.68 bits at 25 GBd, 7.34 at 40 GBd) and extends down to 0.25 mW, where 32 × 32 reaches 14.58 TOPS/W at 6.54 bits and the 15–30 TOPS/W point moves to N ≈ 33–66.
 - **Checking our Current Prototype:**
 
   Look at the `4x4` cluster on the plot to see how much extra optical power or TIA noise reduction is needed on our first test chip to hit our target inference bit-width before scaling the reticle to `16x16`.
