@@ -49,6 +49,8 @@ pytest                       # regression suite
 
 Options are accepted before or after the subcommand: `--config FILE`, `--set KEY=VALUE`
 (repeatable), `--out DIR`, `--inputs FILE.npz`, `--core FILE.npz`, `--seed N`, `--no-drc`.
+`--out DIR` also moves the portal bundle, which `pta bundle` writes there and falls back
+to `dist` only when `--out` is omitted.
 
 Point the pipeline at an electromagnetic core with `pta all --core artifacts/core_smatrix.npz`;
 the schema is the one `pta design` writes, so the Tidy3D S-matrix drops in without code
