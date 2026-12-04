@@ -160,33 +160,40 @@ def test_documented_frontier_keeps_the_below_4mw_optimum():
 
 
 def test_documented_knee_holds_at_4_and_1p5_mw_per_line(cfg):
-    """The N ≈ 46–93 and 35–69 knee is the config's 32 × 32 read as per-N.
+    """The N ≈ 46–92 and 35–69 knee is read from cores, not extrapolated.
 
-    ``docs/pta-tiny3d.md`` sizes the 15–30 TOPS/W target as N ≈ 46–93 at 4 mW
+    ``docs/pta-tiny3d.md`` sizes the 15–30 TOPS/W target as N ≈ 46–92 at 4 mW
     per line and N ≈ 35–69 at the 1.5 mW per line that still clears 6.72 bits,
-    where 32 × 32 reaches 13.91 TOPS/W at 40 GBd. TOPS/W grows as N, so the
-    knee is 15 / per-N to 30 / per-N; pinning it keeps the sentence tied to the
-    curve instead of a stale copy.
+    where 32 × 32 reaches 13.91 TOPS/W at 40 GBd. Dividing that one row's
+    TOPS/W by N only inferred the range, so these rows evaluate
+    ``metrics.evaluate`` at the documented cores themselves: 15 TOPS/W is
+    crossed between 46 and 47 and 30 between 92 and 93 at 4 mW, so the nearest
+    integer to the 92.38 crossing is 92 and it reads 29.88, and 15 and 30 are
+    crossed between 34 and 35 and between 69 and 70 at 1.5 mW. The documented N
+    bracket the crossings, reading 14.94 / 29.88 and 15.21 / 29.99 TOPS/W.
     """
-    row = {laser: _metrics(cfg, 32, 16, 40.0, laser) for laser in (4.0, 1.5)}
+    row = {
+        (laser_mw, n): _metrics(cfg, n, 16, 40.0, laser_mw)
+        for laser_mw, ns in ((4.0, (46, 47, 92, 93)), (1.5, (34, 35, 69, 70)))
+        for n in ns
+    }
 
-    np.testing.assert_allclose(row[4.0]["tops_per_w"], 10.39, rtol=0.0, atol=1e-2)
-    np.testing.assert_allclose(row[1.5]["tops_per_w"], 13.91, rtol=0.0, atol=1e-2)
-    np.testing.assert_allclose(row[1.5]["enob_bits"], 6.72, rtol=0.0, atol=1e-2)
+    for laser_mw, below_n, at_n, target in (
+        (4.0, 46, 47, 15.0),
+        (4.0, 92, 93, 30.0),
+        (1.5, 34, 35, 15.0),
+        (1.5, 69, 70, 30.0),
+    ):
+        below = row[(laser_mw, below_n)]["tops_per_w"]
+        at = row[(laser_mw, at_n)]["tops_per_w"]
+        assert below < target < at, (
+            f"{target:g} TOPS/W must be crossed between N = {below_n} and"
+            f" {at_n} at {laser_mw:g} mW per line, not {below:.2f}–{at:.2f}"
+        )
 
-    for laser_mw, n_for_15, n_for_30 in ((4.0, 46.0, 93.0), (1.5, 35.0, 69.0)):
-        per_n = row[laser_mw]["tops_per_w"] / 32.0
-        np.testing.assert_allclose(
-            15.0 / per_n,
-            n_for_15,
-            rtol=0.0,
-            atol=0.75,
-            err_msg=f"the documented knee at {laser_mw:g} mW per line for 15 TOPS/W",
-        )
-        np.testing.assert_allclose(
-            30.0 / per_n,
-            n_for_30,
-            rtol=0.0,
-            atol=1.0,
-            err_msg=f"the documented knee at {laser_mw:g} mW per line for 30 TOPS/W",
-        )
+    np.testing.assert_allclose(row[(4.0, 46)]["tops_per_w"], 14.94, rtol=0.0, atol=1e-2)
+    np.testing.assert_allclose(row[(4.0, 92)]["tops_per_w"], 29.88, rtol=0.0, atol=1e-2)
+    np.testing.assert_allclose(row[(1.5, 35)]["tops_per_w"], 15.21, rtol=0.0, atol=1e-2)
+    np.testing.assert_allclose(row[(1.5, 69)]["tops_per_w"], 29.99, rtol=0.0, atol=1e-2)
+    for n in (35, 69):
+        np.testing.assert_allclose(row[(1.5, n)]["enob_bits"], 6.72, rtol=0.0, atol=1e-2)
