@@ -162,6 +162,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     metrics_parser = subparsers.add_parser("metrics", help="TOPS/W, SNR and ENOB", parents=[common])
     metrics_parser.add_argument("--pareto", action="store_true", help="also run the design sweep")
     subparsers.add_parser("bundle", help="package existing artifacts for the portals", parents=[common])
+    subparsers.add_parser(
+        "touchstone",
+        help="write one Touchstone S-parameter file per comb line for an external simulator",
+        parents=[common],
+    )
     import_parser = subparsers.add_parser(
         "import-em",
         help="assemble a core S-matrix from Tidy3D density and verify monitors",
@@ -317,6 +322,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         path = bundle_module.build_bundle(cfg, files, out_dir=out_dir)
         print(f"bundle: {path}")
+        return 0
+
+    if args.command == "touchstone":
+        from . import touchstone as touchstone_module
+
+        source = cfg.path("chip_npz")
+        try:
+            files = touchstone_module.export_chip(source)
+        except touchstone_module.TouchstoneError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        for path in files:
+            print(f"  {path}")
+        print(
+            f"\n  touchstone      {len(files)} file(s) from {source}"
+            f" (optical amplitudes, R 1 placeholder)"
+        )
         return 0
 
     try:

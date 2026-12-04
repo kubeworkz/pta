@@ -88,6 +88,25 @@ Power convention: with unit incident amplitude at one input and matched loads el
 `|S[out,in]|²` is the fraction of that power leaving at `out`. Absolute power enters only
 through the link budget (`laser_mw_per_line`, `lo_boost_db`).
 
+### 3.1 Touchstone export
+
+`pta touchstone` writes `artifacts/touchstone/pta_chip_line<k>_<λ>nm.s24p`, one file per comb
+line, plus `touchstone_index.json`. It reads `chip_smatrix.npz` and needs no solve.
+
+| Item | Value |
+|---|---|
+| Option line | `# Hz S RI R 1` |
+| Reference resistance | **none** — `R 1` is a placeholder, the ports are optical |
+| Element meaning | `S[i,j] = b_i/a_j`, a field-amplitude ratio with `\|a\|²` in W |
+| Data order | frequency, then for driven input `j = 1..P`: `S[1,j] S[2,j] … S[P,j]` as real/imag pairs |
+| Port order | the file header lists every name by index, matching `port_order` in the index |
+| Lines per file | one comb line, because the lines are separate wavelengths, not a sweep |
+
+The files carry a header that says all of this, including “NOT a 50 ohm electrical
+interface”, so a simulator that assumes 50 Ω ports cannot mistake them for voltages and a
+reviewer does not need this document to read them. Interpolation between the 1545 / 1550 /
+1555 nm files is not supported: there is no dispersion model (§7).
+
 ---
 
 ## 4. Sign and phase conventions

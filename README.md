@@ -44,6 +44,7 @@ pta all --no-drc             # skip the polygon DRC (faster iteration)
 pta design --set N=8 --set wavelengths_um=[1.54,1.55,1.56,1.57]
 pta layout && pta verify && pta metrics
 pta bundle                   # repackage existing artifacts
+pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
 pytest                       # regression suite
 ```
 
@@ -169,6 +170,7 @@ group index from the phase slope.
 | `lo_splitter.gds` | PhotonForge | 1×N MMI star coupler, standalone |
 | `core_smatrix.npz` | — | Core S-matrix, density map, target weights, backend label, solved design region (`design_lx`, `design_ly`, `dl_opt`) |
 | `chip_smatrix.npz` | — | Full-chip circuit S-matrix, `(K, P, P)` complex |
+| `touchstone/*.s24p` | any circuit simulator | One Touchstone file per comb line; optical complex amplitudes, `R 1` placeholder. Written by `pta touchstone`, not `pta all` |
 | `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, padded-port (core report) warnings |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening and connectivity defects |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
@@ -177,6 +179,11 @@ group index from the phase slope.
 | `tidy3d/tidy3d_verify_in*.json` | Tidy3D | Forward 3D FDTD of the core, one per input port |
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |
 | `portal_manifest.json`, `README_UPLOAD.md` | both | Upload checklist and build summary (including `port_pads`) |
+
+`touchstone/` is the exception in this table: `pta all` does not write it and the bundle does
+not carry it. `pta touchstone` converts an existing `chip_smatrix.npz` into per-line files, so
+it re-reads a result instead of solving anything and spends no solve credits -- run `pta all`
+first, then export.
 
 ## What is verified vs modelled
 
