@@ -1,0 +1,92 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verilog-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the build tools and the OpenVAF linker
+        run: |
+          # OpenVAF links its OSDI library with the system linker and fails with
+          # "linker not found" without one; bison/flex/libreadline build ngspice.
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential libtool bison flex libreadline-dev libncurses-dev
+
+      # Ubuntu 24.04's ngspice 42 cannot load this module: inpcom.c and inp2n.c cap an OSDI
+      # instance at 20 nodes, and pta_chip_network has 48, so ngspice mistakes a node for
+      # the model name ("can't find model 'comb_sig_in_1_2_re'"). Releases after the cap
+      # was lifted handle it, so build 47; OSDI is on by default there.
+      - name: Build ngspice 47
+        run: |
+          curl -fsSL -o /tmp/ngspice.tar.gz \
+            https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/ngspice-47.tar.gz/download
+          tar -xzf /tmp/ngspice.tar.gz -C /tmp
+          cd /tmp/ngspice-47
+          ./configure --with-x=no --disable-debug --prefix=/usr/local
+          make -j"$(nproc)"
+          sudo make install
+          ngspice --version | grep -i "ngspice-" | head -1
+
+      - name: Install openvaf
+        run: |
+          # 23.5.0 is the newest release with a fetchable Linux tarball (the 23.2.0 Linux
+          # asset answers 403); the tarball holds a single `openvaf` binary at its root.
+          curl -fsSL -o openvaf.tar.gz \
+            https://openva.fra1.cdn.digitaloceanspaces.com/openvaf_23_5_0_linux_amd64.tar.gz
+          tar -xzf openvaf.tar.gz
+          sudo install -m 755 openvaf /usr/local/bin/openvaf
+          openvaf --help | head -3
+
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Build the chip S-matrix the network module is checked against
+        run: pta all
+
+      - name: Verilog-A tests (must not skip)
+        shell: bash
+        run: |
+          set -o pipefail
+          # The tests skip when openvaf, ngspice or chip_smatrix.npz is missing, which would
+          # quietly turn this job green without simulating anything.
+          pytest tests/test_veriloga.py tests/test_veriloga_smoke.py -v -rs \
+            2>&1 | tee pytest-veriloga.txt
+          if grep -q "skipped" pytest-veriloga.txt; then
+            echo "::error::a Verilog-A test skipped; openvaf, ngspice or chip_smatrix.npz is missing"
+            exit 1
+          fi
+          for test in \
+            test_openvaf_compiles_every_generated_module \
+            test_ngspice_drives_every_network_module_from_one_comb_input \
+            test_ngspice_simulates_the_hybrid_testbench; do
+            grep -q "$test PASSED" pytest-veriloga.txt || {
+              echo "::error::$test did not pass"
+              exit 1
+            }
+          done
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-veriloga
+          path: pytest-veriloga.txt
+          if-no-files-found: ignore

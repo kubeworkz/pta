@@ -11,7 +11,11 @@ numeric test still covers the equations.
 Install (Windows): ``openvaf.exe`` from openvaf.semimod.de plus the ngspice zip from
 sourceforge on PATH. OpenVAF links with the system linker, so ``link.exe`` must be on PATH
 and ``msvcrt.lib`` on LIB; ``_linker_environment`` finds the MSVC toolchain with vswhere
-when the shell has not activated it.
+when the shell has not activated it. On Linux the ngspice binary is plain ``ngspice`` and
+OpenVAF only needs the system ``ld``; ``.github/workflows/tests.yml`` installs both for CI,
+but it builds ngspice 47 rather than taking Ubuntu 24.04's package: ngspice 42 caps an OSDI
+instance at 20 nodes (``inpcom.c``, ``inp2n.c``) and reports the 20th node as the missing
+model name, which the 48-port network module always hits.
 """
 
 from __future__ import annotations
@@ -61,22 +65,27 @@ def _linker_environment() -> dict[str, str]:
     return environment
 
 
-def _tool(name: str, environment_variable: str, fallbacks: tuple[str, ...]) -> Path:
-    candidates = [os.environ.get(environment_variable), shutil.which(name)]
+def _tool(
+    names: tuple[str, ...], environment_variable: str, fallbacks: tuple[str, ...]
+) -> Path:
+    """First existing tool of ``names`` (the Windows console build is not called the same)."""
+    candidates = [os.environ.get(environment_variable)]
+    candidates += [shutil.which(name) for name in names]
     candidates += [
         str(Path(os.environ.get("USERPROFILE", "")) / path) for path in fallbacks
     ]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
             return Path(candidate)
-    pytest.skip(f"{name} is not installed (see the module docstring)")
+    pytest.skip(f"{' or '.join(names)} is not installed (see the module docstring)")
 
 
 def _toolchain() -> tuple[Path, Path, dict[str, str]]:
     environment = _linker_environment()
-    openvaf = _tool("openvaf", "PTA_OPENVAF", ("opt/openvaf/openvaf.exe",))
+    openvaf = _tool(("openvaf",), "PTA_OPENVAF", ("opt/openvaf/openvaf.exe",))
     ngspice = _tool(
-        "ngspice_con",
+        # ngspice_con is the Windows console build; apt installs plain ``ngspice`` on Linux.
+        ("ngspice_con", "ngspice"),
         "PTA_NGSPICE",
         ("opt/ngspice-47/Spice64/bin/ngspice_con.exe", "opt/ngspice-47/Spice64/bin/ngspice.exe"),
     )
