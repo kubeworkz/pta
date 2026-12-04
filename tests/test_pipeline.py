@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from pta import io
 from pta.cli import main
+from pta.config import load_config
 from pta.core import build_core
 from pta.pipeline import run_pipeline
 
@@ -378,6 +380,41 @@ def test_cli_metrics_reports_core_from_a_different_design_region(tmp_path, cfg, 
     assert "--set design_lx=" in captured.err
     assert "Traceback" not in captured.err
     assert captured.out == ""
+
+
+def test_cli_reports_core_from_a_smaller_region_with_the_same_grid(tmp_path, cfg, capsys):
+    """A same-shaped density map from another region must be refused, not traceback.
+
+    A 9 x 10 um core on a 0.02 um grid holds a 450 x 500 map like the golden 18 x 20 um
+    config, so the shape check alone let it through and ``blocks.freeform_core`` raised
+    its raw port-landing ``ValueError``; the recorded design region must name the
+    physical mismatch instead.
+    """
+    golden = Path(__file__).resolve().parents[1] / "configs" / "pta.yaml"
+    solved = load_config(
+        golden,
+        design_lx=9.0,
+        design_ly=10.0,
+        dl_opt=0.02,
+        artifacts_dir=tmp_path / "solved_artifacts",
+    )
+    core = build_core(solved, backend="tidy3d")
+    assert core.density.shape == (cfg.nx, cfg.ny)
+    path = core.save(tmp_path / "same_grid_smaller_region.npz")
+
+    exit_code = main(["all", "--core", str(path), "--out", str(tmp_path / "artifacts")])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.err.startswith("pta: error:")
+    assert str(path) in captured.err
+    assert "9 x 10 um design region" in captured.err
+    assert f"{cfg.design_lx:g} x {cfg.design_ly:g} um" in captured.err
+    assert "same shape but cover different areas" in captured.err
+    assert "--set dl_opt=" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert not (tmp_path / "artifacts" / "core_smatrix.npz").exists()
 
 
 def test_core_stub_landing_is_reported(pipeline_result, small_cfg):

@@ -91,3 +91,9 @@ def test_npz_round_trip(cfg, tmp_path):
     np.testing.assert_allclose(loaded.weights, core.weights)
     assert loaded.backend == core.backend
     assert loaded.metadata()["N"] == cfg.N
+    # the solved design region rides along, so a matching shape cannot hide it
+    assert (loaded.design_lx, loaded.design_ly, loaded.dl_opt) == (
+        cfg.design_lx,
+        cfg.design_ly,
+        cfg.dl_opt,
+    )

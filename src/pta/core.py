@@ -46,6 +46,11 @@ class CoreModel:
     backend: str = "analytic"
     density: np.ndarray | None = None
     note: str = ""
+    # The design region the core was solved on. Without it a density map of the right
+    # shape cannot be told from one solved on a smaller region at a finer pixel step.
+    design_lx: float | None = None
+    design_ly: float | None = None
+    dl_opt: float | None = None
 
     @property
     def N(self) -> int:
@@ -81,6 +86,10 @@ class CoreModel:
         }
         if self.density is not None:
             payload["density"] = self.density
+        if self.design_lx is not None and self.design_ly is not None and self.dl_opt is not None:
+            payload["design_lx"] = np.asarray(self.design_lx)
+            payload["design_ly"] = np.asarray(self.design_ly)
+            payload["dl_opt"] = np.asarray(self.dl_opt)
         np.savez_compressed(path, **payload)
         return path
 
@@ -90,6 +99,15 @@ class CoreModel:
         data = np.load(Path(path), allow_pickle=False)
         backend = str(data["backend"]) if "backend" in data else "unknown"
         density = data["density"] if "density" in data else None
+        design_region = (
+            {
+                "design_lx": float(data["design_lx"]),
+                "design_ly": float(data["design_ly"]),
+                "dl_opt": float(data["dl_opt"]),
+            }
+            if all(key in data for key in ("design_lx", "design_ly", "dl_opt"))
+            else {}
+        )
         return cls(
             freqs_hz=np.asarray(data["freqs_hz"], dtype=float),
             s_matrix=np.asarray(data["s_matrix"], dtype=complex),
@@ -99,6 +117,7 @@ class CoreModel:
             backend=backend,
             density=None if density is None else np.asarray(density, dtype=float),
             note=str(data["note"]) if "note" in data else "",
+            **design_region,
         )
 
     def metadata(self) -> dict[str, Any]:
@@ -196,6 +215,9 @@ def build_core(
         alpha=cfg.alpha_scale,
         backend=backend,
         density=density,
+        design_lx=cfg.design_lx,
+        design_ly=cfg.design_ly,
+        dl_opt=cfg.dl_opt,
         note=(
             "Closed-form surrogate of the optimized core: reciprocal, passive, with the "
             "target complex transmission plus modelled fabrication phase error. Replace "

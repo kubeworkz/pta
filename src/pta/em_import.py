@@ -224,6 +224,9 @@ def assemble_core(
         alpha=cfg.alpha_scale,
         backend=backend,
         density=density,
+        design_lx=cfg.design_lx,
+        design_ly=cfg.design_ly,
+        dl_opt=cfg.dl_opt,
         note=note
         or (
             "S-matrix assembled from Tidy3D forward runs: output-port mode monitor "

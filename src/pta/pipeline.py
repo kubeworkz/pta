@@ -221,6 +221,19 @@ def ingest_core(
             "Re-export the core for this design region, or pass --set design_lx=... "
             "--set design_ly=... --set dl_opt=... to match the core."
         )
+    if core.design_lx is not None and core.design_ly is not None and core.dl_opt is not None:
+        solved_region = (core.design_lx, core.design_ly, core.dl_opt)
+        this_region = (cfg.design_lx, cfg.design_ly, cfg.dl_opt)
+        if not np.allclose(solved_region, this_region, rtol=1e-9, atol=0.0):
+            raise CoreDesignRegionError(
+                f"ingested core {core_path} was solved on a {core.design_lx:g} x "
+                f"{core.design_ly:g} um design region on a {core.dl_opt:g} um pixel grid, "
+                f"but this configuration's design region is {cfg.design_lx:g} x "
+                f"{cfg.design_ly:g} um on a {cfg.dl_opt:g} um pixel grid; the density maps "
+                "have the same shape but cover different areas, so the core's ports would "
+                "not land on this pattern. Re-export the core for this design region, or "
+                "pass --set design_lx=... --set design_ly=... --set dl_opt=... to match the core."
+            )
     return core
 
 
