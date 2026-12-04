@@ -765,6 +765,41 @@ def test_bundle_lists_files_where_the_zip_holds_them(tmp_path, monkeypatch):
         )
 
 
+def test_plain_bundle_keeps_the_tidy3d_handoff_in_its_own_folder(tmp_path, monkeypatch):
+    """`pta bundle` puts the tidy3d/*.json handoff under ``tidy3d/``, not at the root.
+
+    The manifest tells the portal which path to fetch, so the folder is part of what the
+    bundle promises; flattening it would collide with the root-level design spec and hide
+    which JSONs are finished 3D simulations.
+    """
+    import zipfile
+
+    monkeypatch.chdir(tmp_path)
+    artifacts = tmp_path / "artifacts"
+    (artifacts / "tidy3d").mkdir(parents=True)
+    handoff = [
+        "tidy3d_validate_straight.json",
+        "tidy3d_verify_in0.json",
+        "tidy3d_verify_in1.json",
+    ]
+    for name in handoff:
+        (artifacts / "tidy3d" / name).write_text("{}", encoding="utf-8")
+    (artifacts / "tidy3d_design_spec.json").write_text("{}", encoding="utf-8")
+    (artifacts / "metrics.json").write_text("{}", encoding="utf-8")
+
+    assert main(["bundle"]) == 0
+
+    expected = sorted(
+        ["metrics.json", "tidy3d_design_spec.json"] + [f"tidy3d/{name}" for name in handoff]
+    )
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        packed = sorted(archive.namelist())
+    assert packed == sorted(expected + ["README_UPLOAD.md", "portal_manifest.json"])
+
+    manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
+    assert sorted(entry["name"] for entry in manifest["files"]) == expected
+
+
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
     import tidy3d as td
 
