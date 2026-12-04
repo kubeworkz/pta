@@ -330,6 +330,56 @@ def test_cli_reports_core_npz_missing_required_arrays(tmp_path, capsys):
     assert captured.out == ""
 
 
+def test_cli_reports_core_from_a_different_design_region(tmp_path, cfg, capsys):
+    """A core solved on another design region must name the mismatch, not traceback.
+
+    The shipped 6 x 6 um replica ingested with the golden 18 x 20 um config made
+    ``polygons.density_to_polygons`` raise its raw shape ``ValueError``; the CLI must
+    name both grids, point at the override that resolves it and exit without a traceback.
+    """
+    core = build_core(cfg, backend="tidy3d")
+    core.density = np.zeros((2, 2))
+    path = core.save(tmp_path / "foreign_design_region.npz")
+
+    exit_code = main(["all", "--core", str(path), "--out", str(tmp_path / "artifacts")])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.err.startswith("pta: error:")
+    assert str(path) in captured.err
+    assert "2 x 2 density map" in captured.err
+    assert f"{cfg.nx} x {cfg.ny}" in captured.err
+    assert "different design region" in captured.err
+    assert "--set design_lx=" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert not (tmp_path / "artifacts" / "core_smatrix.npz").exists()
+
+
+def test_cli_metrics_reports_core_from_a_different_design_region(tmp_path, cfg, capsys):
+    """``pta metrics --core`` must name the same mismatch, not traceback.
+
+    It pads ports through ``pipeline.port_pad_count`` rather than the full run, so it
+    needs its own coverage that the shared ingest guard reaches this command too.
+    """
+    core = build_core(cfg, backend="tidy3d")
+    core.density = np.zeros((2, 2))
+    path = core.save(tmp_path / "foreign_design_region.npz")
+
+    exit_code = main(["metrics", "--core", str(path), "--out", str(tmp_path / "artifacts")])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.err.startswith("pta: error:")
+    assert str(path) in captured.err
+    assert "2 x 2 density map" in captured.err
+    assert f"{cfg.nx} x {cfg.ny}" in captured.err
+    assert "different design region" in captured.err
+    assert "--set design_lx=" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+
+
 def test_core_stub_landing_is_reported(pipeline_result, small_cfg):
     landings = pipeline_result.drc_core["stub_landing_um"]
     expected = {f"{side}_{i}" for side in ("IN", "OUT") for i in range(small_cfg.N)}

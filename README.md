@@ -54,10 +54,21 @@ to `dist` only when `--out` is omitted.
 
 Point the pipeline at an electromagnetic core with `pta all --core artifacts/core_smatrix.npz`;
 the schema is the one `pta design` writes, so the Tidy3D S-matrix drops in without code
-changes. Build that file from the solved jobs with:
+changes. The shipped `artifacts/core_smatrix.npz` is the 2-input Meep replica on its 6 x 6 um
+region, not a golden 4 x 4 core, so the golden config refuses its density -- expected shape
+(450, 500), got (150, 150) -- and it needs that geometry on the command line:
 
-`pta metrics --core artifacts/core_smatrix.npz` counts the same pads the build applies and
-prints that count with the other metrics, without rebuilding the chip.
+```bash
+pta all --core artifacts/core_smatrix.npz \
+  --set N=2 --set design_lx=6 --set design_ly=6 --set port_pitch=2.0
+```
+
+A core from `pta design`, or the golden import below that overwrites that path, is on the
+golden 18 x 20 um region (`N = 4`) and needs none of those overrides.
+
+`pta metrics --core artifacts/core_smatrix.npz` takes the same four overrides on the replica;
+it counts the pads the build applies and prints that count with the other metrics, without
+rebuilding the chip.
 
 ```bash
 pta import-em --density optimized_density.npy --monitors tidy3d_results/

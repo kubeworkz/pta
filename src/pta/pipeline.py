@@ -22,6 +22,10 @@ class CoreDensityError(CoreIngestError):
     """An ingested core has no density map, so its geometry cannot be built."""
 
 
+class CoreDesignRegionError(CoreIngestError):
+    """An ingested core was solved on a different design region than this config."""
+
+
 @dataclass
 class PipelineResult:
     cfg: AcceleratorConfig
@@ -207,6 +211,16 @@ def ingest_core(
                 "density (CoreModel.save stores it) or run the analytic build."
             )
         core.density = core_module.surrogate_density(cfg)
+    if core.density.shape != (cfg.nx, cfg.ny):
+        density_x, density_y = core.density.shape
+        raise CoreDesignRegionError(
+            f"ingested core {core_path} holds a {density_x} x {density_y} density map, but "
+            f"this configuration's design region is {cfg.design_lx:g} x {cfg.design_ly:g} um "
+            f"on a {cfg.dl_opt:g} um pixel grid ({cfg.nx} x {cfg.ny}); the core was solved "
+            "on a different design region, so its ports would not land on this pattern. "
+            "Re-export the core for this design region, or pass --set design_lx=... "
+            "--set design_ly=... --set dl_opt=... to match the core."
+        )
     return core
 
 
