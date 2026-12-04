@@ -1784,8 +1784,8 @@ def analyze_photonic_accelerator(
     temp_k: float = 300.0,           # Operating temperature (K)
 ):
     if heaters_count is None:
-        # N*K mux rings + N*K demux rings + N LO phase trimmers
-        heaters_count = 2 * N * K + N
+        # N*K mux rings + N*K hybrid LO arms + N*(K + 2) route lead-ins = 2*N*K + 3*N
+        heaters_count = 2 * N * K + 3 * N
 
     # ==========================================================================
     # A. COMPUTE THROUGHPUT (TOPS)
