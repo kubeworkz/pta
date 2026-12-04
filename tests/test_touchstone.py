@@ -131,6 +131,39 @@ def test_cli_writes_the_files_from_the_chip_npz(tmp_path, monkeypatch):
     assert [path.name for path in written] == ["pta_chip_line0_1550nm.s2p"]
 
 
+def test_bundle_touchstone_packs_the_export(tmp_path, monkeypatch, capsys):
+    """``pta bundle --touchstone`` runs the export and keeps the files in the zip.
+
+    Plain ``pta bundle`` still leaves them out, which is what README.md promises, and the
+    files stay in a ``touchstone/`` folder so the index can name them relatively.
+    """
+    import zipfile
+
+    ports = ["A", "B"]
+    _save_chip(
+        tmp_path / "artifacts" / "chip_smatrix.npz",
+        ports,
+        np.array([299792458.0 / 1.55e-6]),
+        np.eye(2, dtype=complex) * 0.9,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["bundle"]) == 0
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        assert not any(name.startswith("touchstone/") for name in archive.namelist())
+
+    assert main(["bundle", "--touchstone"]) == 0
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        names = archive.namelist()
+    assert "touchstone/pta_chip_line0_1550nm.s2p" in names
+    assert "touchstone/touchstone_index.json" in names
+
+    captured = capsys.readouterr()
+    assert "touchstone: 1 file(s)" in captured.out
+    manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
+    assert "pta_chip_line0_1550nm.s2p" in [entry["name"] for entry in manifest["files"]]
+
+
 def test_missing_chip_npz_names_the_command_that_writes_it(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
 

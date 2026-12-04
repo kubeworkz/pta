@@ -161,7 +161,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers.add_parser("verify", help="circuit-level signed MVM verification", parents=[common])
     metrics_parser = subparsers.add_parser("metrics", help="TOPS/W, SNR and ENOB", parents=[common])
     metrics_parser.add_argument("--pareto", action="store_true", help="also run the design sweep")
-    subparsers.add_parser("bundle", help="package existing artifacts for the portals", parents=[common])
+    bundle_parser = subparsers.add_parser(
+        "bundle", help="package existing artifacts for the portals", parents=[common]
+    )
+    bundle_parser.add_argument(
+        "--touchstone",
+        action="store_true",
+        help="also export the Touchstone files from the existing chip S-matrix and bundle them",
+    )
     subparsers.add_parser(
         "touchstone",
         help="write one Touchstone S-parameter file per comb line for an external simulator",
@@ -320,6 +327,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "layout", "drc_core", "drc_chip", "verify", "metrics",
                                              "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
+        if args.touchstone:
+            # The export re-reads chip_smatrix.npz, so bundling it solves nothing; do it here
+            # rather than in ``pta all`` so the shipped bundle only carries what was asked for.
+            from . import touchstone as touchstone_module
+
+            try:
+                exported = touchstone_module.export_chip(cfg.path("chip_npz"))
+            except touchstone_module.TouchstoneError as exc:
+                print(f"pta: error: {exc}", file=sys.stderr)
+                return 1
+            index = cfg.path("chip_npz").parent / touchstone_module.TOUCHSTONE_DIR / "touchstone_index.json"
+            files += exported + [index]
+            print(
+                f"touchstone: {len(exported)} file(s) from {cfg.path('chip_npz')}"
+                f" (optical amplitudes, R 1 placeholder)"
+            )
         path = bundle_module.build_bundle(cfg, files, out_dir=out_dir)
         print(f"bundle: {path}")
         return 0

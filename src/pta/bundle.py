@@ -91,6 +91,20 @@ def _port_pad_count(paths: list[Path]) -> int:
     return 0
 
 
+def _arcname(path: Path, artifacts_dir: Path) -> str:
+    """Name inside the archive: artifacts in a subdirectory keep that folder.
+
+    ``touchstone/`` holds one file per comb line and must stay a folder, both because the
+    names repeat across runs and because the index refers to them relatively. A file
+    outside the artifacts directory is packed under its plain name.
+    """
+    try:
+        relative = path.resolve().relative_to(artifacts_dir.resolve())
+    except ValueError:
+        return path.name
+    return path.name if relative.parent == Path(".") else relative.as_posix()
+
+
 def build_bundle(
     cfg: AcceleratorConfig,
     files: Iterable[str | Path],
@@ -155,7 +169,7 @@ def build_bundle(
     bundle_path = out_dir / "pta_portal_bundle.zip"
     with zipfile.ZipFile(bundle_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in resolved:
-            archive.write(path, arcname=path.name)
+            archive.write(path, arcname=_arcname(path, Path(cfg.artifacts_dir)))
         archive.write(manifest_path, arcname=manifest_path.name)
         archive.write(readme_path, arcname=readme_path.name)
     return bundle_path

@@ -44,6 +44,7 @@ pta all --no-drc             # skip the polygon DRC (faster iteration)
 pta design --set N=8 --set wavelengths_um=[1.54,1.55,1.56,1.57]
 pta layout && pta verify && pta metrics
 pta bundle                   # repackage existing artifacts
+pta bundle --touchstone      # repackage, exporting and bundling the Touchstone files too
 pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
 pytest                       # regression suite
 ```
@@ -180,10 +181,12 @@ group index from the phase slope.
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |
 | `portal_manifest.json`, `README_UPLOAD.md` | both | Upload checklist and build summary (including `port_pads`) |
 
-`touchstone/` is the exception in this table: `pta all` does not write it and the bundle does
-not carry it. `pta touchstone` converts an existing `chip_smatrix.npz` into per-line files, so
-it re-reads a result instead of solving anything and spends no solve credits -- run `pta all`
-first, then export.
+`touchstone/` is the exception in this table: `pta all` does not write it, and the bundle only
+carries it when asked. `pta touchstone` converts an existing `chip_smatrix.npz` into per-line
+files, so it re-reads a result instead of solving anything and spends no solve credits -- run
+`pta all` first, then export. Add `--touchstone` to `pta bundle` to run that export and pack
+the files (plus `touchstone_index.json`) into `dist/pta_portal_bundle.zip` under
+`touchstone/`; plain `pta bundle` and `pta all` still leave them out.
 
 ## What is verified vs modelled
 

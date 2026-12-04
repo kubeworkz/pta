@@ -93,6 +93,10 @@ through the link budget (`laser_mw_per_line`, `lo_boost_db`).
 `pta touchstone` writes `artifacts/touchstone/pta_chip_line<k>_<λ>nm.s24p`, one file per comb
 line, plus `touchstone_index.json`. It reads `chip_smatrix.npz` and needs no solve.
 
+`pta bundle --touchstone` runs that export and packs the files into
+`dist/pta_portal_bundle.zip` under `touchstone/`, so the hand-off to the simulator arrives
+with the rest of the build; plain `pta bundle` and `pta all` still leave them out.
+
 | Item | Value |
 |---|---|
 | Option line | `# Hz S RI R 1` |
