@@ -1765,13 +1765,13 @@ def analyze_photonic_accelerator(
     # 2. Optical Link Budget (Extracted from Tidy3D & PhotonForge)
     laser_power_per_line_mw: float = 4.0,  # On-chip power per comb line at chip input (mW)
     laser_wpe: float = 0.20,               # Comb laser + EDFA wall-plug efficiency (20%)
-    loss_mux_and_routing_db: float = 1.2,  # WDM mux + bilayer taper + routing loss (dB)
+    loss_mux_and_routing_db: float = 0.68, # WDM mux (0.60) + bilayer taper (0.08), as configs/pta.yaml
     loss_mzm_insertion_db: float = 1.5,    # TFLN MZM passive insertion loss (dB)
     alpha_core_scale: float = 0.45,        # Freeform core amplitude scaling (from Tidy3D)
     loss_3db_coupler_db: float = 0.2,      # Homodyne directional coupler excess loss (dB)
     lo_to_sig_power_ratio_db: float = 6.0, # LO power boost relative to signal laser (dB)
     # 3. Electrical Drive & Thermal Tuning Power
-    v_pi_volts: float = 2.5,         # TFLN traveling-wave MZM V_pi (V)
+    v_pi_volts: float = 5.0,         # TFLN traveling-wave MZM V_pi (V) = cfg.v_pi (2.5 V*cm / 5 mm)
     z_rf_ohm: float = 50.0,          # Traveling-wave electrode impedance (Ohm)
     dac_energy_pj_per_sym: float = 0.8,  # High-speed DAC energy per symbol (pJ)
     adc_energy_pj_per_sym: float = 1.2,  # High-speed ADC energy per symbol (pJ)
