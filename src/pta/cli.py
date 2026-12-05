@@ -355,6 +355,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         # visible from the command itself and not only in the file.
         print(json.dumps({key: system[key] for key in ("tops", "tops_per_w", "energy_per_mac_fj", "snr_db", "enob_bits", "port_pads")}, indent=2))
         print(f"written: {path}")
+        # The margin sits beside the nominal point: a fab partner asks about the ring drift
+        # before any of the electrical budgets, so it prints where the headline numbers do.
+        margin = system.get("variation")
+        if margin:
+            detuning, tuning, life = margin["detuning"], margin["tuning"], margin["yield"]
+            print(
+                f"variation: {detuning['rss_sigma_nm']:.2f} nm 1-sigma detuning"
+                f" ({detuning['rss_sigma_over_fwhm']:.0f} FWHM) | trim p99"
+                f" {tuning['p99_mw']:.2f} mW of {tuning['budget_mw']:.2f} mW"
+                f" | tuned yield {life['post_tuning']:.3f}"
+            )
         if args.pareto:
             points = metrics_module.pareto_sweep(cfg)
             payload = {"points": points, "front": metrics_module.pareto_front(points)}

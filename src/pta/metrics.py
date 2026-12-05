@@ -13,7 +13,9 @@ from typing import Any
 
 import numpy as np
 
+from . import variation as variation_module
 from .config import AcceleratorConfig
+from .variation import Variation
 
 Q_E = 1.60217663e-19
 K_B = 1.380649e-23
@@ -48,6 +50,7 @@ def evaluate(
     cfg: AcceleratorConfig,
     link: LinkParameters | None = None,
     port_pads: int = 0,
+    variation: Variation | bool = True,
 ) -> dict[str, Any]:
     """Compute TOPS, wall-plug power, TOPS/W, SNR and ENOB for this configuration.
 
@@ -55,6 +58,10 @@ def evaluate(
     rides in ``metrics.json`` so the metrics state whether the uploaded mask is the
     solved design at every port. The analytic configuration has no ingested core, so it
     defaults to 0 and the pipeline passes the build's count.
+
+    ``variation`` adds the process-variation margin beside the nominal point (see
+    :mod:`pta.variation`); pass ``False`` to skip it, which ``pareto_sweep`` does because it
+    evaluates thousands of design points where one margin report is enough.
     """
     link = link or link_parameters(cfg)
     n, k = cfg.N, cfg.K
@@ -104,7 +111,12 @@ def evaluate(
     snr_db = 10.0 * np.log10(snr_linear)
     enob = (snr_db - 1.76) / 6.02
 
-    return {
+    report: dict[str, Any] | None = None
+    if variation is not False:
+        settings = variation if isinstance(variation, Variation) else Variation()
+        report = variation_module.report(cfg, heater_mw=link.heater_mw, variation=settings)
+
+    metrics = {
         "N": n,
         "K": k,
         "port_pads": int(port_pads),
@@ -135,6 +147,9 @@ def evaluate(
         "enob_bits": float(enob),
         "heater_count": heaters,
     }
+    if report is not None:
+        metrics["variation"] = report
+    return metrics
 
 
 def pareto_sweep(
@@ -156,7 +171,7 @@ def pareto_sweep(
                     laser_mw_per_line=power,
                     ring_q=base.ring_q,
                 )
-                metrics = evaluate(scaled)
+                metrics = evaluate(scaled, variation=False)
                 points.append(
                     {
                         "N": n,

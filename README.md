@@ -178,7 +178,7 @@ group index from the phase slope.
 | `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, padded-port (core report) warnings |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening and connectivity defects |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
-| `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count |
+| `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
 | `tidy3d/tidy3d_verify_in*.json` | Tidy3D | Forward 3D FDTD of the core, one per input port |
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |

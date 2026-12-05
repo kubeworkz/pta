@@ -496,3 +496,61 @@ port/connection manifest, the solved chip S-matrix, the MVM verification report 
 Touchstone and Verilog-A hand-offs (§3.1, §9). What is not: the foundry's own checks, a
 silicon-verified device library, and the die-level and test-structure content a shuttle
 expects. Treat this document as the interface spec for a model, not as a tapeout checklist.
+
+---
+
+## 12. Process variation
+
+Everything above is one nominal point. `src/pta/variation.py` puts a distribution around it
+and reports what survives; `metrics.json` carries the result under `variation`, next to the
+nominal TOPS/W and ENOB, and `pta metrics` prints one line of it.
+
+The question it answers is the mux, not the electronics: a ring at `Q = 20000` has a 77.5 pm
+channel on a 5 nm comb grid, so a few nanometres of resonance drift is tens of linewidths and
+the channel simply stops dropping. The knobs are independent and enter the effective index
+linearly, so their sigmas add in quadrature and are converted to a resonance shift
+`dλ = λ·Δn_eff/n_g` with `n_g = 2.186` (§8); the laser grid error adds in the same quadrature
+and moves every line together. Nothing is sampled: the detuning is one Gaussian, so detuning
+against a ring is its absolute value — a folded normal — and the report is closed form. Inside
+a window of `w` the yield is `2Φ(w/σ) − 1`; the 99th percentile is `2.576σ`, the median
+`0.674σ`.
+
+| Knob | 1σ default | Effect on `n_eff` | Resonance shift at 1550 nm |
+|---|---|---|---|
+| Waveguide width | 10 nm | 0.40 per µm | 2.84 nm |
+| SiN thickness `t_sin` | 5 nm | 0.15 per µm | 0.53 nm |
+| TFLN thickness `t_tfln` | 5 nm | 0.02 per µm | 0.07 nm |
+| Index (uniform) | 1e-3 | — | 0.71 nm |
+| Temperature | 1 K | 1.5e-5 per K | 0.01 nm |
+| Laser grid error | 10 pm | — | 0.01 nm, common to all lines |
+
+Quadrature sum: **2.97 nm, 38 linewidths at 1σ**; worst-case sum 4.16 nm. Width dominates
+(2.84 nm of the 2.97), which is the usual result for a strip: the sidewall is what a fab
+controls least well and the mode feels most. The standard deviation quoted for the yield below
+is 2.98 nm, which is the same sum with the laser grid term and the 1555 nm line.
+
+The trimmers are what make that manufacturable. Each ring has one, and §6's nominal π of
+phase per 2.5 mW sets the cost of pulling a resonance back: 0.34 mW per nm of shift, so at 1σ
+the worst line needs about 0.69 mW (median) and 2.62 mW at the 99th percentile, against the
+2.5 mW per trimmer the power budget already carries. The budget is derated by the trimmer
+efficiency 1σ (to 2.375 mW) rather than sampling it, which keeps the criterion one folded
+normal. The report therefore quotes a yield on an explicit criterion — every comb line pulled
+inside a quarter of a linewidth (≈1 dB of drop penalty) for no more than the trim budget:
+
+- untuned: **0.5 %** of builds have all three lines inside the window on their own;
+- tuned: **98.1 %** can be trimmed back, i.e. the design is manufacturable because of the
+  heaters, not in spite of them.
+
+**The coefficients are assumptions.** `D_WG_WIDTH`, `D_T_SIN`, `D_T_TFLN` and `D_TEMPERATURE`
+are order-of-magnitude fits for the 800 × 300 nm stack, in the same spirit as §6 refusing to
+invent a heater efficiency; they are good enough to rank the knobs and size a trim budget,
+not good enough to certify a shuttle. The report echoes every coefficient it used under
+`variation.assumptions`, and an EM sweep of the cross-section (or a measured ring spectrum)
+replaces them. A passing test pins the conclusion so it cannot drift silently: with these
+defaults the untuned design does not survive a shuttle and the trimmers carry it.
+
+The yield is a **proxy, not a fab forecast**: the process knobs move every ring together, so
+there is no within-die gradient in the model, and thermal crosstalk between the 12 MZMs and
+the 14 trimmers is absent (§6, §7). Those two terms are what decide whether a real die works;
+the number above says the nominal design needs a thermal lock and roughly how much trim
+range that lock must cover, which is the question a fab partner asks first.
