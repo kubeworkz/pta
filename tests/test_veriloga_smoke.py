@@ -98,50 +98,36 @@ def test_openvaf_compiles_every_generated_module(tmp_path, small_cfg):
         library = _compile(openvaf, environment, tmp_path, name)
         assert library.stat().st_size > 0
 
-
-def test_compile_records_the_source_hash_so_a_stale_binary_is_caught(tmp_path):
-    """A real ``openvaf`` run through ``compile_modules`` writes the record that catches drift."""
-    from pta.config import AcceleratorConfig
-
-    openvaf, _, _ = _toolchain()
-    cfg = AcceleratorConfig()
-    chip = tmp_path / "artifacts" / "chip_smatrix.npz"
-    ports = ["COMB_LO_IN_0", "COMB_SIG_IN_0_0", "PD_POS_0", "PD_NEG_0"]
-    elements = np.zeros((1, 4, 4), dtype=complex)
-    elements[0, 2, :2] = [0.5, 0.25]
-    elements[0, 3, :2] = [0.5, -0.25]
+    # ``compile_modules`` writes the build record the staleness check reads, and it is the
+    # record -- not a timestamp -- that catches a binary built from other text.
+    chip = tmp_path / "chip_smatrix.npz"
 
     class _S:
         def __init__(self):
             self.ports = list(ports)
             self.elements = {
-                (f"{ports[inp]}@0", f"{ports[out]}@0"): elements[:, out, inp]
+                (f"{ports[inp]}@0", f"{ports[out]}@0"): s_matrix[:, out, inp]
                 for inp in range(len(ports))
                 for out in range(len(ports))
             }
 
     io.save_smatrix(chip, _S(), np.array([299792458.0 / 1.55e-6]))
-
-    built = veriloga.compile_modules(cfg, chip_npz=chip, openvaf=openvaf)
-    assert sorted(path.name for path in built) == [
-        "pta_chip_network.osdi",
-        "pta_homodyne_hybrid.osdi",
-        "pta_mzm.osdi",
-    ]
+    built = veriloga.compile_modules(small_cfg, chip_npz=chip, openvaf=openvaf)
+    assert [path.suffix for path in built] == [".osdi"] * 3
     directory = built[0].parent
     records = veriloga.read_build_record(directory)
     assert sorted(records) == ["pta_chip_network", "pta_homodyne_hybrid", "pta_mzm"]
     assert records["pta_mzm"]["source_sha256"] == veriloga._sha256(directory / "pta_mzm.va")
     assert veriloga.stale_builds(directory) == []
 
-    # A source rewritten after the compile is the four-hour case; the record sees it. The
-    # new text differs only in the default line, which is enough to be different bytes.
+    # A source rewritten after the compile is the four-hour case; the record sees it. Writing
+    # the module for the other comb line is a realistic regeneration, and different bytes.
     (directory / "pta_mzm.va").write_text(
-        veriloga.mzm_module(cfg, 1.550), encoding="utf-8", newline="\n"
+        veriloga.mzm_module(small_cfg, small_cfg.wavelengths_um[1]), encoding="utf-8", newline="\n"
     )
     problems = veriloga.stale_builds(directory)
     assert len(problems) == 1
-    assert "pta_mzm.osdi was compiled from " in problems[0]
+    assert problems[0].startswith("pta_mzm.osdi was compiled from ")
 
 
 def _wrap(prefix: str, items: list[str], width: int = 72) -> list[str]:
