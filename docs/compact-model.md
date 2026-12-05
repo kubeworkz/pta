@@ -505,49 +505,59 @@ Everything above is one nominal point. `src/pta/variation.py` puts a distributio
 and reports what survives; `metrics.json` carries the result under `variation`, next to the
 nominal TOPS/W and ENOB, and `pta metrics` prints one line of it.
 
-The question it answers is the mux, not the electronics: a ring at `Q = 20000` has a 77.5 pm
-channel on a 5 nm comb grid, so a few nanometres of resonance drift is tens of linewidths and
-the channel simply stops dropping. The knobs are independent and enter the effective index
-linearly, so their sigmas add in quadrature and are converted to a resonance shift
-`dλ = λ·Δn_eff/n_g` with `n_g = 2.186` (§8); the laser grid error adds in the same quadrature
-and moves every line together. Nothing is sampled: the detuning is one Gaussian, so detuning
-against a ring is its absolute value — a folded normal — and the report is closed form. Inside
-a window of `w` the yield is `2Φ(w/σ) − 1`; the 99th percentile is `2.576σ`, the median
-`0.674σ`.
+The question it answers is the mux, not the electronics, and in a mux the only currency that
+means anything is the linewidth. A ring at `Q = 20000` at 1550 nm has a **77.5 pm** linewidth,
+so a 5 nm comb step is **65 linewidths**: the grid has room, the ring does not. A quarter of a
+linewidth, 19 pm, is where a Lorentzian drop has lost about 1 dB (3 dB is at half a
+linewidth), and that is the window this section calls "on the line". Read every number below
+as a count of those 77.5 pm and it survives a change of process.
 
-| Knob | 1σ default | Effect on `n_eff` | Resonance shift at 1550 nm |
-|---|---|---|---|
-| Waveguide width | 10 nm | 0.40 per µm | 2.84 nm |
-| SiN thickness `t_sin` | 5 nm | 0.15 per µm | 0.53 nm |
-| TFLN thickness `t_tfln` | 5 nm | 0.02 per µm | 0.07 nm |
-| Index (uniform) | 1e-3 | — | 0.71 nm |
-| Temperature | 1 K | 1.5e-5 per K | 0.01 nm |
-| Laser grid error | 10 pm | — | 0.01 nm, common to all lines |
+| Change | Resonance shift, `dλ = λ·Δn_eff/n_g` | Linewidths |
+|---|---|---|
+| 1 nm of waveguide width | 0.28 nm | 3.66 |
+| 1 nm of SiN thickness | 0.11 nm | 1.37 |
+| 1 nm of TFLN thickness | 14 pm | 0.18 |
+| 1e-3 uniform effective index | 0.71 nm | 9.15 |
+| 1 K of die temperature | 11 pm | 0.14 |
 
-Quadrature sum: **2.97 nm, 38 linewidths at 1σ**; worst-case sum 4.16 nm. Width dominates
-(2.84 nm of the 2.97), which is the usual result for a strip: the sidewall is what a fab
-controls least well and the mode feels most. The standard deviation quoted for the yield below
-is 2.98 nm, which is the same sum with the laser grid term and the 1555 nm line.
+The nanometre column is the sensitivity — 0.40, 0.15 and 0.02 of `n_eff` per µm of geometry,
+1.5e-5 per K, converted with `dλ = λ·Δn_eff/n_g` and `n_g = 2.186` (§8) — and the linewidth
+column is that divided by 77.5 pm. **The sensitivities are the assumptions**, and they live
+in `configs/process.yaml` rather than in code: they are order-of-magnitude fits for the
+800 × 300 nm stack, in the same spirit as §6 refusing to invent a heater efficiency.
+Replacing them with an EM sweep of the cross-section, or the tolerances with a fab's corner
+data, is a YAML edit; the 77.5 pm linewidth, the 65-linewidth grid step and the 1 dB window
+above do not move.
+
+With the shipped placeholder card the six 1σ tolerances are 10 nm of width, 5 nm of each
+thickness, 1e-3 of index, 10 pm of laser grid and 1 K. The knobs are independent, so their
+sigmas add in quadrature: **2.97 nm, 38 linewidths at 1σ**; worst-case sum 4.16 nm. Width
+dominates, 36.6 of the 38 linewidths, which is the usual result for a strip: the sidewall is
+what a fab controls least well and the mode feels most. The 10 pm laser grid term moves every
+line together and is taken at the worst line, 1555 nm, which is why the yield below is quoted
+at 2.98 nm rather than 2.97.
+
+Nothing is sampled. The detuning is one Gaussian, so detuning against a ring is its absolute
+value — a folded normal — and the report is closed form: inside a window of `w` the yield is
+`2Φ(w/σ) − 1`, the 99th percentile is `2.576σ`, the median `0.674σ`.
 
 The trimmers are what make that manufacturable. Each ring has one, and §6's nominal π of
-phase per 2.5 mW sets the cost of pulling a resonance back: 0.34 mW per nm of shift, so at 1σ
-the worst line needs about 0.69 mW (median) and 2.62 mW at the 99th percentile, against the
-2.5 mW per trimmer the power budget already carries. The budget is derated by the trimmer
-efficiency 1σ (to 2.375 mW) rather than sampling it, which keeps the criterion one folded
-normal. The report therefore quotes a yield on an explicit criterion — every comb line pulled
-inside a quarter of a linewidth (≈1 dB of drop penalty) for no more than the trim budget:
+phase per 2.5 mW sets the cost of pulling a resonance back: 0.34 mW per nm of shift, 26 µW
+per linewidth, so at 1σ the worst line needs about 0.69 mW (median) and 2.62 mW at the 99th
+percentile, against the 2.5 mW per trimmer the power budget already carries. The budget is
+derated by the trimmer efficiency 1σ (to 2.375 mW) rather than sampling it, which keeps the
+criterion one folded normal. The report therefore quotes a yield on an explicit criterion —
+every comb line pulled inside a quarter of a linewidth (≈1 dB of drop penalty) for no more
+than the trim budget:
 
 - untuned: **0.5 %** of builds have all three lines inside the window on their own;
 - tuned: **98.1 %** can be trimmed back, i.e. the design is manufacturable because of the
   heaters, not in spite of them.
 
-**The coefficients are assumptions.** `D_WG_WIDTH`, `D_T_SIN`, `D_T_TFLN` and `D_TEMPERATURE`
-are order-of-magnitude fits for the 800 × 300 nm stack, in the same spirit as §6 refusing to
-invent a heater efficiency; they are good enough to rank the knobs and size a trim budget,
-not good enough to certify a shuttle. The report echoes every coefficient it used under
-`variation.assumptions`, and an EM sweep of the cross-section (or a measured ring spectrum)
-replaces them. A passing test pins the conclusion so it cannot drift silently: with these
-defaults the untuned design does not survive a shuttle and the trimmers carry it.
+The report echoes every number it used, and names the card it read, under
+`variation.assumptions`. A test reads these sentences and the shipped
+`configs/process.yaml` and fails if either disagrees with what the model computes, so a
+revised coefficient has to arrive with a revised paragraph.
 
 The yield is a **proxy, not a fab forecast**: the process knobs move every ring together, so
 there is no within-die gradient in the model, and thermal crosstalk between the 12 MZMs and

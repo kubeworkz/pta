@@ -258,10 +258,20 @@ overridden with `--set`. Key knobs: `N`, `wavelengths_um`, `dac_bits`, `mod_leng
 `v_pi_l` (V·cm), `ring_q`, `ring_radius_um`, `baud_ghz`, `laser_mw_per_line`, `lo_boost_db`,
 `alpha_scale`, and the DRC rules (`drc_min_width`, `drc_min_gap`, `drc_freeform_um`).
 
+`configs/process.yaml` holds the process card the variation margin reads: four effective-index
+sensitivities (per µm of geometry, per K) and the six 1σ tolerances plus the trimmer's
+efficiency sigma. They are order-of-magnitude placeholders, not EM or fab data, which is why
+they are a file and not constants -- an EM sweep or a corner lot is a YAML edit, and
+`metrics.json`'s `variation.assumptions.source` records which card produced the numbers. The
+card is resolved next to `src/`, not in the working directory, so `pta metrics` quotes the
+same margin from anywhere; `pta metrics --process PATH` points at another card, and a path
+that does not exist is an error rather than a quiet fallback to the placeholders.
+
 ## Repository layout
 
 ```
 configs/pta.yaml        golden-build configuration
+configs/process.yaml    placeholder process card: sensitivities + 1σ tolerances
 docs/                   design document + this implementation plan
 src/pta/
   config.py             frozen config, YAML round-trip, artifact names
@@ -275,6 +285,7 @@ src/pta/
   drc.py                width, gap, spacing, opening, shorts, connectivity
   verify.py             homodyne reconstruction, calibration, signed MVM
   metrics.py            TOPS, power, SNR, ENOB, Pareto sweep
+  variation.py          process-variation margin, closed form from the process card
   t3d.py                Tidy3D design spec, inverse-design chain, verification sims
   em_import.py          solved-core import from density + monitor data
   bundle.py, io.py      portal bundle, npz interchange

@@ -14,26 +14,52 @@ produces -- the same contract `test_metrics.py` holds the ENOB and TOPS/W to.
 
 from __future__ import annotations
 
+import json
 import math
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from conftest import CONFIG_PATH, DOCS
+from conftest import CONFIG_PATH, DOCS, ROOT
 from pta import metrics, variation
 from pta.cli import main
 from pta.config import AcceleratorConfig, load_config
 
 COMPACT_MODEL = DOCS / "compact-model.md"
+PROCESS_PATH = ROOT / "configs" / "process.yaml"
 
 # The claims §12 makes in prose. Parsing them instead of restating them is what makes the
 # test a drift guard: it fails whether the model or the sentence moves.
 _QUADRATURE = re.compile(
-    r"Quadrature sum: \*\*(?P<sigma>[-\d.]+) nm, (?P<linewidths>[-\d.]+) linewidths at 1σ"
+    r"add in quadrature: \*\*(?P<sigma>[-\d.]+) nm, (?P<linewidths>[-\d.]+) linewidths at 1σ"
     r"\*\*; worst-case sum (?P<worst>[-\d.]+) nm"
 )
-_WIDTH_SHARE = re.compile(r"Width dominates \((?P<width>[-\d.]+) nm of the [-\d.]+\)")
+#: The yardstick: a linewidth in pm, and how many of them a comb step spans.
+_YARDSTICK = re.compile(
+    r"has a \*\*(?P<fwhm>[-\d.]+) pm\*\* linewidth, so a 5 nm comb step is "
+    r"\*\*(?P<grid>[-\d.]+) linewidths\*\*"
+)
+#: The per-unit table, one row per row name, in the order §12 lists them.
+_PER_UNIT = {
+    "width": re.compile(
+        r"\| 1 nm of waveguide width \| (?P<shift>[-\d.]+ nm|[-\d.]+ pm) \| (?P<linewidths>[-\d.]+) \|"
+    ),
+    "t_sin": re.compile(
+        r"\| 1 nm of SiN thickness \| (?P<shift>[-\d.]+ nm|[-\d.]+ pm) \| (?P<linewidths>[-\d.]+) \|"
+    ),
+    "t_tfln": re.compile(
+        r"\| 1 nm of TFLN thickness \| (?P<shift>[-\d.]+ nm|[-\d.]+ pm) \| (?P<linewidths>[-\d.]+) \|"
+    ),
+    "index": re.compile(
+        r"\| 1e-3 uniform effective index \| (?P<shift>[-\d.]+ nm|[-\d.]+ pm) \| (?P<linewidths>[-\d.]+) \|"
+    ),
+    "temperature": re.compile(
+        r"\| 1 K of die temperature \| (?P<shift>[-\d.]+ nm|[-\d.]+ pm) \| (?P<linewidths>[-\d.]+) \|"
+    ),
+}
+_WIDTH_SHARE = re.compile(r"Width dominates, (?P<linewidths>[-\d.]+) of the [-]?[\d.]+ linewidths")
 _TRIM = re.compile(
     r"(?P<median>[-\d.]+) mW \(median\) and (?P<p99>[-\d.]+) mW at the 99th percentile, "
     r"against the (?P<budget>[-\d.]+) mW per trimmer"
@@ -41,6 +67,15 @@ _TRIM = re.compile(
 # Anchored to the bullet: "tuned:" alone also matches inside "untuned:".
 _UNTUNED = re.compile(r"^- untuned: \*\*(?P<percent>[-\d.]+) %\*\*", re.M)
 _TUNED = re.compile(r"^- tuned: \*\*(?P<percent>[-\d.]+) %\*\*", re.M)
+
+
+def _pm_or_nm(value: str) -> float:
+    """The table mixes units for readability; a pinned test needs one."""
+    if value.endswith(" pm"):
+        return float(value[:-3]) * 1e-3
+    if value.endswith(" nm"):
+        return float(value[:-3])
+    return float(value)
 
 
 def _documented_margin() -> dict[str, dict[str, float]]:
@@ -52,15 +87,19 @@ def _documented_margin() -> dict[str, dict[str, float]]:
     # The prose is wrapped, so a sentence can break anywhere: match against one long line.
     single = re.sub(r"\s+", " ", section)
     found: dict[str, dict[str, float]] = {}
-    for label, pattern, text in (
-        ("quadrature", _QUADRATURE, single),
-        ("width_share", _WIDTH_SHARE, single),
-        ("trim", _TRIM, single),
-        # The two bullets are anchored to their line start, so they read the raw section.
-        ("untuned", _UNTUNED, section),
-        ("tuned", _TUNED, section),
+    for label, pattern in (
+        ("yardstick", _YARDSTICK),
+        ("quadrature", _QUADRATURE),
+        ("width_share", _WIDTH_SHARE),
+        ("trim", _TRIM),
+        *((name, pattern) for name, pattern in _PER_UNIT.items()),
     ):
-        match = pattern.search(text)
+        match = pattern.search(single)
+        assert match is not None, f"§12 no longer states the {label} numbers: {pattern.pattern!r}"
+        found[label] = {name: _pm_or_nm(value) for name, value in match.groupdict().items()}
+    # The two bullets are anchored to their line start, so they read the raw section.
+    for label, pattern in (("untuned", _UNTUNED), ("tuned", _TUNED)):
+        match = pattern.search(section)
         assert match is not None, f"§12 no longer states the {label} numbers: {pattern.pattern!r}"
         found[label] = {name: float(value) for name, value in match.groupdict().items()}
     return found
@@ -195,8 +234,30 @@ def test_section_12_quotes_the_model():
     so each comparison allows the rounding and nothing more.
     """
     documented = _documented_margin()
-    report = metrics.evaluate(load_config(CONFIG_PATH))["variation"]
+    cfg = load_config(CONFIG_PATH)
+    # The doc quotes the numbers the *shipped card* produces, so name it instead of letting
+    # the report pick up whatever file the working directory happens to hold.
+    card = variation.load_process(PROCESS_PATH)
+    report = metrics.evaluate(cfg, process=card)["variation"]
     detuning, tuning, life = report["detuning"], report["tuning"], report["yield"]
+    assert report["assumptions"]["source"] == str(PROCESS_PATH)
+
+    # The yardstick comes first in §12 and does not depend on any coefficient.
+    fwhm_pm = float(np.mean(report["fwhm_nm"])) * 1e3
+    assert documented["yardstick"]["fwhm"] == pytest.approx(fwhm_pm, abs=0.06)
+    # §12 quotes the grid step in whole linewidths (64.5 rounds to 65).
+    assert documented["yardstick"]["grid"] == pytest.approx(5000.0 / fwhm_pm, abs=1.0)
+
+    # The per-unit table is the coefficient-free form: nm of shift and linewidths per unit.
+    per_unit = variation.shift_per_unit_nm(cfg, card)
+    for name, row in (
+        ("width", per_unit["wg_width_nm"]),
+        ("t_sin", per_unit["t_sin_nm"]),
+        ("t_tfln", per_unit["t_tfln_nm"]),
+        ("index", per_unit["index_1e3"]),
+        ("temperature", per_unit["temperature_k"]),
+    ):
+        assert documented[name]["linewidths"] == pytest.approx(row, abs=6e-3), name
 
     # The doc rounds to two decimals, so each comparison allows half of the last digit.
     assert detuning["rss_sigma_nm"] == pytest.approx(
@@ -208,9 +269,9 @@ def test_section_12_quotes_the_model():
     assert detuning["worst_case_sum_nm"] == pytest.approx(
         documented["quadrature"]["worst"], abs=6e-3
     )
-    assert detuning["per_knob_nm"]["wg_width"] == pytest.approx(
-        documented["width_share"]["width"], abs=6e-3
-    ), "§12 says width dominates and quotes its share"
+    assert detuning["per_knob_nm"]["wg_width"] / float(np.mean(report["fwhm_nm"])) == pytest.approx(
+        documented["width_share"]["linewidths"], abs=0.06
+    ), "§12 says width dominates and quotes its share in linewidths"
 
     assert tuning["p50_mw"] == pytest.approx(documented["trim"]["median"], abs=6e-3)
     assert tuning["p99_mw"] == pytest.approx(documented["trim"]["p99"], abs=6e-3)
@@ -222,6 +283,101 @@ def test_section_12_quotes_the_model():
     assert 100.0 * life["post_tuning"] == pytest.approx(
         documented["tuned"]["percent"], abs=0.05
     )
+
+
+def test_the_shipped_card_is_the_process_the_code_defaults_to():
+    """Editing the YAML is the only way to change the margin, so the two must agree."""
+    card = variation.load_process(PROCESS_PATH)
+    assert card.source == str(PROCESS_PATH)
+    assert card.tolerance == variation.Variation()
+    assert (
+        card.dn_eff_per_um_width,
+        card.dn_eff_per_um_sin,
+        card.dn_eff_per_um_tfln,
+        card.dn_eff_per_k,
+    ) == (0.40, 0.15, 0.02, 1.5e-5)
+    # Run from the repo root, the report says which card it read.
+    assert Path(variation.default_process().source).resolve() == PROCESS_PATH.resolve()
+
+
+def test_a_card_revision_moves_the_margin_without_touching_code(cfg, tmp_path):
+    """The point of the file: a fab number changes the number, not a Python constant."""
+    revised = tmp_path / "process.yaml"
+    revised.write_text(
+        PROCESS_PATH.read_text(encoding="utf-8").replace("wg_width_nm: 10.0", "wg_width_nm: 20.0"),
+        encoding="utf-8",
+    )
+    card = variation.load_process(revised)
+    wide = variation.report(cfg, process=card)
+    shipped = variation.report(cfg, process=variation.load_process(PROCESS_PATH))
+
+    assert wide["assumptions"]["source"] == str(revised)
+    assert wide["assumptions"]["sigma"]["wg_width_nm"] == 20.0
+    assert wide["detuning"]["sigma_nm"] > 1.5 * shipped["detuning"]["sigma_nm"]
+    assert wide["tuning"]["p99_mw"] > shipped["tuning"]["p99_mw"]
+    # A wider tolerance is a worse untuned yield: the arithmetic, not the prose, moved.
+    assert wide["yield"]["pre_tuning"] < shipped["yield"]["pre_tuning"]
+
+
+def test_a_misspelt_card_entry_is_an_error_rather_than_a_default(tmp_path):
+    bad = tmp_path / "process.yaml"
+    bad.write_text("tolerance:\n  wg_width: 10.0\n", encoding="utf-8")
+    with pytest.raises(variation.ProcessError, match="wg_width"):
+        variation.load_process(bad)
+    with pytest.raises(variation.ProcessError, match="not found"):
+        variation.load_process(tmp_path / "absent.yaml")
+
+
+def test_the_card_is_found_from_any_working_directory(tmp_path, monkeypatch, capsys):
+    """Run outside the repo and the margin still comes from the repo's card."""
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["metrics"]) == 0
+
+    saved = json.loads((tmp_path / "artifacts" / "metrics.json").read_text(encoding="utf-8"))
+    source = saved["variation"]["assumptions"]["source"]
+    assert Path(source).resolve() == PROCESS_PATH.resolve(), "not the built-in placeholders"
+    assert saved["variation"]["detuning"]["sigma_nm"] == pytest.approx(2.982, abs=1e-3)
+    assert "process card: " in capsys.readouterr().out
+
+
+def test_an_explicit_process_card_wins_over_the_repo_one(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    revised = tmp_path / "process.yaml"
+    revised.write_text(
+        PROCESS_PATH.read_text(encoding="utf-8").replace("wg_width_nm: 10.0", "wg_width_nm: 20.0"),
+        encoding="utf-8",
+    )
+
+    assert main(["metrics", "--process", str(revised)]) == 0
+
+    saved = json.loads((tmp_path / "artifacts" / "metrics.json").read_text(encoding="utf-8"))
+    assumptions = saved["variation"]["assumptions"]
+    assert assumptions["source"] == str(revised)
+    assert assumptions["sigma"]["wg_width_nm"] == 20.0
+    assert saved["variation"]["detuning"]["sigma_nm"] > 3.5
+    assert f"process card: {revised}" in capsys.readouterr().out
+
+
+def test_a_missing_explicit_card_is_an_error_not_a_fallback(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["metrics", "--process", str(tmp_path / "absent.yaml")]) == 1
+
+    captured = capsys.readouterr()
+    assert "not found" in captured.err
+    assert not (tmp_path / "artifacts" / "metrics.json").exists(), "no number from a typo"
+
+
+def test_a_missing_repo_card_says_so_in_the_source(cfg, tmp_path, monkeypatch):
+    """Falling back is allowed; claiming a card that is not there is not."""
+    monkeypatch.setattr(variation, "DEFAULT_PROCESS", tmp_path / "nope.yaml")
+
+    card = variation.default_process()
+    assert card.source.startswith("built-in placeholders")
+    assert "nope.yaml" in card.source
+    assert card.tolerance == variation.Variation()
+    assert variation.report(cfg)["assumptions"]["source"] == card.source
 
 
 def test_cli_prints_the_margin_beside_the_nominal_point(tmp_path, monkeypatch, capsys):

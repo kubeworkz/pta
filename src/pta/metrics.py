@@ -15,7 +15,7 @@ import numpy as np
 
 from . import variation as variation_module
 from .config import AcceleratorConfig
-from .variation import Variation
+from .variation import Process, Variation
 
 Q_E = 1.60217663e-19
 K_B = 1.380649e-23
@@ -51,6 +51,7 @@ def evaluate(
     link: LinkParameters | None = None,
     port_pads: int = 0,
     variation: Variation | bool = True,
+    process: Process | None = None,
 ) -> dict[str, Any]:
     """Compute TOPS, wall-plug power, TOPS/W, SNR and ENOB for this configuration.
 
@@ -113,8 +114,14 @@ def evaluate(
 
     report: dict[str, Any] | None = None
     if variation is not False:
-        settings = variation if isinstance(variation, Variation) else Variation()
-        report = variation_module.report(cfg, heater_mw=link.heater_mw, variation=settings)
+        # A Process carries its own tolerances; passing a bare Variation overrides them, and
+        # with neither the report falls back to the card on disk (configs/process.yaml).
+        if isinstance(variation, Variation):
+            report = variation_module.report(
+                cfg, heater_mw=link.heater_mw, process=process, variation=variation
+            )
+        else:
+            report = variation_module.report(cfg, heater_mw=link.heater_mw, process=process)
 
     metrics = {
         "N": n,

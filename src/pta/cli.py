@@ -181,6 +181,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers.add_parser("verify", help="circuit-level signed MVM verification", parents=[common])
     metrics_parser = subparsers.add_parser("metrics", help="TOPS/W, SNR and ENOB", parents=[common])
     metrics_parser.add_argument("--pareto", action="store_true", help="also run the design sweep")
+    metrics_parser.add_argument(
+        "--process",
+        type=str,
+        metavar="PATH",
+        help=(
+            "process card for the variation margin (default: configs/process.yaml at the "
+            "repository root, whatever the working directory is)"
+        ),
+    )
     bundle_parser = subparsers.add_parser(
         "bundle", help="package existing artifacts for the portals", parents=[common]
     )
@@ -344,12 +353,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     from . import pipeline as pipeline_module
 
     if args.command == "metrics":
+        from . import variation as variation_module
+
         try:
             port_pads = 0 if core_path is None else pipeline_module.port_pad_count(cfg, core_path)
         except pipeline_module.CoreIngestError as exc:
             print(f"pta: error: {exc}", file=sys.stderr)
             return 1
-        system = metrics_module.evaluate(cfg, port_pads=port_pads)
+        # The margin's assumptions are a file, so which file is part of the answer: an
+        # explicit path must exist (a typo is an error, not a fallback), and the default is
+        # the repo's card rather than whatever sits beside the current directory.
+        try:
+            process = (
+                variation_module.load_process(args.process)
+                if getattr(args, "process", None)
+                else variation_module.default_process()
+            )
+        except variation_module.ProcessError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        system = metrics_module.evaluate(cfg, port_pads=port_pads, process=process)
         path = layout_module.save_manifest(system, cfg.path("metrics"))
         # Print the same shape that goes to metrics.json, so the padded-port count is
         # visible from the command itself and not only in the file.
@@ -366,6 +389,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f" {tuning['p99_mw']:.2f} mW of {tuning['budget_mw']:.2f} mW"
                 f" | tuned yield {life['post_tuning']:.3f}"
             )
+            print(f"  process card: {margin['assumptions']['source']}")
         if args.pareto:
             points = metrics_module.pareto_sweep(cfg)
             payload = {"points": points, "front": metrics_module.pareto_front(points)}

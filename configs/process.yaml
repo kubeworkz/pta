@@ -1,0 +1,26 @@
+# Virtual process card for the PTA model: a placeholder, not a foundry PDK.
+#
+# The margin in `metrics.json` (`variation`) is only ever as good as the numbers below, and
+# they are order-of-magnitude fits for the 800 x 300 nm SiN strip, not EM sweeps or measured
+# ring spectra. Keeping them in a file is the point: an EM sweep or a fab's corner data
+# replaces a line here, and the report records which card it used under
+# `variation.assumptions.source`. `docs/compact-model.md` §12 explains the arithmetic and
+# quotes the margin this card produces; `tests/test_variation.py` fails if the two disagree.
+#
+# Sensitivities are the effective-index response to one micron of geometry change (or one
+# kelvin), and are what makes the tolerance block mean nanometres of resonance shift.
+sensitivity:
+  dn_eff_per_um_width: 0.40    # sidewall is what a fab controls least well and the mode feels most
+  dn_eff_per_um_sin: 0.15      # SiN core thickness moves the confinement directly
+  dn_eff_per_um_tfln: 0.02     # bonded TFLN slab: only its evanescent tail reaches the core
+  dn_eff_per_k: 1.5e-5         # thermo-optic coefficient of the SiN/SiO2 stack
+
+# One-sigma process tolerances for a single shuttle.
+tolerance:
+  wg_width_nm: 10.0            # waveguide width
+  t_sin_nm: 5.0                # SiN core thickness
+  t_tfln_nm: 5.0               # TFLN slab thickness
+  index: 1.0e-3                # uniform effective-index offset (no within-die gradient modelled)
+  laser_grid_nm: 0.010         # laser comb offset from the nominal grid, common to every line
+  temperature_k: 1.0           # die temperature above the nominal point
+  heater_efficiency: 0.05      # relative 1 sigma on the trimmer's pi per 2.5 mW; derates the budget

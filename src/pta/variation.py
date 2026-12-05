@@ -1,7 +1,7 @@
 """Process-variation margin: what fab, laser and heater tolerance do to the link.
 
 The build is one nominal point. This module puts a distribution around it and reports what
-survives: the six knobs are independent and enter the effective index linearly, so their
+survives: the process knobs are independent and enter the effective index linearly, so their
 sigmas add in quadrature and the detuning of a ring against its line is a single Gaussian.
 Detuning against a ring is an absolute value of that, i.e. a folded normal, which puts every
 number in this report in closed form:
@@ -10,37 +10,38 @@ number in this report in closed form:
 - at the 99th percentile: ``2.576*sigma``;
 - at the median: ``0.674*sigma``.
 
-There is nothing to sample, so there is no seed, no draw count and no averaging noise. The
-figure that matters is the mux, not the electronics: a ring at ``Q = 20000`` has a 77 pm
+There is nothing to sample, so there is no seed, no draw count and no averaging noise.
+
+The coefficients and the tolerances are *assumptions*, and they live in a process card
+(``configs/process.yaml``) rather than in this file, so an EM sweep of the cross-section or a
+fab's corner data replaces a line of YAML instead of a constant. The defaults here are the
+same placeholders, used when no card is on disk; the report echoes every number it used and
+names the card under ``assumptions.source``.
+
+The figure that matters is the mux, not the electronics: a ring at ``Q = 20000`` has a 77 pm
 channel on a 5 nm comb grid, so a few nanometres of resonance drift is tens of linewidths and
 the channel stops dropping unless a trimmer pulls it back.
-
-Every sensitivity below is an *assumption*, in the same spirit as ``docs/compact-model.md``
-§6 refusing to invent a heater efficiency: the numbers are order-of-magnitude fits for the
-800 x 300 nm SiN strip, good enough to size a margin and to rank the knobs, not good enough to
-certify a shuttle. An EM sweep of the cross-section replaces them, and the report echoes every
-coefficient it used so a stale assumption is visible rather than implicit.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, fields, replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 
 from .config import AcceleratorConfig
 
-#: Core effective index per um of waveguide width. Assumed, not measured.
-D_WG_WIDTH = 0.40
-#: Core effective index per um of SiN thickness. Assumed, not measured.
-D_T_SIN = 0.15
-#: Core effective index per um of bonded TFLN slab thickness -- only its evanescent tail
-#: reaches the core, so it moves the index far less than the SiN does. Assumed.
-D_T_TFLN = 0.02
-#: Thermo-optic coefficient of the SiN/SiO2 stack, per K. Assumed (SiN sits in 1-2.5e-5).
-D_TEMPERATURE = 1.5e-5
+#: Repository root: this module is ``<root>/src/pta/variation.py``, so three parents up.
+#: The card resolves against the repo, not the working directory, so ``pta metrics`` reports
+#: the same margin from anywhere; an installed package has no ``configs/`` beside it, and the
+#: report then says the card was missing instead of quietly using the placeholders.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+#: The shipped card.
+DEFAULT_PROCESS = REPO_ROOT / "configs" / "process.yaml"
 #: Group index, the anchor ``docs/compact-model.md`` §8 records from the straight guide.
 N_GROUP = 2.186
 #: The heater nominal §6 states: pi of phase per 2.5 mW, not a measured efficiency.
@@ -54,6 +55,10 @@ Z_P99 = 2.576
 Z_P50_FOLDED = 0.674
 
 
+class ProcessError(ValueError):
+    """A process card cannot be read, or does not describe a process."""
+
+
 @dataclass(frozen=True)
 class Variation:
     """One-sigma tolerances, per knob, for a single shuttle.
@@ -64,13 +69,91 @@ class Variation:
     their name carries.
     """
 
+    wg_width_nm: float = 10.0
     t_sin_nm: float = 5.0
     t_tfln_nm: float = 5.0
-    wg_width_nm: float = 10.0
     index: float = 1.0e-3
-    heater_efficiency: float = 0.05
     laser_grid_nm: float = 0.010
     temperature_k: float = 1.0
+    heater_efficiency: float = 0.05
+
+
+#: Default sensitivities, used when a card omits a line (and by the tests).
+_SENSITIVITY_DEFAULTS = {
+    "dn_eff_per_um_width": 0.40,
+    "dn_eff_per_um_sin": 0.15,
+    "dn_eff_per_um_tfln": 0.02,
+    "dn_eff_per_k": 1.5e-5,
+}
+
+
+@dataclass(frozen=True)
+class Process:
+    """A process card: the assumed sensitivities plus the tolerances they scale.
+
+    Defaults are the shipped placeholders, so code paths without a card on disk behave the
+    same as the repo root does; ``source`` records where the numbers came from.
+    """
+
+    dn_eff_per_um_width: float = _SENSITIVITY_DEFAULTS["dn_eff_per_um_width"]
+    dn_eff_per_um_sin: float = _SENSITIVITY_DEFAULTS["dn_eff_per_um_sin"]
+    dn_eff_per_um_tfln: float = _SENSITIVITY_DEFAULTS["dn_eff_per_um_tfln"]
+    dn_eff_per_k: float = _SENSITIVITY_DEFAULTS["dn_eff_per_k"]
+    tolerance: Variation = field(default_factory=Variation)
+    source: str = "built-in placeholders"
+
+
+def _number(card: Path, section: str, name: str, value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ProcessError(f"{card}: {section}.{name} is not a number: {value!r}") from None
+
+
+def load_process(path: str | Path | None = None) -> Process:
+    """Read a process card; ``None`` means the shipped :data:`DEFAULT_PROCESS`.
+
+    The card is YAML with a ``sensitivity`` mapping and a ``tolerance`` mapping; anything
+    else is ignored so the file can carry its own notes. An unknown entry inside either
+    mapping is an error, not a silent default: a typo in a process card would otherwise
+    read as a comfortable margin.
+    """
+    card = Path(path) if path is not None else DEFAULT_PROCESS
+    if not card.exists():
+        raise ProcessError(f"process card not found: {card}")
+    loaded = yaml.safe_load(card.read_text(encoding="utf-8")) or {}
+    if not isinstance(loaded, dict):
+        raise ProcessError(f"{card} must contain a YAML mapping")
+
+    sensitivity = loaded.get("sensitivity") or {}
+    tolerance = loaded.get("tolerance") or {}
+    tolerance_names = tuple(item.name for item in fields(Variation))
+    for section, block, known in (
+        ("sensitivity", sensitivity, tuple(_SENSITIVITY_DEFAULTS)),
+        ("tolerance", tolerance, tolerance_names),
+    ):
+        if not isinstance(block, dict):
+            raise ProcessError(f"{card}: {section} must be a mapping")
+        unknown = set(block) - set(known)
+        if unknown:
+            raise ProcessError(f"{card}: unknown {section} entries: {sorted(unknown)}")
+
+    values = dict(_SENSITIVITY_DEFAULTS)
+    values.update(
+        {name: _number(card, "sensitivity", name, value) for name, value in sensitivity.items()}
+    )
+    limits = asdict(Variation())
+    limits.update(
+        {name: _number(card, "tolerance", name, value) for name, value in tolerance.items()}
+    )
+    return Process(**values, tolerance=Variation(**limits), source=str(card))
+
+
+def default_process() -> Process:
+    """The repo's card when it is readable, else the placeholders plus a source that says so."""
+    if DEFAULT_PROCESS.exists():
+        return load_process(DEFAULT_PROCESS)
+    return replace(Process(), source=f"built-in placeholders (no card at {DEFAULT_PROCESS})")
 
 
 def fwhm_nm(cfg: AcceleratorConfig) -> np.ndarray:
@@ -78,17 +161,18 @@ def fwhm_nm(cfg: AcceleratorConfig) -> np.ndarray:
     return np.asarray(cfg.wavelengths_um, dtype=float) * 1e3 / cfg.ring_q
 
 
-def knob_sigmas(variation: Variation) -> dict[str, float]:
+def knob_sigmas(process: Process) -> dict[str, float]:
     """One-sigma effective-index change each physical knob contributes.
 
-    Thicknesses are given in nm and enter per um, so the 1e-3 converts.
+    Widths and thicknesses are given in nm and the sensitivities per um, so the 1e-3 converts.
     """
+    tolerance = process.tolerance
     return {
-        "wg_width": D_WG_WIDTH * variation.wg_width_nm * 1e-3,
-        "t_sin": D_T_SIN * variation.t_sin_nm * 1e-3,
-        "t_tfln": D_T_TFLN * variation.t_tfln_nm * 1e-3,
-        "index": variation.index,
-        "temperature": D_TEMPERATURE * variation.temperature_k,
+        "wg_width": process.dn_eff_per_um_width * tolerance.wg_width_nm * 1e-3,
+        "t_sin": process.dn_eff_per_um_sin * tolerance.t_sin_nm * 1e-3,
+        "t_tfln": process.dn_eff_per_um_tfln * tolerance.t_tfln_nm * 1e-3,
+        "index": tolerance.index,
+        "temperature": process.dn_eff_per_k * tolerance.temperature_k,
     }
 
 
@@ -102,12 +186,34 @@ def detuning_nm(cfg: AcceleratorConfig, delta_n_eff: np.ndarray) -> np.ndarray:
     return np.multiply.outer(np.asarray(delta_n_eff, dtype=float), wavelength_nm) / N_GROUP
 
 
-def sigma_detuning_nm(cfg: AcceleratorConfig, variation: Variation) -> np.ndarray:
+def shift_per_unit_nm(cfg: AcceleratorConfig, process: Process) -> dict[str, float]:
+    """Linewidths of resonance shift per unit of each knob.
+
+    This is the coefficient-free form of the table: it survives a revision of the
+    sensitivities, because a reader scales it by whatever their own EM or fab number is.
+    """
+    fwhm = float(np.mean(fwhm_nm(cfg)))
+    wavelength_nm = float(np.mean(np.asarray(cfg.wavelengths_um, dtype=float) * 1e3))
+    per_nm_of_shift = {
+        "wg_width_nm": process.dn_eff_per_um_width * 1e-3,
+        "t_sin_nm": process.dn_eff_per_um_sin * 1e-3,
+        "t_tfln_nm": process.dn_eff_per_um_tfln * 1e-3,
+        "index_1e3": 1.0e-3,
+        "temperature_k": process.dn_eff_per_k,
+    }
+    return {
+        name: wavelength_nm * delta_n / N_GROUP / fwhm
+        for name, delta_n in per_nm_of_shift.items()
+    }
+
+
+def sigma_detuning_nm(cfg: AcceleratorConfig, process: Process) -> np.ndarray:
     """One-sigma detuning of each line: the index terms and the laser grid in quadrature."""
-    sigma_index = math.sqrt(sum(value * value for value in knob_sigmas(variation).values()))
+    sigma_index = math.sqrt(sum(value * value for value in knob_sigmas(process).values()))
     wavelength_nm = np.asarray(cfg.wavelengths_um, dtype=float) * 1e3
     return np.sqrt(
-        (wavelength_nm * sigma_index / N_GROUP) ** 2 + variation.laser_grid_nm**2
+        (wavelength_nm * sigma_index / N_GROUP) ** 2
+        + process.tolerance.laser_grid_nm**2
     )
 
 
@@ -147,6 +253,7 @@ def folded_fraction(z: float) -> float:
 def report(
     cfg: AcceleratorConfig,
     heater_mw: float = 2.5,
+    process: Process | None = None,
     variation: Variation | None = None,
 ) -> dict[str, Any]:
     """Nominal-point-relative margin: detuning, trim power and yield, all in closed form.
@@ -154,29 +261,32 @@ def report(
     ``heater_mw`` is the power the build already budgets per trimmer; the yield is the
     probability that the worst line can be pulled back inside :data:`WINDOW_FWHM` of a
     linewidth for no more than that budget, derated by the trimmer efficiency 1 sigma.
+    ``variation`` overrides the card's tolerance block, which is what the tests do.
     """
-    variation = variation or Variation()
-    sigmas = knob_sigmas(variation)
+    process = process or default_process()
+    if variation is not None:
+        process = replace(process, tolerance=variation)
+    tolerance = process.tolerance
+
+    sigmas = knob_sigmas(process)
     fwhm = fwhm_nm(cfg)
 
     # The worst line is the one with the most detuning; lines differ only by their wavelength.
-    per_line = sigma_detuning_nm(cfg, variation)
+    per_line = sigma_detuning_nm(cfg, process)
     worst_line = int(np.argmax(per_line))
     sigma = float(per_line[worst_line])
     line_fwhm = float(fwhm[worst_line])
 
     centre = len(cfg.wavelengths_um) // 2
     centre_nm = float(np.asarray(cfg.wavelengths_um[centre], dtype=float) * 1e3)
-    per_knob = {
-        name: centre_nm * value / N_GROUP for name, value in sigmas.items()
-    }
+    per_knob = {name: centre_nm * value / N_GROUP for name, value in sigmas.items()}
     rss = math.sqrt(sum(value * value for value in per_knob.values()))
     worst = sum(per_knob.values())
 
     budget = float(heater_mw)
     # The trimmer's phase per mW has its own tolerance; derating the budget by its 1 sigma
     # keeps the criterion a single folded normal instead of a ratio of two distributions.
-    effective = max(0.0, budget * (1.0 - variation.heater_efficiency))
+    effective = max(0.0, budget * (1.0 - tolerance.heater_efficiency))
     mw_per_nm = float(tuning_power_mw(cfg, np.ones(len(cfg.wavelengths_um)))[worst_line])
     window = WINDOW_FWHM * line_fwhm
 
@@ -200,26 +310,23 @@ def report(
 
     return {
         "assumptions": {
-            "sigma": asdict(variation),
+            "source": process.source,
+            "sigma": asdict(tolerance),
             "sensitivity": {
-                "dn_eff_per_um_width": D_WG_WIDTH,
-                "dn_eff_per_um_sin": D_T_SIN,
-                "dn_eff_per_um_tfln": D_T_TFLN,
-                "dn_eff_per_k": D_TEMPERATURE,
-                "n_group": N_GROUP,
-                "heater_mw_per_pi": HEATER_MW_PER_PI,
+                name: getattr(process, name) for name in _SENSITIVITY_DEFAULTS
             },
             "method": (
                 "closed form: independent Gaussian knobs summed in the index, detuning taken "
                 "as |N(0, sigma)|; yield = 2*Phi(t) - 1, percentile = 2.576*sigma"
             ),
             "note": (
-                "sensitivities are order-of-magnitude fits for the 800 x 300 nm stack, "
-                "not EM or fab data; the yield is a proxy because the knobs move every ring "
-                "together and within-die gradient is not modelled"
+                "defaults in configs/process.yaml are order-of-magnitude placeholders, not EM "
+                "or fab data; the yield is a proxy because the knobs move every ring together "
+                "and within-die gradient is not modelled"
             ),
         },
         "fwhm_nm": [float(value) for value in fwhm],
+        "linewidths_per_unit": shift_per_unit_nm(cfg, process),
         "detuning": {
             "per_knob_nm": per_knob,
             "rss_sigma_nm": rss,
@@ -254,22 +361,25 @@ def report(
 
 
 __all__ = [
-    "D_TEMPERATURE",
-    "D_T_SIN",
-    "D_T_TFLN",
-    "D_WG_WIDTH",
+    "DEFAULT_PROCESS",
+    "REPO_ROOT",
     "HEATER_MW_PER_PI",
     "N_GROUP",
     "WINDOW_FWHM",
     "Z_P50_FOLDED",
     "Z_P99",
+    "Process",
+    "ProcessError",
     "Variation",
+    "default_process",
     "detuning_nm",
     "drop_penalty_db",
     "folded_fraction",
     "fwhm_nm",
     "knob_sigmas",
+    "load_process",
     "report",
+    "shift_per_unit_nm",
     "sigma_detuning_nm",
     "tuning_power_mw",
 ]
