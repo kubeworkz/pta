@@ -1,6 +1,9 @@
 """Circuit-level verification of coherent homodyne signed matrix-vector multiplication.
 
-The chip S-matrix is solved at every comb line with the MZMs biased for the chosen input
+The chip S-matrix is solved at every comb line, once, at the single MZM evaluation point of
+``docs/compact-model.md`` §2.1.1 (``V = V_pi``, unit field transmission), so the same matrix
+is the linear kernel for every input vector. The operand is applied to that matrix as a
+signed modulation depth -- a drive swinging about the null -- not by re-solving the chip per
 vector. Balanced detection is then evaluated exactly as the hardware does it, on the two
 hybrid output fields:
 

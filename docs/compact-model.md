@@ -80,6 +80,134 @@ off-chip comb source and the off-chip LO are boundary conditions, not parameters
 
 ---
 
+## 2.1 Electrical interface the host must provide
+
+§2 is what the chip presents optically. This subsection is the other side of the boundary:
+what a host die — grxgpu, until its interface list exists — has to drive and read for this
+build to work as modelled. **None of it is in the netlist.** `chip_smatrix.npz` is optical
+only (`P = 24`), the GDS draws RF metal on `(12,0)` and TiN on `(10,0)` as polygons with no
+terminals, and no electrical artifact is emitted; §6 lists the terminals that would have to
+exist, and §7 the physics that is missing.
+
+Every value below is either read from `configs/pta.yaml` or the link model in `metrics.py`,
+and therefore carries the same "model, not measurement" status as the rest of this document,
+or it is marked **TBD** because it belongs to the host and the host is unspecified. A `TBD`
+here is a question for the grxgpu interface, not a placeholder to fill with a plausible
+number.
+
+### 2.1.1 MZM drive — 12 differential pairs
+
+| Parameter | Value | Where |
+|---|---|---|
+| Pairs | 12 = `N·K` (4 lanes × 3 comb lines), one per `MZM_L{i}_C{k}` | §2 |
+| `V_π` | 5.0 V = `v_pi_l` 2.5 V·cm / `mod_length_mm` 5.0 × 10 | `cfg.v_pi` |
+| Null | `V_drive = 0`, `E_out/E_in = sin(π·V_drive/(2V_π))` | §6, `smodels.mzm_transfer` |
+| Operand map | `V_drive = (2V_π/π)·arcsin x`, `x ∈ [−1, 1]` | `weights.drive_voltages` |
+| Peak differential | ±5.0 V (`x = ±1`), i.e. 10 V peak-to-peak | same |
+| Slope at null | 3.18 V per unit `x` (`2V_π/π`); the map is not linear | derived |
+| RF power in the model | 1.75 V rms per pair (`0.35·V_π`) → 61 mW into 50 Ω, 0.735 W for 12 | `metrics.evaluate` |
+| Reference impedance | 50 Ω single-ended on each terminal | `rf_termination_ohm`, Verilog-A header |
+| Electrode | 5 mm GSG travelling wave, 6 µm signal / 12 µm grounds at ±18 µm | §5.2 |
+| Sample rate | 25 GS/s per pair (25 GBd, 40 ps per symbol), all 12 on the same symbol | `baud_ghz` |
+| DAC resolution | **TBD** — no `dac_bits` field exists; 0.8 pJ/symbol of DAC conversion is charged | — |
+| Skew between pairs | **TBD** — no timing model exists | — |
+| Modulator bandwidth, chirp | **TBD** — not modelled (§7), so nothing here bounds the host's rise time | — |
+| Electrode impedance and termination | **TBD** — 50 Ω is the model's reference, not an extracted line | — |
+| Driver | none in this repository; if the host cannot swing 10 V pp differentially, an external driver is required | §7 |
+
+The drive the host must produce is the bipolar one in the table: `V_drive = 0` at `x = 0`,
+rising to `±V_π` at `x = ±1`, with no bias term added under it. `weights.drive_voltages`
+is that map and `tests/test_weights.py` checks it inverts, so a host whose DAC code is
+linear in volts needs the inverse sine in its own digital path; otherwise the `x` it
+thinks it sent is not the `x` the link model scores.
+
+The layout evaluates the MZM once, at `V = V_π`, so `sin(πV/(2V_π)) = 1` and the modulator
+contributes only its loss and phase (`layout.build_chip`, `smodels.mzm_transfer`). That
+keeps one S-matrix valid for every input vector, which is what the solve needs. It is an
+evaluation point, not a bias the host reproduces, and it is not a second drive convention:
+at `V = V_π` the arcsin map above sits at `x = +1`, so the solved point is one end of the
+host's range, not its centre. The two uses agree only in sharing one `V_π`.
+
+Nothing here models a quadrature bias with an RF swing on top. §5.2's "bias point" is that
+same single evaluation point; a host that holds a DC bias and superimposes the swing has no
+counterpart in the tree.
+
+### 2.1.2 Detection — 4 balanced pairs
+
+| Parameter | Value | Where |
+|---|---|---|
+| Optical ports | 8: `PD_POS_{i}` and `PD_NEG_{i}`, `i = 0..N−1`, 12 µm pitch | §2, §5.4 |
+| Pairs | 4, one per lane, read differentially | §4 |
+| Photocurrent | `y = R(\|E_pos\|² − \|E_neg\|²) = 2R·Re(E_sig·E_LO*)` | §4 |
+| Responsivity | 0.85 A/W | `configs/pta.yaml` |
+| CMRR | 25 dB, an assumption | `metrics.LinkParameters` |
+| LO level | `lo_boost_db` = +6 dB per line above the signal | §5.7 |
+| Detector bandwidth | `0.75·symbol_rate` = 18.75 GHz, an assumption | `metrics.evaluate` |
+| TIA noise | 12 pA/√Hz input-referred | `tia_noise_pa_sqrt_hz` |
+| RIN | −145 dB/Hz | `rin_db_hz` |
+| ADC rate | 25 GS/s if one sample per symbol | `baud_ghz` |
+| ADC resolution | **TBD** — the 7.68-bit ENOB is the golden build's link-model result, not a converter spec | §8 |
+| Conversion energy | 1.2 pJ/symbol ADC + 0.8 pJ/symbol DAC, one combined assumption | `electrical_pj_per_symbol` |
+| TIA gain, bandwidth, output common mode | **TBD** — there is no TIA transfer function anywhere (§7) | — |
+| Line separation | **TBD** — see below | — |
+
+Each pair carries all `K = 3` comb lines at once: every mux drops onto the same bus and the
+hybrid sums them. The link model reads one photocurrent per `(lane, line)` — 12 electrical
+channels out of 4 optical pairs — so something has to separate the three wavelengths before
+the ADC, and neither the chip nor this repository decides what. Per-line filters ahead of a
+single converter and `K` converters on the same pair are both consistent with the numbers
+here; the choice is the host's.
+
+### 2.1.3 Trimmer control — 36 heaters
+
+| Parameter | Value | Where |
+|---|---|---|
+| Channels | 36 = `2NK + 3N` | `metrics.evaluate`, `heater_count` |
+| Breakdown | 12 mux-ring, 4 hybrid LO-arm, 20 route lead-in | `layout.build` draws `NK + N + N(K+2)` shapes on `(10,0)` |
+| Power per channel | `trim_budget_mw` = 2.5 mW | `configs/pta.yaml` |
+| Total | 90 mW (`power_w.thermal_tuning` = 0.09 W) | `metrics.json` |
+| Efficiency | π per 2.5 mW nominal, 5 % 1σ — an assumption | `variation.HEATER_MW_PER_PI` |
+| Settling time, crosstalk | **TBD** — no thermal transient or crosstalk model (§7) | — |
+| Drive form, range, resolution | **TBD** — a heater is drawn at nominal geometry and never sized from a measured π-per-mW (§5.3, §6) | — |
+| Bus and register map | **TBD** — no heater terminal or pad exists in the GDS | §6 |
+| Static or dynamic | static in every model; there is no dithering or lock loop | `verify.lane_trim` |
+
+The trim values are not a table in the build, they come from a startup sequence:
+`verify.lane_trim` drives one lane at a time and trims it until the field reaching the core
+matches the sign of the target in a reference output row, and the LO arm is locked to lane
+0's pilot per line and output (§4). The host therefore has to run that calibration against
+its own photocurrents. The chip offers no monitor photodiodes, no taps and no status
+outputs, so the only observables are the four `PD` pairs the MVM itself uses.
+
+### 2.1.4 Counts the host has to cover
+
+| Resource | This build (`N = 4`, `K = 3`, 25 GBd) | Model's next point (`N = 16`, `K = 8`, 40 GBd) |
+|---|---|---|
+| Optical ports on the chip | 24 (12 signal in, 4 LO in, 8 PD out) | 176 (128 signal in, 16 LO in, 32 PD out) |
+| MZM drive pairs | 12 | 128 (`N·K`) |
+| Balanced PD pairs | 4 | 16 (`N`) |
+| Heater channels | 36 | 304 (`2NK + 3N`) |
+| Symbols per second per pair | 25 G | 40 G |
+| Efficiency at that point | 0.92 TOPS/W | 5.19 TOPS/W, model only |
+
+Optical power is not a host responsibility: 4 mW per line of signal comb, LO at +6 dB per
+line, 1.2 W wall-plug at 20 % WPE (§5.7). The host's share of the power table is the RF
+drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the chip's.
+
+### 2.1.5 What this section deliberately leaves open
+
+- No terminal, pad or netlist exists for any of these channels. §6 is the proposed terminal
+  list, and nothing in it is currently simulated or packaged.
+- There is no driver, TIA, ADC, clock or control bus in this repository, so every value in
+  the `TBD` rows above has to come from the host's own specification.
+- This contract says what the host must provide for the *modelled* chip. It does not
+  establish that the optical side reaches those numbers: the core is still the analytic
+  surrogate and the mux, MZM and hybrid are analytic fits (§7).
+- When the grxgpu interface is known, the TBDs belong here, next to the optical port table
+  they pair with — not in §5, which is the per-block photonic parameter set.
+
+---
+
 ## 3. Units and amplitude normalization
 
 | Quantity | Unit | Notes |
@@ -210,9 +338,10 @@ for both. No dispersion model (`dn/dλ`) exists yet.
 | GSG electrode | 6.0 signal, 12.0 grounds at ±18.0 | µm |
 | electro-optic bandwidth | **not modelled** | — |
 
-Bias point: **`V = V_π` on every MZM**, i.e. `sin(π·V/(2V_π)) = 1`, so the solved S-matrix is
-the linear kernel and one layout serves every input vector. The operand is applied as a
-modulation depth around that bias during verification, with `x ∈ [−1, 1]`.
+Evaluation point: **`V = V_π` on every MZM**, i.e. `sin(π·V/(2V_π)) = 1`, so the solved
+S-matrix is the linear kernel and one layout serves every input vector. The operand is
+applied to that matrix as a signed modulation depth during verification, with `x ∈ [−1, 1]`;
+the drive itself swings about the null, `V_drive = (2V_π/π)·arcsin x` (§2.1.1).
 
 Transfer: `sin(πV/(2V_π)) · 10^(−(mod_insertion+taper)/20) · exp(+j2π·n_eff·mod_length/λ)`,
 with the full arm length as `L`. Three consequences a replacement model must not silently
@@ -375,7 +504,9 @@ A model must not present any of these as if the pipeline had them:
   is therefore not separated from the launch: do not quote it as attenuation, and do not explain
   it as guide loss, until a wide-source run exists (see `tidy3d-validation.md` step 3 and
   `notebooks/straight_guide_width_sweep.ipynb`);
-- detector bandwidth, TIA transfer function, ADC quantization beyond `dac_bits`;
+- detector bandwidth, TIA transfer function, ADC quantization: conversion is charged as one
+  combined `electrical_pj_per_symbol` term (0.8 DAC + 1.2 ADC per symbol), and the reported
+  ENOB is read off the link SNR, not from a quantizer;
 - any EM-verified mux, MZM or hybrid: all three are analytic fits.
 
 ---

@@ -118,9 +118,11 @@ def build_chip(
 ) -> LayoutResult:
     """Assemble the full accelerator chip.
 
-    Every MZM is biased at ``V = V_pi`` (unit field transmission) so the solved S-matrix is
-    the linear kernel of the machine; the operand is applied as a signed modulation depth
-    during verification. That keeps one layout valid for every input vector.
+    Every MZM is evaluated at a single point, ``V = V_pi``, where its field transmission is
+    1, so the solved S-matrix is the linear kernel of the machine; the operand is applied as
+    a signed modulation depth during verification. That keeps one layout valid for every
+    input vector. ``V = V_pi`` is that evaluation point -- one end of the drive range -- and
+    not a bias held under the operand: ``weights.drive_voltages`` swings about the null.
 
     Args:
         cfg: build configuration.

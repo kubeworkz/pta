@@ -308,9 +308,11 @@ def mzm_module(cfg, wavelength_um: float | None = None) -> str:
     """Push-pull MZM with the differential drive convention of ``docs/compact-model.md`` §6.
 
     ``V_drive = V(RF_P) - V(RF_N)`` and ``E_out/E_in = sin(pi*V_drive/(2*V_pi)) * loss *
-    exp(+j*phase)``: 0 V is the null, ``V_drive = V_pi`` is the peak the solved kernel uses,
-    and a drive of ``x*V_pi`` gives the odd field ``sin(pi*x/2)`` that carries the operand's
-    sign as a 0/pi phase.
+    exp(+j*phase)``: 0 V is the null, a drive of ``x*V_pi`` gives the odd field
+    ``sin(pi*x/2)`` that carries the operand's sign as a 0/pi phase, and ``x`` spans
+    ``[-1, 1]``, i.e. ``±V_pi``. The solved kernel evaluates the module at the single point
+    ``V_drive = V_pi``, where the field transmission is 1 and only loss and phase remain:
+    that is an evaluation point, not a bias held under the swing.
     """
     wavelength = float(wavelength_um if wavelength_um is not None else cfg.wavelengths_um[0])
     loss = mzm_loss(cfg)
@@ -327,9 +329,11 @@ def mzm_module(cfg, wavelength_um: float | None = None) -> str:
         *_comment(
             "Drive convention (docs/compact-model.md 6): RF_P/RF_N are one differential "
             "pair, V_drive = V(RF_P) - V(RF_N), 50 ohm single-ended reference on each "
-            "terminal. E_out/E_in = sin(pi*V_drive/(2*V_pi)): 0 V is the null, V_drive = "
-            "V_pi is the peak the solved S-matrix was taken at, and an operand x in "
-            "[-1, 1] is a drive of x*V_pi around the null."
+            "terminal. E_out/E_in = sin(pi*V_drive/(2*V_pi)): 0 V is the null, and an "
+            "operand x in [-1, 1] is a drive of x*V_pi around it (+/-V_pi at the ends). "
+            "The solved S-matrix evaluates this module at the one point V_drive = V_pi, "
+            "where the field transmission is 1 and only loss and phase remain; that is "
+            "an evaluation point, not a bias held under the swing."
         ),
         *_comment(
             "Frequency-flat by construction: no electro-optic bandwidth, no chirp and no "
