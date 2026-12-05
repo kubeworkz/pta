@@ -32,7 +32,7 @@ mechanical design, and the foundry's proprietary DRC deck.
 
 ```
 COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform core ──► 180° hybrid ──► balanced PD
-   (12 fibres)      (V=Vπ bias)     (3 rings)       (4×4, 18×20 µm)     ▲
+   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×20 µm)     ▲
                                                                         │
                                               COMB_LO_IN_i (off-chip LO comb)
 ```
