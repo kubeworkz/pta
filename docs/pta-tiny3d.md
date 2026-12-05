@@ -422,7 +422,7 @@ Refining the following pipeline items:
 Switching to **coherent frequency-comb operation** changes the physics of our accelerator in two key ways:
 
 1. **Field-Domain Interference (Amplitude & Phase):** Because all N input lanes share a single phase-locked Kerr or EO frequency comb, optical fields sum **coherently** $(\sum_jS_{ij} E_j)$ inside the freeform core before square-law photodetection.
-2. **Signed Input Vectors** $(x_j \in [-1, 1])$**:** Coherent operation lets you encode **signed** inputs directly into the optical field phase using a push-pull TFLN Mach-Zehnder modulator biased at the null point $(E_{\text{out}} = E_{\text{in}} \sin(\frac{\pi V}{2 V_\pi}))$, eliminating the need for a DC bias offset on the input vector.
+2. **Signed Input Vectors** $(x_j \in [-1, 1])$**:** Coherent operation lets you encode **signed** inputs directly into the optical field phase using a push-pull TFLN Mach-Zehnder modulator driven about the null point $(E_{\text{out}} = E_{\text{in}} \sin(\frac{\pi V}{2 V_\pi}))$, eliminating the need for a DC bias offset on the input vector.
 3. **Homodyne / Balanced Local Oscillator (LO) Detection:** To recover signed outputs $(y_i = \text{Re}\{E_{\text{sig}, i} E_{\text{LO}, i}^*\})$ at the photodetectors, a phase-locked comb reference line (Local Oscillator) is mixed with each output port via a 2 × 2 3 dB directional coupler into a balanced photodiode pair.
 
 ---
