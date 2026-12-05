@@ -471,3 +471,28 @@ the Touchstone files.
   `PD_NEG`: `verify.verify_mvm` and `smodels` both hard-code them.
 - Any change to a sign convention above invalidates the recorded MVM error; re-run the suite
   and re-state the anchor in §8.
+
+---
+
+## 11. Foundry submission: what a shuttle needs, what this build has
+
+A photonic tapeout carries the same *artifacts* as an electronic one (GDSII, a layer map, a
+DRC report, a device list) and almost none of its *sign-off*. This build is shaped like a
+submission but has not been through one; nothing below is a defect in the model, it is the
+distance between a simulated design and a fabbed one.
+
+| Submission item | This build has | The gap |
+|---|---|---|
+| Foundry DRC deck | `drc_core.json`, `drc_chip.json` from homegrown rules: 140 nm core width/gap/opening, 800/250 nm routing, declared-joint spacing | not the foundry deck, and not curve-aware at every rule; a fab run can still fail on shapes these rules pass |
+| Photonic connectivity and device recognition | `layout_manifest.json` carries every block's ports, centres, directions and connections from the PhotonForge circuit solve, with no crossings | no foundry connectivity deck and no device-recognition layer; there is no LVS here — nothing compares a netlist to the artwork, because optical connectivity has no netlist equivalent in the electrical sense |
+| PDK cells and layer map | `pta_chip.gds` is drawn by `layout.py`: SiN core, TFLN slab, heaters, RF pads, device marker | no PDK library cells, no foundry `map` file, no DRC-clean library instances; every device is this repo's own drawing |
+| EM-verified blocks | the freeform core is a reciprocal surrogate and the mux, MZM, hybrid and splitter are `analytic` (§5, §7) | an FDTD/EM solve has to replace each before the numbers mean a mask; `core_smatrix.npz` is the one already wired for a Tidy3D extraction |
+| Optical test structures | none | no ring monitors, no waveguide loss/kerf structures, no grating couplers or alignment marks, so nothing on the die reports what the process did |
+| Seal ring, fill, die frame | none — the GDS is design content only | reticle/MPW frame, seal ring, dummy fill and dicing features are added per shuttle |
+| Device list and layer map for the foundry | `portal_manifest.json` indexes the files with sizes and sha256 | a submission also needs the foundry's own layer-map file and a device list with dimensions per instance |
+
+What *is* in place for a submission: the layout itself (`pta_chip.gds`, `pta_core.gds`), the
+port/connection manifest, the solved chip S-matrix, the MVM verification report (§8) and the
+Touchstone and Verilog-A hand-offs (§3.1, §9). What is not: the foundry's own checks, a
+silicon-verified device library, and the die-level and test-structure content a shuttle
+expects. Treat this document as the interface spec for a model, not as a tapeout checklist.
