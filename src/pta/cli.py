@@ -175,14 +175,21 @@ def _common_parser() -> argparse.ArgumentParser:
 
 
 def _add_process_option(parser: argparse.ArgumentParser) -> None:
-    """``--process``: every command that writes a ``variation`` block takes the same card."""
+    """``--process``: every command that writes a ``variation`` block takes the same card.
+
+    That is every command that runs the pipeline -- ``design``, ``layout``, ``verify``,
+    ``metrics`` and ``all`` -- because each of them writes its own ``metrics.json``. The card
+    reaches only that block: it never moves geometry, DRC or the circuit solve, which is what
+    the help string below says rather than leaving the flag looking like a layout knob.
+    """
     parser.add_argument(
         "--process",
         type=str,
         metavar="PATH",
         help=(
-            "process card for the variation margin (default: configs/process.yaml at the "
-            "repository root, whatever the working directory is)"
+            "process card for the metrics.json variation margin; no effect on the geometry "
+            "(default: configs/process.yaml at the repository root, whatever the working "
+            "directory is)"
         ),
     )
 
@@ -200,9 +207,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "all", help="run every stage and build the portal bundle", parents=[common]
     )
     _add_process_option(all_parser)
-    subparsers.add_parser("design", help="freeform core model and Tidy3D hand-off", parents=[common])
-    subparsers.add_parser("layout", help="assemble the chip, run DRC and export GDSII", parents=[common])
-    subparsers.add_parser("verify", help="circuit-level signed MVM verification", parents=[common])
+    # These three run the whole pipeline, ``metrics.json`` included, so they take the card too.
+    for name, help_text in (
+        ("design", "freeform core model and Tidy3D hand-off"),
+        ("layout", "assemble the chip, run DRC and export GDSII"),
+        ("verify", "circuit-level signed MVM verification"),
+    ):
+        _add_process_option(subparsers.add_parser(name, help=help_text, parents=[common]))
     metrics_parser = subparsers.add_parser("metrics", help="TOPS/W, SNR and ENOB", parents=[common])
     metrics_parser.add_argument("--pareto", action="store_true", help="also run the design sweep")
     _add_process_option(metrics_parser)
@@ -369,13 +380,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     from . import pipeline as pipeline_module
     from . import variation as variation_module
 
-    # The margin's assumptions are a file, so which file is part of the answer. Both commands
-    # that write a ``variation`` block -- ``metrics`` and ``all`` -- take the same card, so one
-    # cannot apply a card the other ignores: an explicit path must exist (a typo is an error,
-    # not a fallback), and the default is the repo's card rather than whatever sits beside the
-    # current directory.
+    # The margin's assumptions are a file, so which file is part of the answer. Every command
+    # that writes a ``variation`` block -- ``design``, ``layout``, ``verify``, ``metrics`` and
+    # ``all``, which all run the pipeline -- takes the same card, so one cannot apply a card
+    # another ignores: an explicit path must exist (a typo is an error, not a fallback), and the
+    # default is the repo's card rather than whatever sits beside the current directory.
     process = None
-    if args.command in ("metrics", "all"):
+    if args.command in ("design", "layout", "verify", "metrics", "all"):
         try:
             process = (
                 variation_module.load_process(args.process)

@@ -390,6 +390,42 @@ def test_all_honours_the_same_process_card(tmp_path, monkeypatch, small_cfg, cap
     assert f"card {revised}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("command", ["design", "layout", "verify"])
+def test_the_build_commands_honour_the_same_process_card(
+    command, tmp_path, monkeypatch, small_cfg, capsys
+):
+    """``design``/``layout``/``verify`` run the pipeline too, so their ``metrics.json`` has a
+    ``variation`` block; a card one command applies and another rejects would be the same
+    asymmetry `pta all` had.
+    """
+    monkeypatch.chdir(tmp_path)
+    config_path = small_cfg.save(tmp_path / "config.yaml")
+    revised = tmp_path / "process.yaml"
+    revised.write_text(
+        PROCESS_PATH.read_text(encoding="utf-8").replace("wg_width_nm: 10.0", "wg_width_nm: 20.0"),
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            command,
+            "--config",
+            str(config_path),
+            "--no-drc",
+            "--out",
+            str(tmp_path / "run"),
+            "--process",
+            str(revised),
+        ]
+    )
+    assert exit_code == 0
+
+    saved = json.loads((tmp_path / "run" / "metrics.json").read_text(encoding="utf-8"))
+    assert saved["variation"]["assumptions"]["source"] == str(revised)
+    assert saved["variation"]["assumptions"]["sigma"]["wg_width_nm"] == 20.0
+    assert f"card {revised}" in capsys.readouterr().out
+
+
 def test_a_missing_explicit_card_is_an_error_not_a_fallback(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
 
