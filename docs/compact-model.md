@@ -244,7 +244,7 @@ change: it moves every chip phase and therefore the recorded MVM error.
 
 Add-drop response `1/(1 + 2j·Δλ/FWHM)` per channel, times the loss and the drop-path phase;
 `CH_IN_k → BUS_OUT` and its transpose only (no through port in the model). Bias point:
-**each ring trimmed onto its comb line at resonance**, 2.5 mW per trimmer. Thermal crosstalk
+**each ring trimmed onto its comb line at resonance**, charged `trim_budget_mw` per trimmer (§5.7). Thermal crosstalk
 between neighbouring rings is **not modelled**; `ring_q` is fixed, so no bias-dependent `Q`.
 
 ### 5.4 180° hybrid (`HOMODYNE_HYBRID`) — status `analytic`
@@ -331,7 +331,7 @@ when those terminals are added; nothing here is currently simulated.
 | Proposed terminal | Block | Quantity | Reference |
 |---|---|---|---|
 | `RF_P`, `RF_N` (or `RF` + `GND`) | MZM | differential drive voltage | electrode midpoint, 50 Ω |
-| `HEAT_RING_{k}` | mux ring | heater power / temperature rise | heater pad, `trim_budget_mw` = 2.5 mW nominal |
+| `HEAT_RING_{k}` | mux ring | heater power / temperature rise | heater pad, `trim_budget_mw` per trimmer |
 | `HEAT_LO` | hybrid | phase-trim power | LO arm pad |
 | `HEAT_LANE_{i}` | route | phase-trim power | lead-in pad |
 
