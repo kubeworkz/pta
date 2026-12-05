@@ -1903,6 +1903,8 @@ Below is a clean, modular Python project structure packaging our entire **Tidy3D
 
 ### Project Directory Layout
 
+These paths are the sketch's proposed layout, not files in this repository.
+
 ```plaintext
 tfln_sin_tensor_accelerator/
 ├── README.md
