@@ -232,7 +232,11 @@ class AcceleratorConfig:
     def save(self, path: str | Path) -> Path:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(yaml.safe_dump(self.to_dict(), sort_keys=False), encoding="utf-8")
+        # newline="\n": configs/pta.yaml is tracked, and Windows text mode would otherwise
+        # rewrite it to CRLF and show a whole-file diff that changes nothing.
+        path.write_text(
+            yaml.safe_dump(self.to_dict(), sort_keys=False), encoding="utf-8", newline="\n"
+        )
         return path
 
 

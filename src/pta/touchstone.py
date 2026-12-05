@@ -109,7 +109,9 @@ def write_line(
 
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(header + rows) + "\n", encoding="utf-8")
+    # newline="\n" keeps the records LF: Windows text mode would rewrite them to CRLF, so
+    # the same S-matrix produced different files here than on Linux.
+    path.write_text("\n".join(header + rows) + "\n", encoding="utf-8", newline="\n")
     return path
 
 
@@ -185,5 +187,6 @@ def export_chip(
         "lines": entries,
     }
     index_path = directory / "touchstone_index.json"
-    index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    # LF for the same reason as the data files beside it.
+    index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8", newline="\n")
     return paths

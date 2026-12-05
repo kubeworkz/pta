@@ -102,7 +102,12 @@ def test_export_writes_one_file_per_line_plus_the_index(tmp_path):
 
     assert [path.name for path in paths] == ["pta_chip_line0_1545nm.s4p", "pta_chip_line1_1555nm.s4p"]
     assert all(path.exists() for path in paths)
-    index = json.loads((source.parent / touchstone.TOUCHSTONE_DIR / "touchstone_index.json").read_text())
+    index_path = source.parent / touchstone.TOUCHSTONE_DIR / "touchstone_index.json"
+    # LF only: Windows text mode would otherwise rewrite every record to CRLF, so the same
+    # S-matrix would produce different bytes here than on Linux.
+    for path in [*paths, index_path]:
+        assert b"\r" not in path.read_bytes(), path.name
+    index = json.loads(index_path.read_text())
     assert index["port_order"] == ports
     assert index["port_count"] == 4
     assert index["reference_resistance_ohm"] is None
