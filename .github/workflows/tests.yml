@@ -15,11 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-
       - name: Install the build tools and the OpenVAF linker
         run: |
           # OpenVAF links its OSDI library with the system linker and fails with
@@ -53,13 +48,9 @@ jobs:
           sudo install -m 755 openvaf /usr/local/bin/openvaf
           openvaf --help | head -3
 
-      - name: Install the package
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: Build the chip S-matrix the network module is checked against
-        run: pta all
+      # Python, the package and the artifacts come from the action both jobs share; the
+      # build tools above are already in place for it.
+      - uses: ./.github/actions/prepare
 
       - name: Verilog-A tests (must not skip)
         shell: bash
@@ -101,19 +92,7 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install the package
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: Build the artifacts the suite reads
-        run: pta all
+      - uses: ./.github/actions/prepare
 
       - name: Whole suite
         shell: bash
