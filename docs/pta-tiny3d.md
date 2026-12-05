@@ -1776,7 +1776,7 @@ def analyze_photonic_accelerator(
     dac_energy_pj_per_sym: float = 0.8,  # High-speed DAC energy per symbol (pJ)
     adc_energy_pj_per_sym: float = 1.2,  # High-speed ADC energy per symbol (pJ)
     heaters_count: int = None,       # Total TiN heaters (rings + LO phase trimmers)
-    power_per_heater_mw: float = 2.5,# Average static heater power (mW)
+    power_per_heater_mw: float = 2.5,# Average static heater power (mW) = trim_budget_mw in configs/pta.yaml
     # 4. Balanced Photodetector & TIA Noise Parameters
     responsivity_aw: float = 0.85,   # Ge/InGaAs photodiode responsivity (A/W)
     tia_noise_pa_sqrt_hz: float = 12.0, # Input-referred TIA current noise (pA / sqrt(Hz))
@@ -2517,7 +2517,7 @@ def evaluate_system_metrics(
     p_laser = (p_sig_w + p_lo_w) / laser_wpe
     p_rf = (N * K) * ((0.35 * cfg.v_pi) ** 2 / 50.0)
     p_dac_adc = (N * K) * (2.0e-12) * sym_rate  # 0.8 pJ DAC + 1.2 pJ ADC
-    p_thermal = (2 * N * K + 3 * N) * 2.5e-3  # mux rings + hybrid LO arms + route lead-ins
+    p_thermal = (2 * N * K + 3 * N) * cfg.trim_budget_mw * 1e-3  # cfg.trim_budget_mw, configs/pta.yaml (mux rings + hybrid LO arms + route lead-ins)
     p_total = p_laser + p_rf + p_dac_adc + p_thermal
 
     # Homodyne SNR & ENOB
@@ -2945,7 +2945,7 @@ def compute_design_point(
         p_rf = (N * K) * (((0.35 * cfg.v_pi) ** 2) / 50.0)
 
     p_dac_adc = (N * K) * (2.0e-12) * sym_rate  # 0.8 pJ DAC + 1.2 pJ ADC, as metrics.py
-    p_thermal = (2 * N * K + 3 * N) * 2.5e-3  # 2.5 mW per TiN trimmer, as metrics.py
+    p_thermal = (2 * N * K + 3 * N) * cfg.trim_budget_mw * 1e-3  # per TiN trimmer, cfg.trim_budget_mw, configs/pta.yaml, as metrics.py
     p_total = p_laser + p_rf + p_dac_adc + p_thermal
 
     # 4. Balanced Homodyne SNR & ENOB
