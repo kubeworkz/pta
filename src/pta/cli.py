@@ -107,6 +107,14 @@ def _print_summary(result) -> None:
     print(f"  throughput      {m['tops']:.1f} TOPS at {m['baud_ghz']:.0f} GBd")
     print(f"  efficiency      {m['tops_per_w']:.2f} TOPS/W  ({m['energy_per_mac_fj']:.1f} fJ/MAC)")
     print(f"  receiver        {m['snr_db']:.1f} dB SNR, {m['enob_bits']:.2f} bits ENOB")
+    margin = m.get("variation")
+    if margin:
+        print(
+            f"  variation       {margin['detuning']['rss_sigma_nm']:.2f} nm 1-sigma, trim p99"
+            f" {margin['tuning']['p99_mw']:.2f} mW, tuned yield"
+            f" {margin['yield']['post_tuning']:.3f}"
+        )
+        print(f"                  card {margin['assumptions']['source']}")
     print("")
     for line in result.verification["lines"]:
         print(
@@ -166,6 +174,19 @@ def _common_parser() -> argparse.ArgumentParser:
     return common
 
 
+def _add_process_option(parser: argparse.ArgumentParser) -> None:
+    """``--process``: every command that writes a ``variation`` block takes the same card."""
+    parser.add_argument(
+        "--process",
+        type=str,
+        metavar="PATH",
+        help=(
+            "process card for the variation margin (default: configs/process.yaml at the "
+            "repository root, whatever the working directory is)"
+        ),
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     common = _common_parser()
     parser = argparse.ArgumentParser(
@@ -175,21 +196,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("all", help="run every stage and build the portal bundle", parents=[common])
+    all_parser = subparsers.add_parser(
+        "all", help="run every stage and build the portal bundle", parents=[common]
+    )
+    _add_process_option(all_parser)
     subparsers.add_parser("design", help="freeform core model and Tidy3D hand-off", parents=[common])
     subparsers.add_parser("layout", help="assemble the chip, run DRC and export GDSII", parents=[common])
     subparsers.add_parser("verify", help="circuit-level signed MVM verification", parents=[common])
     metrics_parser = subparsers.add_parser("metrics", help="TOPS/W, SNR and ENOB", parents=[common])
     metrics_parser.add_argument("--pareto", action="store_true", help="also run the design sweep")
-    metrics_parser.add_argument(
-        "--process",
-        type=str,
-        metavar="PATH",
-        help=(
-            "process card for the variation margin (default: configs/process.yaml at the "
-            "repository root, whatever the working directory is)"
-        ),
-    )
+    _add_process_option(metrics_parser)
     bundle_parser = subparsers.add_parser(
         "bundle", help="package existing artifacts for the portals", parents=[common]
     )
@@ -351,18 +367,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     from . import layout as layout_module
     from . import metrics as metrics_module
     from . import pipeline as pipeline_module
+    from . import variation as variation_module
 
-    if args.command == "metrics":
-        from . import variation as variation_module
-
-        try:
-            port_pads = 0 if core_path is None else pipeline_module.port_pad_count(cfg, core_path)
-        except pipeline_module.CoreIngestError as exc:
-            print(f"pta: error: {exc}", file=sys.stderr)
-            return 1
-        # The margin's assumptions are a file, so which file is part of the answer: an
-        # explicit path must exist (a typo is an error, not a fallback), and the default is
-        # the repo's card rather than whatever sits beside the current directory.
+    # The margin's assumptions are a file, so which file is part of the answer. Both commands
+    # that write a ``variation`` block -- ``metrics`` and ``all`` -- take the same card, so one
+    # cannot apply a card the other ignores: an explicit path must exist (a typo is an error,
+    # not a fallback), and the default is the repo's card rather than whatever sits beside the
+    # current directory.
+    process = None
+    if args.command in ("metrics", "all"):
         try:
             process = (
                 variation_module.load_process(args.process)
@@ -370,6 +383,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else variation_module.default_process()
             )
         except variation_module.ProcessError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+
+    if args.command == "metrics":
+        try:
+            port_pads = 0 if core_path is None else pipeline_module.port_pad_count(cfg, core_path)
+        except pipeline_module.CoreIngestError as exc:
             print(f"pta: error: {exc}", file=sys.stderr)
             return 1
         system = metrics_module.evaluate(cfg, port_pads=port_pads, process=process)
@@ -485,7 +505,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         result = pipeline_module.run_pipeline(
-            cfg, inputs=inputs, core_path=core_path, run_drc=run_drc
+            cfg, inputs=inputs, core_path=core_path, run_drc=run_drc, process=process
         )
     except pipeline_module.CoreIngestError as exc:
         print(f"pta: error: {exc}", file=sys.stderr)

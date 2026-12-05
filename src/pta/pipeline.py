@@ -267,8 +267,13 @@ def run_pipeline(
     inputs: np.ndarray | None = None,
     core_path: str | Path | None = None,
     run_drc: bool = True,
+    process: Any | None = None,
 ) -> PipelineResult:
-    """Run every stage and write the portal-ready artifacts into ``cfg.artifacts_dir``."""
+    """Run every stage and write the portal-ready artifacts into ``cfg.artifacts_dir``.
+
+    ``process`` is the process card the variation margin reads; ``None`` lets the report find
+    the repo's own, so a caller that has no opinion gets the shipped assumptions.
+    """
     pdk.install(cfg)
     artifacts: dict[str, Path] = {}
 
@@ -356,7 +361,7 @@ def run_pipeline(
     verification["core_backend"] = core.backend
     artifacts["verify"] = layout.save_manifest(verification, cfg.path("verify"))
 
-    system = metrics.evaluate(cfg, port_pads=len(port_pads))
+    system = metrics.evaluate(cfg, port_pads=len(port_pads), process=process)
     system["verification"] = {
         "worst_relative_error": verification["worst_relative_error"],
         "passes": verification["passes"],

@@ -264,8 +264,9 @@ efficiency sigma. They are order-of-magnitude placeholders, not EM or fab data, 
 they are a file and not constants -- an EM sweep or a corner lot is a YAML edit, and
 `metrics.json`'s `variation.assumptions.source` records which card produced the numbers. The
 card is resolved next to `src/`, not in the working directory, so `pta metrics` quotes the
-same margin from anywhere; `pta metrics --process PATH` points at another card, and a path
-that does not exist is an error rather than a quiet fallback to the placeholders.
+same margin from anywhere; `pta metrics --process PATH` and `pta all --process PATH` point at
+another card, and a path that does not exist is an error rather than a quiet fallback to the
+placeholders.
 
 ## Repository layout
 
