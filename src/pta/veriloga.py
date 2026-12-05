@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import textwrap
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 import numpy as np
 
@@ -305,6 +305,56 @@ def mzm_module(cfg, wavelength_um: float | None = None) -> str:
     return "\n".join(body)
 
 
+def provenance(cfg, chip_npz: str | Path | None = None) -> dict[str, Any]:
+    """What the modules were generated from, for the bundle's ``portal_manifest.json``.
+
+    Sources only: an ``.osdi`` is one ``openvaf`` build for one platform, so a bundle that
+    carried one would ship a stale binary to every other machine. These numbers let a
+    recipient check a module they compiled against the ``chip_smatrix.npz`` it came from.
+    """
+    from .bundle import sha256  # local: the bundler is the only caller of this function
+
+    source = Path(chip_npz) if chip_npz is not None else cfg.path("chip_npz")
+    if not source.exists():
+        raise VerilogAError(
+            f"chip S-matrix not found: {source} (run `pta layout` or `pta all` first)"
+        )
+    freqs_hz, ports, s_matrix, _ = io.load_smatrix(source)
+    wavelengths_nm = 299792458.0 / np.asarray(freqs_hz, dtype=float) * 1e9
+    lines = int(np.asarray(s_matrix).shape[0])
+    return {
+        "generator": f"python -m pta veriloga (sources under {VERILOGA_DIR}/)",
+        "sources": [
+            f"{VERILOGA_DIR}/{NETWORK_MODULE}.va",
+            f"{VERILOGA_DIR}/{HYBRID_MODULE}.va",
+            f"{VERILOGA_DIR}/{MZM_MODULE}.va",
+        ],
+        "compiled": (
+            "none shipped: an .osdi is one platform's openvaf build, so compile each .va "
+            "where it runs (`openvaf <module>.va`, then `pre_osdi <module>.osdi`)"
+        ),
+        "chip_smatrix": {
+            "file": source.name,
+            "bytes": source.stat().st_size,
+            "sha256": sha256(source),
+            "ports": int(len(ports)),
+            "lines": lines,
+        },
+        "comb_lines_nm": [round(float(value), 3) for value in wavelengths_nm],
+        "network_modules": [f"{NETWORK_MODULE}_l{line}" for line in range(lines)],
+        "parameters": {
+            "v_pi_v": float(cfg.v_pi),
+            "mod_insertion_db": float(cfg.mod_insertion_db),
+            "taper_loss_db": float(cfg.taper_loss_db),
+            "mzm_loss": mzm_loss(cfg),
+            "hybrid_excess_db": float(cfg.hybrid_excess_db),
+            "hybrid_amp": hybrid_coefficients(cfg),
+            "n_eff": float(cfg.n_eff),
+            "mod_length_um": float(cfg.mod_length_um),
+        },
+    }
+
+
 def export(cfg, out_dir: str | Path | None = None, chip_npz: str | Path | None = None) -> list[Path]:
     """Write the network, hybrid and MZM modules; return their paths in that order.
 
@@ -352,4 +402,5 @@ __all__ = [
     "mzm_loss",
     "mzm_module",
     "network_modules",
+    "provenance",
 ]

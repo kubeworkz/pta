@@ -169,6 +169,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="also export the Touchstone files from the existing chip S-matrix and bundle them",
     )
+    bundle_parser.add_argument(
+        "--veriloga",
+        action="store_true",
+        help="also write the Verilog-A sources and bundle them with their provenance",
+    )
     subparsers.add_parser(
         "touchstone",
         help="write one Touchstone S-parameter file per comb line for an external simulator",
@@ -348,7 +353,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"touchstone: {len(exported)} file(s) from {cfg.path('chip_npz')}"
                 f" (optical amplitudes, R 1 placeholder)"
             )
-        path = bundle_module.build_bundle(cfg, files, out_dir=out_dir)
+        manifest_extra = None
+        if args.veriloga:
+            # Sources only, as with --touchstone: the export re-reads chip_smatrix.npz and
+            # writes the three modules, and the manifest records what they came from. An
+            # .osdi is one platform's openvaf build, so it never goes in the zip.
+            from . import veriloga as veriloga_module
+
+            try:
+                modules = veriloga_module.export(cfg)
+                manifest_extra = {"veriloga": veriloga_module.provenance(cfg)}
+            except veriloga_module.VerilogAError as exc:
+                print(f"pta: error: {exc}", file=sys.stderr)
+                return 1
+            files += modules
+            print(
+                f"veriloga: {len(modules)} source(s) from {cfg.path('chip_npz')}"
+                f" (sources only, no .osdi)"
+            )
+        path = bundle_module.build_bundle(
+            cfg, files, manifest_extra=manifest_extra, out_dir=out_dir
+        )
         print(f"bundle: {path}")
         return 0
 

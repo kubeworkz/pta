@@ -17,8 +17,9 @@ from collections import defaultdict
 import numpy as np
 import pytest
 
-from pta import io, smodels, veriloga
+from pta import bundle, io, smodels, veriloga
 from pta.cli import main
+from pta.config import AcceleratorConfig
 
 _FUNCTIONS = {"sin": math.sin, "cos": math.cos, "exp": math.exp, "sqrt": math.sqrt}
 _NODE_REF = re.compile(r"V\((\w+)\)")
@@ -281,12 +282,63 @@ def test_cli_writes_the_modules_beside_the_chip_npz(tmp_path, monkeypatch, capsy
     captured = capsys.readouterr()
     assert "verilog-a       3 file(s)" in captured.out
 
-    # Nothing is bundled: the modules are a hand-off, like the Touchstone files.
+    # Plain ``pta bundle`` leaves them out, like the Touchstone files; ``--veriloga`` is the
+    # opt-in, and the test below covers what that packs.
     assert main(["bundle"]) == 0
     import zipfile
 
     with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
         assert not any(name.startswith("veriloga/") for name in archive.namelist())
+
+
+def test_bundle_veriloga_packs_the_sources_and_their_provenance(tmp_path, monkeypatch, capsys):
+    """``pta bundle --veriloga`` carries the three ``.va`` sources and where they came from.
+
+    Sources only: an ``.osdi``/``.lib``/``.exp`` is one platform's openvaf build, so packing
+    the ones already in ``artifacts/veriloga/`` would ship a stale binary to everyone else.
+    """
+    import json
+    import zipfile
+
+    chip = tmp_path / "artifacts" / "chip_smatrix.npz"
+    _save_chip(
+        chip,
+        ["COMB_LO_IN_0", "PD_POS_0"],
+        np.array([299792458.0 / 1.55e-6, 299792458.0 / 1.555e-6]),
+        np.eye(2, dtype=complex) * 0.9,
+    )
+    directory = tmp_path / "artifacts" / veriloga.VERILOGA_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in ("pta_mzm.osdi", "pta_mzm.lib", "pta_mzm.exp"):
+        (directory / name).write_bytes(b"\x00an older build")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["bundle", "--veriloga"]) == 0
+
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        names = sorted(archive.namelist())
+        mzm = archive.read("veriloga/pta_mzm.va").decode("utf-8")
+    sources = [name for name in names if name.startswith("veriloga/")]
+    assert sources == [
+        "veriloga/pta_chip_network.va",
+        "veriloga/pta_homodyne_hybrid.va",
+        "veriloga/pta_mzm.va",
+    ]
+    assert "module pta_mzm(" in mzm
+    assert not any(name.endswith((".osdi", ".lib", ".exp")) for name in names)
+
+    manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
+    provenance = manifest["veriloga"]
+    assert provenance["sources"] == sources
+    assert provenance["chip_smatrix"]["file"] == "chip_smatrix.npz"
+    assert provenance["chip_smatrix"]["sha256"] == bundle.sha256(chip)
+    assert provenance["network_modules"] == ["pta_chip_network_l0", "pta_chip_network_l1"]
+    assert provenance["parameters"]["v_pi_v"] == pytest.approx(AcceleratorConfig().v_pi)
+    # Every packed file is listed where the zip holds it, so nothing is unaccounted for.
+    listed = [entry["name"] for entry in manifest["files"]]
+    assert sorted(set(names) - set(listed)) == ["README_UPLOAD.md", "portal_manifest.json"]
+    captured = capsys.readouterr()
+    assert "veriloga: 3 source(s)" in captured.out
 
 
 def test_missing_chip_npz_names_the_command_that_writes_it(tmp_path, monkeypatch, capsys):

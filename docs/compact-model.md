@@ -22,7 +22,8 @@ inventing a parameter.
 Source of truth for every number below: `src/pta/config.py` (`AcceleratorConfig`),
 `src/pta/layout.py`, `src/pta/blocks.py`, `src/pta/smodels.py`, `src/pta/core.py`,
 `src/pta/io.py`, `src/pta/verify.py`. If this document and the code disagree, the code is
-right and this document is stale.
+right and this document is stale. §9 is the shortest path from the generated sources to a
+simulated module; §10 covers changes.
 
 ---
 
@@ -387,7 +388,69 @@ core transpose, hybrid `±1`, lane trim, LO lock). A model that gets port order 
 
 ---
 
-## 9. Change rules
+## 9. Recipient quick start
+
+The three modules are generated, never transcribed, so the shortest path from a checkout to
+a simulated module is three commands:
+
+```bash
+python -m pta veriloga                              # artifacts/veriloga/*.va
+openvaf artifacts/veriloga/pta_homodyne_hybrid.va   # -> pta_homodyne_hybrid.osdi
+ngspice -b netlist.sp                               # netlist starts with `pre_osdi ...`
+```
+
+| Module | Instances | What it is |
+|---|---|---|
+| `pta_chip_network_l{0..K-1}` | one per comb line | that line's stored `S[PD_*, COMB_*]`, verbatim |
+| `pta_homodyne_hybrid` | one per lane | `PD_POS = (SIG+LO)/√2`, `PD_NEG = (SIG−LO)/√2`, with `hybrid_excess_db` |
+| `pta_mzm` | one per lane per line | push-pull sine drive, `V_drive = V(RF_P) − V(RF_N)`, `V_π` from the config |
+
+**Compile on the machine that runs it.** `openvaf` writes an `.osdi` for its own platform,
+so nothing here ships one; on Windows the system linker has to be reachable (`link.exe` on
+`PATH`, `msvcrt.lib` on `LIB`). `ngspice` loads it with `pre_osdi <path>.osdi` before the
+netlist is parsed, as `tests/veriloga_smoke.sp` does.
+
+**Netlist contract.**
+
+- Every optical port is the electrical node pair `<port>_re`/`<port>_im`, holding a complex
+  field ratio at the port plane (`|a|²` in W). It is not a 50 Ω interface and must not be
+  terminated as one; the node units are a placeholder, as `R 1` is in the Touchstone export.
+- The network modules force only `PD_*`, because the photodiodes terminate them. Drive the
+  `COMB_SIG_IN_i_k` and `COMB_LO_IN_i` pairs with sources, and ground every pair you do not
+  drive: 0 V is an unexcited input, and an unconnected node is not the same thing.
+- Instance the network module for the line you want; each carries one comb line's numbers
+  and a matching `lambda_um` default. In the 24-port case that is `P = 24` node pairs.
+- The reverse elements (`PD_*` back into `COMB_*`, `SIG_IN`, `LO_IN`) are not emitted,
+  because a terminated detector launches nothing. What is emitted is the stored matrix, not
+  its transpose or conjugate.
+- `pta_mzm` takes a differential drive: 0 V is the null and `V_π` is the peak the solved
+  kernel is taken at, so an operand `x ∈ [−1, 1]` is a drive of `x·V_π` about the null (§6).
+- `pta_homodyne_hybrid` follows the same rule: `SIG_IN` and `LO_IN` are driven, `PD_POS` and
+  `PD_NEG` are forced, and subtracting the two photocurrents gives `2·Re(E_sig·conj(E_lo))`.
+
+**Golden numbers.** `chip_smatrix.npz` is the reference: `(K, P, P)` indexed `[line, out, in]`,
+with the port order in `ports`, so a netlist or an extracted S-matrix can be compared without
+re-deriving the conventions. §8 lists the anchors and tolerances; `verification.json` and
+`metrics.json` hold the reported values. `tests/test_veriloga.py` reproduces the module
+equations numerically on a machine with no simulator, and `tests/test_veriloga_smoke.py`
+compiles all three and simulates the hybrid and the 24-port network when `openvaf` and
+`ngspice` are installed.
+
+**What is not modelled.** No electrical or thermal terminal beyond the MZM's `RF_P`/`RF_N`:
+§6 says what a heater model needs before one is emitted. None of §7 either — no bandwidth or
+dispersion, no chirp or bias-dependent `V_π`, no detector bandwidth or TIA, and no
+EM-verified mux, MZM or hybrid, all three of which are analytic fits. A module that promises
+any of these is wrong, not newer.
+
+The bundle is optional. `pta bundle --veriloga` packs the three sources under `veriloga/` in
+`dist/pta_portal_bundle.zip` and records what they came from in `portal_manifest.json`: the
+`chip_smatrix.npz` name, size and sha256, the comb lines, the network module names, and the
+constants baked into the modules. Plain `pta bundle` and `pta all` leave them out, as they do
+the Touchstone files.
+
+---
+
+## 10. Change rules
 
 - Adding a port means bumping `P` in `chip_smatrix.npz` and updating §2 in the same commit;
   the `ports` array is the authority, and `verify.chip_s_matrix` keys by it.

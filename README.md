@@ -45,6 +45,7 @@ pta design --set N=8 --set wavelengths_um=[1.54,1.55,1.56,1.57]
 pta layout && pta verify && pta metrics
 pta bundle                   # repackage existing artifacts
 pta bundle --touchstone      # repackage, exporting and bundling the Touchstone files too
+pta bundle --veriloga        # repackage, bundling the Verilog-A sources and their provenance
 pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
 pta veriloga                 # Verilog-A network, hybrid and MZM modules (no solve; OSDI)
 pytest                       # regression suite
@@ -180,17 +181,17 @@ group index from the phase slope.
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
 | `tidy3d/tidy3d_verify_in*.json` | Tidy3D | Forward 3D FDTD of the core, one per input port |
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |
-| `veriloga/*.va` | any OSDI simulator (openvaf + ngspice) | Chip network (one module per line), homodyne hybrid, push-pull MZM. Written by `pta veriloga`, not `pta all`, and not bundled |
+| `veriloga/*.va` | any OSDI simulator (openvaf + ngspice) | Chip network (one module per line), homodyne hybrid, push-pull MZM. Written by `pta veriloga`, not `pta all`; in the bundle only with `--veriloga`, as sources |
 | `portal_manifest.json`, `README_UPLOAD.md` | both | File index (size and sha256 per file) plus upload checklist and build summary (including `port_pads`) |
 
-The zip keeps `tidy3d/` and `touchstone/` as folders, so each `files` entry in
+The zip keeps `tidy3d/`, `touchstone/` and `veriloga/` as folders, so each `files` entry in
 `portal_manifest.json` gives a file's whole path inside the archive
 (`tidy3d/tidy3d_verify_in0.json`, `touchstone/pta_chip_line0_1545nm.s24p`); artifacts that
 sit directly under `artifacts/` keep their plain names. The manifest declares
 `schema: pta.portal_bundle.v1`, the version in which `name` means that archive path.
 
 `touchstone/` and `veriloga/` are the exceptions in this table: `pta all` writes neither, and
-the bundle only carries `touchstone/` when asked. `pta touchstone` converts an existing
+the bundle only carries them when asked (`--touchstone`, `--veriloga`). `pta touchstone` converts an existing
 `chip_smatrix.npz` into per-line files, so it re-reads a result instead of solving anything and
 spends no solve credits -- run `pta all` first, then export. Add `--touchstone` to `pta bundle`
 to run that export and pack the files (plus `touchstone_index.json`) into
@@ -219,6 +220,12 @@ the emitted equations and compares them against `smodels` and `chip_smatrix.npz`
 numbers are covered on a machine without a simulator. The network modules drive only the
 `PD_*` nodes, because the photodiodes terminate them; drive the `COMB_*_IN` pairs and ground
 the ones you leave idle.
+
+`pta bundle --veriloga` packs the three `.va` files under `veriloga/` and records their
+provenance in `portal_manifest.json` (the `chip_smatrix.npz` name, size and sha256, the comb
+lines, the network module names and the constants baked into the modules). It never packs an
+`.osdi`, `.lib` or `.exp`: those are one platform's openvaf build, so they go stale on any
+other machine — compile the sources where you run them.
 
 ## What is verified vs modelled
 
