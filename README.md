@@ -268,11 +268,12 @@ mask. `layout_manifest.json`'s `core_backend` records the raw backend either way
 ## Configuration
 
 `configs/pta.yaml` holds the golden-build values; every field of `AcceleratorConfig` can be
-overridden with `--set`. Key knobs: `N`, `wavelengths_um`, `mod_length_um`,
-`v_pi_l` (V·cm), `ring_q`, `ring_radius_um`, `baud_ghz`, `laser_mw_per_line`, `lo_boost_db`,
-`alpha_scale`, `trim_budget_mw` (power per TiN trimmer), and the DRC rules (`drc_min_width`,
-`drc_min_gap`, `drc_freeform_um`). DAC resolution is not among them: there is no `dac_bits`
-field to set, and §2.1.1 of `docs/compact-model.md` leaves it TBD for the host.
+overridden with `--set`. Key knobs: `N`, `wavelengths_um`, `mod_length_mm` (mm; the
+`mod_length_um` the model quotes is derived from it), `v_pi_l` (V·cm), `ring_q`,
+`ring_radius_um`, `baud_ghz`, `laser_mw_per_line`, `lo_boost_db`, `alpha_scale`,
+`trim_budget_mw` (power per TiN trimmer), and the DRC rules (`drc_min_width`, `drc_min_gap`,
+`drc_freeform_um`). DAC resolution is not among them: there is no `dac_bits` field to set, and
+§2.1.1 of `docs/compact-model.md` leaves it TBD for the host.
 
 `configs/process.yaml` holds the process card the variation margin reads: four effective-index
 sensitivities (per µm of geometry, per K) and the six 1σ tolerances plus the trimmer's
