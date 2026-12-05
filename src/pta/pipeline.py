@@ -12,6 +12,7 @@ import numpy as np
 
 from . import blocks, core as core_module, drc, io, layout, metrics, pdk, polygons, smodels, t3d, verify
 from .config import AcceleratorConfig
+from .variation import Process
 
 
 class CoreIngestError(ValueError):
@@ -267,7 +268,7 @@ def run_pipeline(
     inputs: np.ndarray | None = None,
     core_path: str | Path | None = None,
     run_drc: bool = True,
-    process: Any | None = None,
+    process: Process | None = None,
 ) -> PipelineResult:
     """Run every stage and write the portal-ready artifacts into ``cfg.artifacts_dir``.
 
