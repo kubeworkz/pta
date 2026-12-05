@@ -49,6 +49,7 @@ pta bundle --veriloga        # repackage, bundling the Verilog-A sources and the
 pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
 pta veriloga                 # Verilog-A network, hybrid and MZM modules (no solve; OSDI)
 pta veriloga --compile       # the same modules, compiled with openvaf, source hash recorded
+pta host-interface           # the electrical contract the host die must provide (JSON, no solve)
 pytest                       # regression suite
 ```
 

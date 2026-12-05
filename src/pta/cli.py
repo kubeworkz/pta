@@ -287,6 +287,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="output core npz (default: artifacts/core_smatrix.npz)",
     )
 
+    subparsers.add_parser(
+        "host-interface",
+        help="write the electrical contract the host die must provide, as JSON",
+        parents=[common],
+    )
+
     args = parser.parse_args(argv)
     try:
         overrides = _parse_overrides(getattr(args, "set", None))
@@ -512,6 +518,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             f" (OSDI: compile with openvaf, load with pre_osdi in ngspice)"
         )
         _warn_stale_veriloga(Path(modules[0]).parent)
+        return 0
+
+    if args.command == "host-interface":
+        # The contract is read back from the file that was just written, so what the
+        # command prints is what the host will parse, not a second computation.
+        from . import host_interface as host_interface_module
+
+        try:
+            path = host_interface_module.export(cfg)
+        except host_interface_module.HostInterfaceError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        counts = payload["counts"]
+        print(f"  {path}")
+        print(
+            f"\n  host interface  {counts['mzm_pairs']} MZM pairs, {counts['pd_pairs']} PD pairs,"
+            f" {counts['heater_channels']} heaters, {counts['optical_ports']} optical ports"
+            f" | {len(payload['tbd'])} TBD (null, not guessed)"
+        )
         return 0
 
     try:

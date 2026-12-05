@@ -205,6 +205,10 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
   surrogate and the mux, MZM and hybrid are analytic fits (§7).
 - When the grxgpu interface is known, the TBDs belong here, next to the optical port table
   they pair with — not in §5, which is the per-block photonic parameter set.
+- `pta host-interface` writes this subsection as `artifacts/host_interface.json` (schema
+  `pta-host-interface/1`): every value is read from the configuration and the layout
+  manifest, and each `TBD` row above is emitted as a `null` with its reason, so the file
+  carries no number this section does not.
 
 ---
 

@@ -35,6 +35,7 @@ ARTIFACTS = {
     "layout": "layout_manifest.json",
     "verify": "verification.json",
     "metrics": "metrics.json",
+    "host_interface": "host_interface.json",
     "metrics_pareto": "metrics_pareto.json",
     "drc_core": "drc_core.json",
     "drc_chip": "drc_chip.json",
