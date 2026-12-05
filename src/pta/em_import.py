@@ -276,7 +276,9 @@ def extract_monitor_amplitudes(
 
     ``sim_data`` is the :class:`tidy3d.SimulationData` of one ``tidy3d_verify_in<i>``
     simulation. The ``out_0..out_{N-1}`` mode monitors carry the transmission into each
-    output; the forward direction is ``"+"`` for monitors on the output facet.
+    output; the forward direction is ``"+"`` for the output monitors, which sit inside the
+    guide rather than on a facet -- the strip ends in cladding about 1.2 um short of the PML,
+    so nothing in the volume meets air.
     """
     amplitudes = np.zeros((cfg.K, cfg.N), dtype=complex)
     for out_index in range(cfg.N):
