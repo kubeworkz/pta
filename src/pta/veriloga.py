@@ -333,7 +333,9 @@ def export(cfg, out_dir: str | Path | None = None, chip_npz: str | Path | None =
     paths = []
     for filename, text in written:
         path = directory / filename
-        path.write_text(text, encoding="utf-8")
+        # newline="\n" keeps the bytes identical on every platform: the default rewrites
+        # every line break to CRLF on Windows, so the same config produced different files.
+        path.write_text(text, encoding="utf-8", newline="\n")
         paths.append(path)
     return paths
 

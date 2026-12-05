@@ -274,6 +274,10 @@ def test_cli_writes_the_modules_beside_the_chip_npz(tmp_path, monkeypatch, capsy
     text = (directory / "pta_chip_network.va").read_text(encoding="utf-8")
     assert "module pta_chip_network_l0(" in text
     assert "module pta_chip_network_l1(" in text
+    # LF everywhere: Windows text mode would otherwise rewrite each break to CRLF, and the
+    # same config has to produce the same bytes on Windows and Linux.
+    for path in directory.glob("*.va"):
+        assert b"\r" not in path.read_bytes(), path.name
     captured = capsys.readouterr()
     assert "verilog-a       3 file(s)" in captured.out
 
