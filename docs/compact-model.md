@@ -300,7 +300,7 @@ the route joints are ideal butt joints.
 
 ---
 
-## 5. Per-block parameter set and bias points
+## 5. Per-block parameter set and evaluation points
 
 Golden-build values from `configs/pta.yaml`. `N = 4`, `K = 3`, comb `1545 / 1550 / 1555 nm`,
 `25 GBd`. Status values are the `status` field the layout manifest writes.
@@ -314,7 +314,7 @@ Golden-build values from `configs/pta.yaml`. `N = 4`, `K = 3`, comb `1545 / 1550
 | `waveguide_loss_db_cm` | 0.30 | dB/cm |
 | physical length | from `path.length()` per route | µm |
 | heater | 2.4 µm wide TiN over 80 % of the 60 µm lead-in | µm |
-| bias point | heater at nominal power, no phase target of its own | — |
+| evaluation point | heater at nominal power, no phase target of its own | — |
 
 Transfer: `10^(−0.30·L·1e-4/10) · exp(+j2π·n_eff·L/λ)`; 20 routes, none crossing.
 
@@ -372,7 +372,7 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | heater | 16.8 × 2.4 µm TiN per ring | µm |
 
 Add-drop response `1/(1 + 2j·Δλ/FWHM)` per channel, times the loss and the drop-path phase;
-`CH_IN_k → BUS_OUT` and its transpose only (no through port in the model). Bias point:
+`CH_IN_k → BUS_OUT` and its transpose only (no through port in the model). Evaluation point:
 **each ring trimmed onto its comb line at resonance**, charged `trim_budget_mw` per trimmer (§5.7). Thermal crosstalk
 between neighbouring rings is **not modelled**; `ring_q` is fixed, so no bias-dependent `Q`.
 
@@ -387,7 +387,7 @@ between neighbouring rings is **not modelled**; `ring_q` is fixed, so no bias-de
 | LO-arm heater | 20.0 × 2.4 µm | µm |
 | `LO` level | `lo_boost_db = +6.0` above the signal per line | dB |
 
-Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. Bias point:
+Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. Evaluation point:
 **LO lock** per line and output, as in §4.
 
 ### 5.5 Freeform core (`FREEFORM_CORE`) — status follows `core_backend`
@@ -407,7 +407,7 @@ Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. 
 | reciprocity / passivity | `S = Sᵀ`, `‖S‖₂ = 0.45` | — |
 
 Ports: `IN_0..IN_3` at `x = −(9 + 1.5) = −10.5`, `OUT_0..OUT_3` at `+10.5`, `y = (i − 1.5)·4.0`
-= `−6, −2, +2, +6`. Bias point: none, the core is passive.
+= `−6, −2, +2, +6`. Evaluation point: none, the core is passive.
 
 Status mapping, applied by `layout.core_status(core.backend)`:
 
