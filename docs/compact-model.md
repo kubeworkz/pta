@@ -106,7 +106,7 @@ number.
 | Peak differential | ±5.0 V (`x = ±1`), i.e. 10 V peak-to-peak | same |
 | Slope at null | 3.18 V per unit `x` (`2V_π/π`); the map is not linear | derived |
 | RF power in the model | 1.75 V rms per pair (`0.35·V_π`) → 61 mW into 50 Ω, 0.735 W for 12 | `metrics.evaluate` |
-| Reference impedance | 50 Ω single-ended on each terminal | `rf_termination_ohm`, Verilog-A header |
+| Reference impedance | 50 Ω single-ended on each terminal | `rf_termination_ohm`, `metrics.LinkParameters` |
 | Electrode | 5 mm GSG travelling wave, 6 µm signal / 12 µm grounds at ±18 µm | §5.2 |
 | Sample rate | 25 GS/s per pair (25 GBd, 40 ps per symbol), all 12 on the same symbol | `baud_ghz` |
 | DAC resolution | **TBD** — no `dac_bits` field exists; 0.8 pJ/symbol of DAC conversion is charged | — |
@@ -163,7 +163,7 @@ here; the choice is the host's.
 | Parameter | Value | Where |
 |---|---|---|
 | Channels | 36 = `2NK + 3N` | `metrics.evaluate`, `heater_count` |
-| Breakdown | 12 mux-ring, 4 hybrid LO-arm, 20 route lead-in | `layout.build` draws `NK + N + N(K+2)` shapes on `(10,0)` |
+| Breakdown | 12 mux-ring, 4 hybrid LO-arm, 20 route lead-in | `layout.build_chip` draws `NK + N + N(K+2)` shapes on `(10,0)` |
 | Power per channel | `trim_budget_mw` = 2.5 mW | `configs/pta.yaml` |
 | Total | 90 mW (`power_w.thermal_tuning` = 0.09 W) | `metrics.json` |
 | Efficiency | π per 2.5 mW nominal, 5 % 1σ — an assumption | `variation.HEATER_MW_PER_PI` |
