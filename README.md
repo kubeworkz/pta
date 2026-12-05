@@ -173,6 +173,12 @@ is the test that would separate them: it solves the cross-section at several mon
 and predicts what a wide-source run reads. It needs `tidy3d >= 2.10`; the mode-solver half
 runs without an account, and the FDTD half is the part that costs credits.
 
+`notebooks/inverse_design_multi_two_line.ipynb` builds the runner's `InverseDesignMulti`
+problem at a size that fits a budget — two comb lines, two ports, one shared density — and
+stops before any solve: it assembles the jobs, checks that each one is uploadable and prices
+an epoch, so the shape of what `run_design_submit_v8.py` submits can be inspected without
+spending credits.
+
 ## Artifacts (`artifacts/`, zipped into `dist/pta_portal_bundle.zip`)
 
 | File | Portal | Contents |
