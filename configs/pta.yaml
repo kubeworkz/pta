@@ -25,6 +25,8 @@ port_pitch: 4.0
 stub_len: 1.5
 stub_landing_max_um: 6.0    # surrogate fill: how far an access stub may run to find an island
 stub_landing_em_max_um: 0.6 # ingested Tidy3D core: a real design must meet its port here
+port_pad_depth_um: 0.30     # fill in front of a port the pattern does not reach
+port_pad_margin_um: 0.02    # margin around that pad, one freeform feature of taper either side
 dl_opt: 0.040               # 40 nm adjoint grid, 20 nm for verification
 feature_sigma_um: 0.500     # correlation length of the surrogate freeform fill (above the 140 nm rule)
 core_loss_db: 0.35          # estimated propagation + scattering loss of the core

@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import yaml
 
 from pta.config import AcceleratorConfig, load_config
+
+#: The curated config the pipeline ships with: comments, alignment, flow-style lists.
+CURATED = Path(__file__).resolve().parents[1] / "configs" / "pta.yaml"
+
+
+def _copy_curated(tmp_path: Path) -> Path:
+    path = tmp_path / "pta.yaml"
+    path.write_text(CURATED.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    return path
 
 
 def test_golden_build_dimensions(cfg):
@@ -51,6 +62,52 @@ def test_yaml_round_trip(cfg, tmp_path):
     loaded = load_config(path)
     assert loaded.to_dict() == cfg.to_dict()
     assert yaml.safe_load(path.read_text())["layers"]["sin_core"] == [1, 0]
+
+
+def test_save_leaves_a_matching_file_byte_for_byte(tmp_path):
+    """Saving the curated config it was loaded from must not rewrite a single byte."""
+    path = _copy_curated(tmp_path)
+    before = path.read_bytes()
+
+    load_config(path).save(path)
+
+    assert path.read_bytes() == before
+
+
+def test_save_refuses_to_rewrite_a_file_with_different_values(tmp_path):
+    """The curated file is hand-edited text: a disagreeing save must not replace it."""
+    path = _copy_curated(tmp_path)
+    before = path.read_bytes()
+
+    with pytest.raises(FileExistsError, match=r"values differ for N, t_sin"):
+        load_config(path).with_overrides(N=8, t_sin=0.25).save(path)
+
+    assert path.read_bytes() == before
+
+
+def test_save_reports_a_key_the_config_no_longer_has(tmp_path):
+    """A stale key makes the file unloadable, so the refusal names it rather than dropping it."""
+    path = _copy_curated(tmp_path)
+    text = path.read_text(encoding="utf-8").replace("seed: 7\n", "seed: 7\nold_knob: 3\n")
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+    with pytest.raises(FileExistsError, match=r"unknown keys old_knob"):
+        AcceleratorConfig().save(path)
+
+    assert "old_knob" in path.read_text(encoding="utf-8")
+
+
+def test_save_overwrites_a_differing_file_when_asked(tmp_path):
+    """``overwrite=True`` is the opt-in that replaces the file with a plain dump."""
+    path = _copy_curated(tmp_path)
+
+    load_config(path).with_overrides(N=8, t_sin=0.25).save(path, overwrite=True)
+
+    reloaded = load_config(path)
+    assert reloaded.N == 8 and reloaded.t_sin == 0.25
+    text = path.read_text(encoding="utf-8")
+    assert "\r" not in text
+    assert not any(line.lstrip().startswith("#") for line in text.splitlines())
 
 
 def test_defaults_are_independent():

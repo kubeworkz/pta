@@ -229,13 +229,36 @@ class AcceleratorConfig:
             out[item.name] = value
         return out
 
-    def save(self, path: str | Path) -> Path:
+    def save(self, path: str | Path, *, overwrite: bool = False) -> Path:
+        """Write the config to ``path`` without disturbing a hand-edited file.
+
+        A file that already holds these values is not written at all, so saving the curated
+        ``configs/pta.yaml`` leaves it byte-for-byte unchanged. A file whose values differ
+        is refused rather than rewritten: the file is curated text, and replacing it would
+        drop its comments and formatting. Pass ``overwrite=True`` to replace it with a
+        plain dump anyway.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        desired = self.to_dict()
+        if path.exists() and not overwrite:
+            loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if not isinstance(loaded, dict):
+                raise ValueError(f"{path} must contain a YAML mapping")
+            if loaded == desired:
+                return path
+            changed = sorted(k for k in desired if k not in loaded or loaded[k] != desired[k])
+            stale = sorted(set(loaded) - set(desired))
+            detail = [f"values differ for {', '.join(changed)}"] if changed else []
+            if stale:
+                detail.append(f"unknown keys {', '.join(stale)}")
+            raise FileExistsError(
+                f"{path}: {'; '.join(detail)}; pass overwrite=True to replace a hand-edited file"
+            )
         # newline="\n": configs/pta.yaml is tracked, and Windows text mode would otherwise
         # rewrite it to CRLF and show a whole-file diff that changes nothing.
         path.write_text(
-            yaml.safe_dump(self.to_dict(), sort_keys=False), encoding="utf-8", newline="\n"
+            yaml.safe_dump(desired, sort_keys=False), encoding="utf-8", newline="\n"
         )
         return path
 
