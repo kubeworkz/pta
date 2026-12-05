@@ -252,18 +252,25 @@ def folded_fraction(z: float) -> float:
 
 def report(
     cfg: AcceleratorConfig,
-    heater_mw: float = 2.5,
+    heater_mw: float | None = None,
     process: Process | None = None,
     variation: Variation | None = None,
+    budget_source: str = "caller-supplied budget",
 ) -> dict[str, Any]:
     """Nominal-point-relative margin: detuning, trim power and yield, all in closed form.
 
-    ``heater_mw`` is the power the build already budgets per trimmer; the yield is the
-    probability that the worst line can be pulled back inside :data:`WINDOW_FWHM` of a
-    linewidth for no more than that budget, derated by the trimmer efficiency 1 sigma.
-    ``variation`` overrides the card's tolerance block, which is what the tests do.
+    ``heater_mw`` is the power the design budgets per trimmer, and ``None`` means the
+    configuration's ``trim_budget_mw`` -- the same number the energy model charges, so the
+    table and the margin cannot disagree; ``budget_source`` is echoed so the report says
+    which of the two it used. The yield is the probability that the worst line can be pulled
+    back inside :data:`WINDOW_FWHM` of a linewidth for no more than that budget, derated by
+    the trimmer efficiency 1 sigma. ``variation`` overrides the card's tolerance block, which
+    is what the tests do.
     """
     process = process or default_process()
+    if heater_mw is None:
+        heater_mw = cfg.trim_budget_mw
+        budget_source = "configuration: trim_budget_mw"
     if variation is not None:
         process = replace(process, tolerance=variation)
     tolerance = process.tolerance
@@ -339,6 +346,7 @@ def report(
         },
         "tuning": {
             "budget_mw": budget,
+            "budget_source": budget_source,
             "budget_effective_mw": effective,
             "mw_per_nm": mw_per_nm,
             "p50_mw": trim_p50,

@@ -219,6 +219,36 @@ def test_yield_and_percentiles_are_the_closed_form(cfg):
     assert metrics.evaluate(cfg)["variation"] == metrics.evaluate(cfg)["variation"]
 
 
+def test_the_trim_budget_is_a_configuration_field(cfg):
+    """One number for the energy table and for the margin, and the report says where it came
+    from. The layout draws heaters at nominal geometry and reads none of this.
+    """
+    assert cfg.trim_budget_mw == 2.5
+    assert metrics.link_parameters(cfg).heater_mw == cfg.trim_budget_mw
+
+    heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
+    shipped = metrics.evaluate(cfg)
+    generous = metrics.evaluate(cfg.with_overrides(trim_budget_mw=5.0))
+
+    assert shipped["power_w"]["thermal_tuning"] == pytest.approx(heaters * 2.5e-3)
+    assert generous["power_w"]["thermal_tuning"] == pytest.approx(heaters * 5.0e-3)
+    tuning = shipped["variation"]["tuning"]
+    assert tuning["budget_mw"] == 2.5
+    assert tuning["budget_source"] == "configuration: trim_budget_mw"
+    assert generous["variation"]["tuning"]["budget_mw"] == 5.0
+    # A bigger budget is a better tuned yield: the margin reads the same field the table does.
+    assert (
+        generous["variation"]["yield"]["post_tuning"]
+        > shipped["variation"]["yield"]["post_tuning"]
+    )
+    # An explicit budget is still honoured, but the report no longer claims the configuration.
+    assert variation.report(cfg, heater_mw=5.0)["tuning"]["budget_source"] == (
+        "caller-supplied budget"
+    )
+    with pytest.raises(ValueError, match="trim_budget_mw"):
+        cfg.with_overrides(trim_budget_mw=0.0).validate()
+
+
 def test_pareto_sweep_skips_the_margin(cfg):
     """A sweep is thousands of design points; one margin report is the deliverable."""
     points = metrics.pareto_sweep(cfg, sizes=(4,), channels=(3,), laser_mw=(4.0,))

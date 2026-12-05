@@ -29,9 +29,11 @@ class LinkParameters:
     laser_wpe: float
     tia_noise_pa_sqrt_hz: float
     responsivity: float
+    #: Per-trimmer power, charged in the power table and judged in the margin. No default:
+    #: the build configuration's ``trim_budget_mw`` is the one place that decides it.
+    heater_mw: float
     cmrr_db: float = 25.0
     electrical_pj_per_symbol: float = 2.0  # 0.8 pJ DAC + 1.2 pJ ADC
-    heater_mw: float = 2.5
     rf_termination_ohm: float = 50.0
 
 
@@ -43,6 +45,7 @@ def link_parameters(cfg: AcceleratorConfig) -> LinkParameters:
         laser_wpe=cfg.laser_wpe,
         tia_noise_pa_sqrt_hz=cfg.tia_noise_pa_sqrt_hz,
         responsivity=cfg.responsivity,
+        heater_mw=cfg.trim_budget_mw,
     )
 
 
@@ -116,12 +119,24 @@ def evaluate(
     if variation is not False:
         # A Process carries its own tolerances; passing a bare Variation overrides them, and
         # with neither the report falls back to the card on disk (configs/process.yaml).
+        # The budget is the configuration's, unless a caller handed in its own link model.
+        budget_source = (
+            "configuration: trim_budget_mw"
+            if link.heater_mw == cfg.trim_budget_mw
+            else "LinkParameters.heater_mw"
+        )
         if isinstance(variation, Variation):
             report = variation_module.report(
-                cfg, heater_mw=link.heater_mw, process=process, variation=variation
+                cfg,
+                heater_mw=link.heater_mw,
+                process=process,
+                variation=variation,
+                budget_source=budget_source,
             )
         else:
-            report = variation_module.report(cfg, heater_mw=link.heater_mw, process=process)
+            report = variation_module.report(
+                cfg, heater_mw=link.heater_mw, process=process, budget_source=budget_source
+            )
 
     metrics = {
         "N": n,

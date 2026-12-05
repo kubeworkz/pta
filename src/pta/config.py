@@ -121,6 +121,12 @@ class AcceleratorConfig:
     tia_noise_pa_sqrt_hz: float = 12.0
     rin_db_hz: float = -145.0
     temperature_k: float = 300.0
+    #: Power the design spends on one TiN trimmer. The layout draws the heaters at nominal
+    #: geometry and never reads this; the energy model charges it and the variation margin
+    #: judges yield against it, so the power table and the margin cannot disagree about what
+    #: a trimmer is allowed to burn. The π-per-mW efficiency is a separate assumption and
+    #: lives in the process card.
+    trim_budget_mw: float = 2.5
 
     # Output
     artifacts_dir: Path = Path("artifacts")
@@ -200,6 +206,8 @@ class AcceleratorConfig:
             raise ValueError("drc_min_width must not exceed the waveguide width")
         if self.port_pad_depth_um < 0.0 or self.port_pad_margin_um < 0.0:
             raise ValueError("port pad depth and margin must not be negative")
+        if self.trim_budget_mw <= 0.0:
+            raise ValueError("trim_budget_mw must be positive")
 
     def with_overrides(self, **changes: Any) -> "AcceleratorConfig":
         """Return a copy with validated overrides applied."""

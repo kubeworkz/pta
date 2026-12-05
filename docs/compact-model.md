@@ -314,7 +314,7 @@ revision (LO arrives per hybrid from off chip), so it is outside the chip netlis
 | `electrical_pj_per_symbol` | 2.0 (0.8 DAC + 1.2 ADC) | pJ/symbol |
 | `baud_ghz` | 25.0 | GBd |
 | `temperature_k` | 300 | K |
-| heaters | `2NK + 3N = 36` at 2.5 mW | — |
+| `trim_budget_mw` | 2.5 per trimmer, `2NK + 3N = 36` heaters | mW |
 
 The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR_dB −
 1.76)/6.02`. Detector bandwidth is `0.75·symbol_rate`, an assumption, not a measurement.
@@ -331,7 +331,7 @@ when those terminals are added; nothing here is currently simulated.
 | Proposed terminal | Block | Quantity | Reference |
 |---|---|---|---|
 | `RF_P`, `RF_N` (or `RF` + `GND`) | MZM | differential drive voltage | electrode midpoint, 50 Ω |
-| `HEAT_RING_{k}` | mux ring | heater power / temperature rise | heater pad, `2.5 mW` nominal |
+| `HEAT_RING_{k}` | mux ring | heater power / temperature rise | heater pad, `trim_budget_mw` = 2.5 mW nominal |
 | `HEAT_LO` | hybrid | phase-trim power | LO arm pad |
 | `HEAT_LANE_{i}` | route | phase-trim power | lead-in pad |
 
@@ -349,6 +349,16 @@ convention; the heaters below are not.
 with `π` phase per `2.5 mW` as the current nominal, not a measured efficiency; thermal time
 constants and crosstalk are absent. No heater terminal is emitted until an efficiency is
 measured and a netlist exists.
+
+Two different numbers are involved and they are kept apart. The **efficiency** (`π` per
+`2.5 mW`, with its 1σ in the process card) converts a detuning into trim power. The
+**budget** (how much power one trimmer may burn) is a design choice, not a fab property, and
+it is `trim_budget_mw` in `configs/pta.yaml`: the energy table charges it for every heater
+and §12's yield is judged against it, so a change moves both together. The layout still draws
+each heater at nominal geometry (1.4·`ring_radius_um` × 2.4 µm on the rings, 20 × 2.4 µm on
+the LO arm, 0.8·lead-in × 2.4 µm on the lanes) and **does not** read the budget: turning a
+budget into a heater length needs a measured `π`-per-mW and its length dependence, and
+sizing polygons from a placeholder is exactly what this section refuses to do.
 
 ---
 
@@ -544,9 +554,10 @@ value — a folded normal — and the report is closed form: inside a window of 
 The trimmers are what make that manufacturable. Each ring has one, and §6's nominal π of
 phase per 2.5 mW sets the cost of pulling a resonance back: 0.34 mW per nm of shift, 26 µW
 per linewidth, so at 1σ the worst line needs about 0.69 mW (median) and 2.62 mW at the 99th
-percentile, against the 2.5 mW per trimmer the power budget already carries. The budget is
-derated by the trimmer efficiency 1σ (to 2.375 mW) rather than sampling it, which keeps the
-criterion one folded normal. The report therefore quotes a yield on an explicit criterion —
+percentile, against the 2.5 mW per trimmer that `trim_budget_mw` in `configs/pta.yaml` charges
+in the power table and judges here; the layout does not size the heaters from it (§6). The
+budget is derated by the trimmer efficiency 1σ (to 2.375 mW) rather than sampling it, which
+keeps the criterion one folded normal. The report therefore quotes a yield on an explicit criterion —
 every comb line pulled inside a quarter of a linewidth (≈1 dB of drop penalty) for no more
 than the trim budget:
 

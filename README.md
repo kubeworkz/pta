@@ -256,7 +256,8 @@ mask. `layout_manifest.json`'s `core_backend` records the raw backend either way
 `configs/pta.yaml` holds the golden-build values; every field of `AcceleratorConfig` can be
 overridden with `--set`. Key knobs: `N`, `wavelengths_um`, `dac_bits`, `mod_length_um`,
 `v_pi_l` (V·cm), `ring_q`, `ring_radius_um`, `baud_ghz`, `laser_mw_per_line`, `lo_boost_db`,
-`alpha_scale`, and the DRC rules (`drc_min_width`, `drc_min_gap`, `drc_freeform_um`).
+`alpha_scale`, `trim_budget_mw` (power per TiN trimmer), and the DRC rules (`drc_min_width`,
+`drc_min_gap`, `drc_freeform_um`).
 
 `configs/process.yaml` holds the process card the variation margin reads: four effective-index
 sensitivities (per µm of geometry, per K) and the six 1σ tolerances plus the trimmer's
@@ -268,6 +269,13 @@ same margin from anywhere; every command that runs the pipeline (`design`, `layo
 `verify`, `metrics`, `all`) accepts `--process PATH` to point at another card -- it changes
 the `variation` block in `metrics.json` only, never the geometry -- and a path that does not
 exist is an error rather than a quiet fallback to the placeholders.
+
+The per-trimmer power budget is **not** a process assumption and is not in the card: it is
+`trim_budget_mw` in `configs/pta.yaml`, charged once in the power table and used as the yield
+criterion, so the two cannot disagree about what a trimmer may burn. `metrics.json` records
+where it came from under `variation.tuning.budget_source`. The layout draws each heater at
+nominal geometry and does not size it from the budget -- there is no measured π-per-mW or
+length dependence to size against yet (see §6 of `docs/compact-model.md`).
 
 ## Repository layout
 
