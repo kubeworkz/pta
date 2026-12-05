@@ -96,10 +96,11 @@ def scale_inputs(inputs: np.ndarray, peak: float | None = None) -> tuple[np.ndar
 
 
 def drive_voltages(inputs: np.ndarray, cfg: AcceleratorConfig) -> np.ndarray:
-    """Map signed inputs in ``[-1, 1]`` to null-biased push-pull drive voltages.
+    """Map signed inputs in ``[-1, 1]`` to push-pull drive voltages about the null.
 
-    A null-biased push-pull MZM imparts ``E_out = sin(pi V / (2 V_pi))``, so inverting that
-    relation yields the bipolar drive that encodes the sign in the optical phase.
+    A push-pull MZM whose null sits at ``V = 0`` imparts ``E_out = sin(pi V / (2 V_pi))``, so
+    inverting that relation yields the bipolar drive that encodes the sign in the optical
+    phase. Nothing is held under the drive: ``x = 0`` maps to 0 V, not to a bias point.
     """
     normalized = np.clip(np.asarray(inputs, dtype=float), -1.0, 1.0)
     return (2.0 * cfg.v_pi / np.pi) * np.arcsin(normalized)
