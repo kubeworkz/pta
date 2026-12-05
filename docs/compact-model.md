@@ -39,8 +39,8 @@ The build's contract is a set of complex S-matrices on the comb grid, plus a lin
 | `metrics.json` | — | TOPS, wall-plug power, SNR, ENOB from the same config |
 | `verification.json` | — | per-line measured vs ideal MVM, lane and LO phases |
 
-A replacement model is correct when, driven at the same bias points, it reproduces these
-numbers within the tolerances in §8. It is not free to change port names, port order,
+A replacement model is correct when, driven at the same evaluation points, it reproduces
+these numbers within the tolerances in §8. It is not free to change port names, port order,
 reference planes or sign conventions.
 
 ---
@@ -128,8 +128,8 @@ evaluation point, not a bias the host reproduces, and it is not a second drive c
 at `V = V_π` the arcsin map above sits at `x = +1`, so the solved point is one end of the
 host's range, not its centre. The two uses agree only in sharing one `V_π`.
 
-Nothing here models a quadrature bias with an RF swing on top. §5.2's "bias point" is that
-same single evaluation point; a host that holds a DC bias and superimposes the swing has no
+Nothing here models a quadrature bias with an RF swing on top. That is the same single
+evaluation point §5.2 records; a host that holds a DC bias and superimposes the swing has no
 counterpart in the tree.
 
 ### 2.1.2 Detection — 4 balanced pairs
@@ -468,11 +468,11 @@ when those terminals are added; nothing here is currently simulated.
 is `V_drive = V(RF_P) − V(RF_N)` in volts, with a 50 Ω single-ended reference impedance on
 each terminal. The field transfer is `E_out/E_in = sin(π·V_drive/(2V_π))`
 (`smodels.mzm_transfer`), so `V_drive = 0` is the null and the solved kernel is taken at
-`V_drive = V_π`, where the sine is 1 — that is the `V = V_π` bias point of §5.2. An operand
-`x ∈ [−1, 1]` is a drive of `x·V_π` about the null, giving the field `sin(πx/2)`: odd, so
-the sign of the operand is a 0/π phase and no DC bias is needed. Element-level validation
-drives `x = ±1` and must read `±1` from the module. `pta_mzm` is emitted with this
-convention; the heaters below are not.
+`V_drive = V_π`, where the sine is 1 — that is the `V = V_π` evaluation point of §5.2. An
+operand `x ∈ [−1, 1]` is a drive of `x·V_π` about the null, giving the field `sin(πx/2)`:
+odd, so the sign of the operand is a 0/π phase and no DC bias is needed. Element-level
+validation drives `x = ±1` and must read `±1` from the module. `pta_mzm` is emitted with
+this convention; the heaters below are not.
 
 **Thermal.** Positive heater power increases the waveguide phase (thermo-optic `dn/dT > 0`),
 with `π` phase per `2.5 mW` as the current nominal, not a measured efficiency; thermal time
