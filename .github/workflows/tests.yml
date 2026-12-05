@@ -123,18 +123,32 @@ jobs:
 
       # The three Verilog-A smoke tests skip here on purpose: this job has no OpenVAF, and
       # the verilog-a job owns them. A skip anywhere else means a check quietly did nothing,
-      # which is exactly the green that hides a broken test.
-      - name: No skips outside tests/test_veriloga_smoke.py
+      # and a smoke test that stops skipping would mean this job silently lost a place where
+      # it can see the generated code at all; both used to look the same as a passing run.
+      - name: Exactly the three Verilog-A smoke tests skip, and nothing else
         shell: bash
         run: |
+          # pytest's -rs summary groups skips as "SKIPPED [n] path:line: reason", so the
+          # bracketed number is what to count; the per-test lines of -v end in SKIPPED.
+          expected=$(grep -a '^SKIPPED' pytest-suite.txt \
+            | sed -n 's|^SKIPPED \[\([0-9]*\)\] tests/test_veriloga_smoke\.py:.*|\1|p' \
+            | awk '{ n += $1 } END { print n + 0 }')
           unexpected=$(grep -a '^SKIPPED' pytest-suite.txt \
             | grep -av '\[[0-9]*\] tests/test_veriloga_smoke\.py:' || true)
+          status=0
           if [ -n "$unexpected" ]; then
             echo "::error::a test skipped outside tests/test_veriloga_smoke.py"
             printf '%s\n' "$unexpected"
-            exit 1
+            status=1
           fi
-          echo "only the three expected Verilog-A smoke tests skipped"
+          if [ "$expected" -ne 3 ]; then
+            echo "::error::$expected of the three Verilog-A smoke tests skipped; this job should skip all three and no more"
+            status=1
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "exactly the three expected Verilog-A smoke tests skipped, no others"
+          fi
+          exit "$status"
 
       - name: Upload the log
         if: always()
