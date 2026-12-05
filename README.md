@@ -165,6 +165,14 @@ forward amplitude near 1, a weak backward direction and a linear phase slope. Ru
 one slab simulation compares a 2.0 µm and an 8.0 µm monitor on the same plane and fits the
 group index from the phase slope.
 
+A straight-guide reading is only as good as the mode that launched it. §7 of
+[`docs/compact-model.md`](docs/compact-model.md) refuses to quote this one as attenuation
+until the launch is separated from the guide, and
+[`notebooks/straight_guide_width_sweep.ipynb`](notebooks/straight_guide_width_sweep.ipynb)
+is the test that would separate them: it solves the cross-section at several monitor widths
+and predicts what a wide-source run reads. It needs `tidy3d >= 2.10`; the mode-solver half
+runs without an account, and the FDTD half is the part that costs credits.
+
 ## Artifacts (`artifacts/`, zipped into `dist/pta_portal_bundle.zip`)
 
 | File | Portal | Contents |
