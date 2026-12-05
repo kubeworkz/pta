@@ -139,9 +139,10 @@ def build_straight_validation_sim(cfg: AcceleratorConfig):
 
     Uses the same stack, mode source, comb frequencies and output/reflection monitors as
     :func:`build_verification_sim`, but only on lane 0: the other core lanes have no
-    waveguide in this minimal geometry. The guide extends through both mode planes, with
-    the same 0.5 um lead to the facet as the core access stubs, so the source launches and
-    the monitor receives the guided SiN mode rather than a cladding mode.
+    waveguide in this minimal geometry. The strip runs 0.5 um past each mode plane, the same
+    lead the core access stubs give, and then ends in cladding about 1.2 um short of the PML,
+    so the source launches and the monitor receives the guided SiN mode rather than a
+    cladding mode. The background is solid SiO2, so nothing in the volume meets air.
     """
     import tidy3d as td
 
@@ -155,9 +156,11 @@ def build_straight_validation_sim(cfg: AcceleratorConfig):
     guide_length = 2.0 * guide_half
 
     # The TFLN slab carries the TM-horizontal guided mode whose evanescent tails
-    # extend well beyond the 2.0 um output monitor's y-extent. A 2.0 um monitor
-    # therefore under-reports the guided power (we observed ~0.826 vs ~0.931 for
-    # an 8.0 um monitor on an otherwise identical straight guide). Use a monitor
+    # extend well beyond the 2.0 um output monitor's y-extent, so a window that
+    # narrow sees less of it: ~0.826 with 2.0 um against ~0.931 with 8.0 um on
+    # an otherwise identical straight guide. Both readings came off the one
+    # 2.5 um mode source, so that split is the window and the launch together,
+    # not a monitor-width correction (docs/tidy3d-validation.md step 3). Use a
     # y-extent of 8.0 um and match the TFLN slab y-extent so the slab is not
     # extruded through the monitor plane and the guided mode is fully captured.
     monitor_y = 8.0
