@@ -48,6 +48,7 @@ pta bundle --touchstone      # repackage, exporting and bundling the Touchstone 
 pta bundle --veriloga        # repackage, bundling the Verilog-A sources and their provenance
 pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
 pta veriloga                 # Verilog-A network, hybrid and MZM modules (no solve; OSDI)
+pta veriloga --compile       # the same modules, compiled with openvaf, source hash recorded
 pytest                       # regression suite
 ```
 
@@ -220,6 +221,12 @@ the emitted equations and compares them against `smodels` and `chip_smatrix.npz`
 numbers are covered on a machine without a simulator. The network modules drive only the
 `PD_*` nodes, because the photodiodes terminate them; drive the `COMB_*_IN` pairs and ground
 the ones you leave idle.
+
+An `.osdi` says nothing about the source it came from, so `pta veriloga --compile` records it:
+`veriloga/veriloga_build.json` holds the sha256, size and build time of each module's source,
+and every `pta veriloga` afterwards prints a `pta: warning:` for each binary that no longer
+matches the `.va` beside it (or has no record at all). It warns rather than fails — the
+sources are the deliverable, the binaries are optional — and `--compile` refreshes both.
 
 `pta bundle --veriloga` packs the three `.va` files under `veriloga/` and records their
 provenance in `portal_manifest.json` (the `chip_smatrix.npz` name, size and sha256, the comb

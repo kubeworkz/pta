@@ -179,10 +179,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write one Touchstone S-parameter file per comb line for an external simulator",
         parents=[common],
     )
-    subparsers.add_parser(
+    veriloga_parser = subparsers.add_parser(
         "veriloga",
         help="write Verilog-A modules for the chip network, the hybrid and the MZM",
         parents=[common],
+    )
+    veriloga_parser.add_argument(
+        "--compile",
+        action="store_true",
+        help="compile each module with openvaf and record the source hash beside it",
+    )
+    veriloga_parser.add_argument(
+        "--openvaf",
+        default=None,
+        help="openvaf executable to use (default: $OPENVAF, then PATH)",
     )
     import_parser = subparsers.add_parser(
         "import-em",
@@ -398,7 +408,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from . import veriloga as veriloga_module
 
         try:
-            modules = veriloga_module.export(cfg)
+            if args.compile:
+                modules = veriloga_module.compile_modules(cfg, openvaf=args.openvaf)
+            else:
+                modules = veriloga_module.export(cfg)
         except veriloga_module.VerilogAError as exc:
             print(f"pta: error: {exc}", file=sys.stderr)
             return 1
@@ -408,6 +421,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"\n  verilog-a       {len(modules)} file(s) from {cfg.path('chip_npz')}"
             f" (OSDI: compile with openvaf, load with pre_osdi in ngspice)"
         )
+        # An .osdi carries no provenance, so a binary built from older text looks exactly
+        # like a current one. Warn rather than fail: the sources are the deliverable and
+        # they were just written, and the binaries are optional.
+        stale = veriloga_module.stale_builds(Path(modules[0]).parent)
+        if stale:
+            print(
+                f"pta: warning: {len(stale)} compiled module(s) do not match their sources:",
+                file=sys.stderr,
+            )
+            for problem in stale:
+                print(f"  {problem}", file=sys.stderr)
         return 0
 
     try:

@@ -394,9 +394,9 @@ The three modules are generated, never transcribed, so the shortest path from a 
 a simulated module is three commands:
 
 ```bash
-python -m pta veriloga                              # artifacts/veriloga/*.va
-openvaf artifacts/veriloga/pta_homodyne_hybrid.va   # -> pta_homodyne_hybrid.osdi
-ngspice -b netlist.sp                               # netlist starts with `pre_osdi ...`
+python -m pta veriloga            # artifacts/veriloga/*.va
+python -m pta veriloga --compile  # the same files, compiled, with the source hash recorded
+ngspice -b netlist.sp             # netlist starts with `pre_osdi ...`
 ```
 
 | Module | Instances | What it is |
@@ -409,6 +409,16 @@ ngspice -b netlist.sp                               # netlist starts with `pre_o
 so nothing here ships one; on Windows the system linker has to be reachable (`link.exe` on
 `PATH`, `msvcrt.lib` on `LIB`). `ngspice` loads it with `pre_osdi <path>.osdi` before the
 netlist is parsed, as `tests/veriloga_smoke.sp` does.
+
+**Stale binaries.** An `.osdi` records nothing about the source it came from, so
+`pta veriloga --compile` writes `veriloga/veriloga_build.json` beside the modules: the
+sha256, size and build time of the source each binary was compiled from. Every later
+`pta veriloga` compares that record with the `.va` files on disk and prints a
+`pta: warning:` per binary that no longer matches, naming the hashes and the command to
+rebuild; it does not fail, because the sources are the deliverable and the binaries are
+optional. A binary with no record counts as stale, since nothing ties it to a source. If
+you compile by hand instead, the warning is expected — re-run `pta veriloga --compile`, or
+delete the `.osdi`.
 
 **Netlist contract.**
 

@@ -24,7 +24,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -38,31 +37,8 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _linker_environment() -> dict[str, str]:
-    """OpenVAF needs the MSVC linker on Windows; point PATH/LIB at it when it is not there."""
-    environment = dict(os.environ)
-    if sys.platform != "win32" or shutil.which("link"):
-        return environment
-    vswhere = Path(
-        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-    ) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
-    if not vswhere.exists():
-        return environment
-    found = subprocess.run(
-        [
-            str(vswhere), "-latest", "-products", "*",
-            "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-            "-find", r"VC\Tools\MSVC\**\bin\Hostx64\x64\link.exe",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    paths = [line.strip() for line in found.stdout.splitlines() if line.strip()]
-    if not paths:
-        return environment
-    link = Path(paths[0])
-    environment["PATH"] = str(link.parent) + os.pathsep + environment.get("PATH", "")
-    environment["LIB"] = str(link.parents[3] / "lib" / "x64")
-    return environment
+    """``pta veriloga --compile`` needs the same linker setup, so it lives in the module."""
+    return veriloga.linker_environment()
 
 
 def _tool(
@@ -121,6 +97,51 @@ def test_openvaf_compiles_every_generated_module(tmp_path, small_cfg):
         (tmp_path / name).write_text(text, encoding="utf-8")
         library = _compile(openvaf, environment, tmp_path, name)
         assert library.stat().st_size > 0
+
+
+def test_compile_records_the_source_hash_so_a_stale_binary_is_caught(tmp_path):
+    """A real ``openvaf`` run through ``compile_modules`` writes the record that catches drift."""
+    from pta.config import AcceleratorConfig
+
+    openvaf, _, _ = _toolchain()
+    cfg = AcceleratorConfig()
+    chip = tmp_path / "artifacts" / "chip_smatrix.npz"
+    ports = ["COMB_LO_IN_0", "COMB_SIG_IN_0_0", "PD_POS_0", "PD_NEG_0"]
+    elements = np.zeros((1, 4, 4), dtype=complex)
+    elements[0, 2, :2] = [0.5, 0.25]
+    elements[0, 3, :2] = [0.5, -0.25]
+
+    class _S:
+        def __init__(self):
+            self.ports = list(ports)
+            self.elements = {
+                (f"{ports[inp]}@0", f"{ports[out]}@0"): elements[:, out, inp]
+                for inp in range(len(ports))
+                for out in range(len(ports))
+            }
+
+    io.save_smatrix(chip, _S(), np.array([299792458.0 / 1.55e-6]))
+
+    built = veriloga.compile_modules(cfg, chip_npz=chip, openvaf=openvaf)
+    assert sorted(path.name for path in built) == [
+        "pta_chip_network.osdi",
+        "pta_homodyne_hybrid.osdi",
+        "pta_mzm.osdi",
+    ]
+    directory = built[0].parent
+    records = veriloga.read_build_record(directory)
+    assert sorted(records) == ["pta_chip_network", "pta_homodyne_hybrid", "pta_mzm"]
+    assert records["pta_mzm"]["source_sha256"] == veriloga._sha256(directory / "pta_mzm.va")
+    assert veriloga.stale_builds(directory) == []
+
+    # A source rewritten after the compile is the four-hour case; the record sees it. The
+    # new text differs only in the default line, which is enough to be different bytes.
+    (directory / "pta_mzm.va").write_text(
+        veriloga.mzm_module(cfg, 1.550), encoding="utf-8", newline="\n"
+    )
+    problems = veriloga.stale_builds(directory)
+    assert len(problems) == 1
+    assert "pta_mzm.osdi was compiled from " in problems[0]
 
 
 def _wrap(prefix: str, items: list[str], width: int = 72) -> list[str]:

@@ -341,6 +341,86 @@ def test_bundle_veriloga_packs_the_sources_and_their_provenance(tmp_path, monkey
     assert "veriloga: 3 source(s)" in captured.out
 
 
+def test_a_compiled_module_is_stale_when_its_source_moves(tmp_path):
+    """The record holds the source hash, so a rebuilt source is caught without a timestamp."""
+    source = tmp_path / "pta_mzm.va"
+    source.write_text(veriloga.mzm_module(AcceleratorConfig()), encoding="utf-8", newline="\n")
+    (tmp_path / "pta_mzm.osdi").write_bytes(b"\x00compiled earlier")
+
+    # A binary nobody can attribute is the case that went unnoticed for four hours.
+    assert veriloga.stale_builds(tmp_path) == [
+        "pta_mzm.osdi has no build record: rebuild it with `pta veriloga --compile`"
+    ]
+
+    veriloga.write_build_record(
+        tmp_path, {"pta_mzm": {"source_sha256": bundle.sha256(source)}}
+    )
+    assert veriloga.stale_builds(tmp_path) == []
+
+    # Rewriting the module with different numbers does not touch the record: that is
+    # exactly the drift this has to catch, and an mtime check would miss it once a save
+    # rewrites both files.
+    source.write_text(
+        veriloga.mzm_module(AcceleratorConfig(v_pi_l=3.0)), encoding="utf-8", newline="\n"
+    )
+    problems = veriloga.stale_builds(tmp_path)
+    assert len(problems) == 1
+    assert problems[0].startswith("pta_mzm.osdi was compiled from ")
+    assert "but pta_mzm.va is now " in problems[0]
+    assert "pta veriloga --compile" in problems[0]
+
+
+def test_cli_warns_about_a_stale_compile_and_still_writes_the_sources(
+    tmp_path, monkeypatch, capsys
+):
+    ports = ["COMB_LO_IN_0", "PD_POS_0"]
+    _save_chip(
+        tmp_path / "artifacts" / "chip_smatrix.npz",
+        ports,
+        np.array([299792458.0 / 1.55e-6]),
+        np.eye(2, dtype=complex) * 0.9,
+    )
+    monkeypatch.chdir(tmp_path)
+    directory = tmp_path / "artifacts" / veriloga.VERILOGA_DIR
+
+    assert main(["veriloga"]) == 0
+    assert "warning" not in capsys.readouterr().err
+
+    # A binary compiled from the sources that are there now is quiet ...
+    (directory / "pta_mzm.osdi").write_bytes(b"\x00compiled earlier")
+    veriloga.write_build_record(
+        directory, {"pta_mzm": {"source_sha256": bundle.sha256(directory / "pta_mzm.va")}}
+    )
+    assert main(["veriloga"]) == 0
+    assert "warning" not in capsys.readouterr().err
+
+    # ... and a source edited afterwards is loud, without failing a run that wrote it.
+    assert main(["veriloga", "--set", "v_pi_l=3.0"]) == 0
+    captured = capsys.readouterr()
+    assert "pta: warning: 1 compiled module(s) do not match their sources:" in captured.err
+    assert "pta_mzm.osdi was compiled from " in captured.err
+    assert "pta veriloga --compile" in captured.err
+    assert "pta: error" not in captured.err
+    assert (directory / "pta_mzm.va").exists()
+
+
+def test_compile_names_where_to_get_openvaf(tmp_path, monkeypatch, capsys):
+    _save_chip(
+        tmp_path / "artifacts" / "chip_smatrix.npz",
+        ["COMB_LO_IN_0", "PD_POS_0"],
+        np.array([299792458.0 / 1.55e-6]),
+        np.eye(2, dtype=complex) * 0.9,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["veriloga", "--compile", "--openvaf", str(tmp_path / "no-openvaf")]) == 1
+
+    captured = capsys.readouterr()
+    assert "openvaf not found at " in captured.err
+    assert "openvaf.semimod.de" in captured.err
+    assert "Traceback" not in captured.err
+
+
 def test_missing_chip_npz_names_the_command_that_writes_it(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert main(["veriloga"]) == 1

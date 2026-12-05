@@ -20,7 +20,13 @@ parses the emitted equations with a Python evaluator and compares the numbers ag
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
+import sys
 import textwrap
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -30,6 +36,12 @@ from . import io
 
 #: Directory (inside the artifacts directory) the modules are written to.
 VERILOGA_DIR = "veriloga"
+
+#: Build record beside the modules: which source hash each compiled ``.osdi`` came from.
+#: An ``.osdi`` carries no provenance of its own, so without this the only clue that a
+#: binary predates its source is a timestamp -- which is how the checked-in ones sat four
+#: hours behind the modules without anything noticing.
+BUILD_RECORD = "veriloga_build.json"
 
 #: Module name prefixes. The network gets one module per comb line: ``..._l0``, ``..._l1``.
 NETWORK_MODULE = "pta_chip_network"
@@ -52,6 +64,57 @@ COMPILED_NOTE = (
 
 class VerilogAError(ValueError):
     """The chip S-matrix or the configuration cannot be turned into a module."""
+
+
+def linker_environment() -> dict[str, str]:
+    """OpenVAF links with the system linker, which Windows shells do not put on ``PATH``.
+
+    Returns ``os.environ`` unchanged when ``link`` already resolves (Linux, or an activated
+    developer prompt); otherwise points ``PATH`` and ``LIB`` at the MSVC toolchain vswhere
+    reports. ``pta veriloga --compile`` needs this as much as the smoke test does.
+    """
+    environment = dict(os.environ)
+    if sys.platform != "win32" or shutil.which("link"):
+        return environment
+    vswhere = Path(
+        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    ) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if not vswhere.exists():
+        return environment
+    found = subprocess.run(
+        [
+            str(vswhere), "-latest", "-products", "*",
+            "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-find", r"VC\Tools\MSVC\**\bin\Hostx64\x64\link.exe",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    paths = [line.strip() for line in found.stdout.splitlines() if line.strip()]
+    if not paths:
+        return environment
+    link = Path(paths[0])
+    environment["PATH"] = str(link.parent) + os.pathsep + environment.get("PATH", "")
+    environment["LIB"] = str(link.parents[3] / "lib" / "x64")
+    return environment
+
+
+def find_openvaf(explicit: str | Path | None = None) -> Path:
+    """The openvaf executable: ``explicit``, then ``$OPENVAF``, PATH, the Windows default."""
+    hint = "get it from openvaf.semimod.de"
+    if explicit is not None:
+        if Path(explicit).is_file():
+            return Path(explicit)
+        # An explicit path that does not exist is an error, not a reason to search elsewhere.
+        raise VerilogAError(f"openvaf not found at {explicit} ({hint})")
+    candidates = [os.environ.get("OPENVAF"), shutil.which("openvaf"), shutil.which("openvaf.exe")]
+    home = os.environ.get("USERPROFILE")
+    if home:
+        candidates.append(Path(home) / "opt" / "openvaf" / "openvaf.exe")
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    raise VerilogAError(f"openvaf not found: pass --openvaf PATH, set OPENVAF, or put it on PATH ({hint})")
 
 
 def _num(value: float) -> str:
@@ -390,17 +453,132 @@ def export(cfg, out_dir: str | Path | None = None, chip_npz: str | Path | None =
     return paths
 
 
+def _sha256(path: Path) -> str:
+    from .bundle import sha256  # local: the bundler is the only other user of this hash
+
+    return sha256(path)
+
+
+def read_build_record(directory: str | Path) -> dict[str, dict[str, Any]]:
+    """The recorded builds in ``directory``, keyed by module name (empty when unrecorded)."""
+    path = Path(directory) / BUILD_RECORD
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:  # a hand-edited or truncated record is no record at all
+        return {}
+    modules = payload.get("modules") if isinstance(payload, dict) else None
+    return modules if isinstance(modules, dict) else {}
+
+
+def write_build_record(
+    directory: str | Path, entries: dict[str, dict[str, Any]]
+) -> Path:
+    """Write the build record; LF, so the same compile gives the same bytes everywhere."""
+    directory = Path(directory)
+    path = directory / BUILD_RECORD
+    payload = {"schema": "pta.veriloga.build.v1", "modules": entries}
+    path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
+    return path
+
+
+def compile_modules(
+    cfg,
+    out_dir: str | Path | None = None,
+    chip_npz: str | Path | None = None,
+    openvaf: str | Path | None = None,
+) -> list[Path]:
+    """Write the sources, compile each with ``openvaf`` and record the hash it came from.
+
+    The record is the point: a later :func:`stale_builds` can then tell that a ``.osdi`` was
+    built from different text, which no timestamp reliably says -- regenerating a module
+    with identical content moves its mtime too.
+    """
+    sources = export(cfg, out_dir=out_dir, chip_npz=chip_npz)
+    directory = sources[0].parent
+    tool = find_openvaf(openvaf)
+    environment = linker_environment()
+    records = read_build_record(directory)
+    built: list[Path] = []
+    for source in sources:
+        completed = subprocess.run(
+            [str(tool), source.name],
+            cwd=directory,
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout).strip().splitlines()
+            raise VerilogAError(
+                f"openvaf failed on {source.name}: {detail[-1] if detail else 'no output'}"
+            )
+        osdi = source.with_suffix(".osdi")
+        if not osdi.exists():
+            raise VerilogAError(f"openvaf wrote no {osdi.name} for {source.name}")
+        records[source.stem] = {
+            "source": source.name,
+            "source_bytes": source.stat().st_size,
+            "source_sha256": _sha256(source),
+            "osdi": osdi.name,
+            "osdi_bytes": osdi.stat().st_size,
+            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "openvaf": Path(tool).name,
+        }
+        built.append(osdi)
+    write_build_record(directory, records)
+    return built
+
+
+def stale_builds(directory: str | Path) -> list[str]:
+    """One message per compiled module whose ``.osdi`` does not belong to its ``.va``.
+
+    Unrecorded binaries count as stale: nothing on disk ties them to a source, so they
+    cannot be trusted any more than an old one can.
+    """
+    directory = Path(directory)
+    records = read_build_record(directory)
+    problems: list[str] = []
+    for source in sorted(directory.glob("*.va")):
+        osdi = source.with_suffix(".osdi")
+        if not osdi.exists():
+            continue
+        recorded = records.get(source.stem)
+        if not isinstance(recorded, dict) or not recorded.get("source_sha256"):
+            problems.append(
+                f"{osdi.name} has no build record: rebuild it with `pta veriloga --compile`"
+            )
+            continue
+        current = _sha256(source)
+        if recorded["source_sha256"] != current:
+            problems.append(
+                f"{osdi.name} was compiled from {recorded['source_sha256'][:12]} but "
+                f"{source.name} is now {current[:12]}: rebuild it with `pta veriloga --compile`"
+            )
+    return problems
+
+
 __all__ = [
+    "BUILD_RECORD",
     "HYBRID_MODULE",
     "MZM_MODULE",
     "NETWORK_MODULE",
     "VERILOGA_DIR",
     "VerilogAError",
+    "compile_modules",
     "export",
+    "find_openvaf",
     "hybrid_coefficients",
     "hybrid_module",
+    "linker_environment",
     "mzm_loss",
     "mzm_module",
     "network_modules",
     "provenance",
+    "read_build_record",
+    "stale_builds",
+    "write_build_record",
 ]
