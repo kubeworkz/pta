@@ -369,8 +369,12 @@ A model must not present any of these as if the pipeline had them:
 - optical bandwidth/dispersion (`dn/dλ`, ring dispersion, MZM `S21`), time-domain behaviour;
 - electro-optic bandwidth, chirp, velocity mismatch, or bias-dependent `V_π`;
 - thermal transients, thermal crosstalk, or a calibrated heater efficiency (mW per π);
-- waveguide length-dependent loss separated from coupling loss (the Tidy3D straight guide
-  reads 0.9299 at 20 µm — **not** a per-mm attenuation, see `tidy3d-validation.md`);
+- waveguide length-dependent loss separated from coupling loss: the Tidy3D straight guide
+  reads 0.9299 over 20 µm, but that run launched a 2.5 µm mode source, and a mode solve of the
+  same cross-section puts only ≈94 % of the guided flux inside a plane that narrow. The reading
+  is therefore not separated from the launch: do not quote it as attenuation, and do not explain
+  it as guide loss, until a wide-source run exists (see `tidy3d-validation.md` step 3 and
+  `notebooks/straight_guide_width_sweep.ipynb`);
 - detector bandwidth, TIA transfer function, ADC quantization beyond `dac_bits`;
 - any EM-verified mux, MZM or hybrid: all three are analytic fits.
 

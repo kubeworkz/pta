@@ -8,17 +8,23 @@ differences are the straight geometry and the fact that only lane 0 is populated
 ## What is simulated
 
 - A 21 µm SiN strip (`design_lx + 2*stub_len`) on the SiO2 cladding, with the TFLN slab
-  above it. The guide ends at ±10.5 µm, matching the core access stubs.
+  above it. The strip is drawn from −10.5 to +10.5 µm, matching the core access stubs, and
+  stops 1.2 µm short of the PML; the slab spans the full 24 µm domain and runs through the
+  absorber. The background is solid SiO2, so nothing in the volume ends in air.
 - Mode source at `x = -design_lx/2 - 1 = -10 µm`, `y = port_y(0)`, forward `"+"`. The guide
   starts 0.5 µm before the source plane, so the source launches the guided SiN mode.
-- `out_0` mode monitor at `x = +10 µm`. It is 20 µm from the source and 0.5 µm before the
-  output facet, mirroring the monitor position inside the core output stub.
-- `refl_0` mode monitor 0.4 µm before the source.
+- `out_0` mode monitor at `x = +10 µm`. It is 20 µm from the source and 0.5 µm before the end
+  of the strip, mirroring the monitor position inside the core output stub.
+- `refl_0` mode monitor 0.4 µm before the source. The source launches forward only, so this
+  plane sees the reflected wave alone.
 - The same source as the core verification specs: size, pulse, mode spec, frequency grid and
   PML boundaries. The output and reflection monitors are widened to 8.0 µm in y, with the
-  TFLN slab matched to them, because the 2.0 µm per-lane monitors used by the core files
-  clip the guided mode's tails: on an identical guide they read 0.826 where the 8.0 µm
-  monitor reads 0.931. Direction, mode spec, frequency grid and monitor names stay shared.
+  TFLN slab matched to them, because the 2.0 µm per-lane window used by the core files is
+  narrower than the guided mode's tails: on an identical guide it reads 0.826 where the
+  8.0 µm monitor reads 0.931. Both of those readings sit downstream of the same 2.5 µm mode
+  source, though, so their ratio is what the two windows do *together* with that launch, not
+  two independent monitor widths — step 3 covers what that leaves open. Direction, mode spec,
+  frequency grid and monitor names stay shared.
   The simulation is centred on lane 0, so the guide sits in the middle of the domain.
 
 The group-index fit needs the **source-to-output-monitor distance**, 20 µm, not the 21 µm
@@ -63,22 +69,41 @@ and the group index fitted over the derived source-to-monitor distance.
 1. **Load the result.** `td.SimulationData.from_file(...)` succeeds and exposes `out_0` and
    `refl_0` with `direction`, `f` and `mode_index` dimensions.
 2. **Forward direction.** For `out_0`, `amps.sel(direction="+", mode_index=0)` is the strong
-   signal; `direction="-"` is at least 10 dB weaker. The uncoated output facet alone reflects
-   roughly 1–2% (about −18 dB), so do not require −20 dB. If `"+"` is dark and `"-"` carries
-   the power, the importer's direction convention is wrong — stop and fix it before importing
+   signal and `direction="-"` is the numerical floor: the straight run reads 0.93 forward
+   against ≈2e-4 backward, a 36 dB split. Nothing in the volume reflects at a percent level
+   (step 4 measures that floor), so require at least 20 dB and treat a `"-"` within 10 dB of
+   `"+"` as a label, monitor-size or source-direction error. If `"+"` is dark and `"-"` carries
+   the power, the importer's direction convention is reversed — stop and fix it before importing
    a core.
-3. **Absolute normalization.** The forward power `|a|²` is close to 1. Over the 20 µm path
-   the propagation loss is under 0.001 dB, so expect roughly 0.93–0.95 with these 8.0 µm
-   monitors (measured 0.9304 / 0.9299 / 0.9294 at 1545 / 1550 / 1555 nm); the exact value
-   depends on the mode overlap at source and monitor and on the facet reflection. A value
-   near 0.25 or 2 means the portal data needs a source-amplitude or power normalization
-   before it can be used as an S-matrix. A 2.0 µm monitor on the same guide reads ≈0.83 —
-   that is mode clipping in the monitor plane, not propagation loss, and it is why the core
-   files keep their per-lane monitor width in mind when their columns are compared.
-4. **Reflection monitor.** For `refl_0`, the backward `direction="-"` amplitude is small
-   compared with forward — typically around −18 dB from the input facet. Below −10 dB
-   confirms which direction label corresponds to back-reflection; a value comparable to
-   forward means the monitor or direction is wrong.
+3. **Absolute normalization — open until a wide-source run exists.** The forward power `|a|²`
+   is close to 1, and over the 20 µm path the propagation loss is under 0.001 dB. The straight
+   run measures 0.9304 / 0.9299 / 0.9294 at 1545 / 1550 / 1555 nm with these 8.0 µm monitors,
+   and **that deficit is not yet attributed**. The source plane is 2.5 µm, and a local mode
+   solve of the same cross-section puts only ≈94 % of the guided flux inside a plane that
+   narrow (`notebooks/straight_guide_width_sweep.ipynb`), so the launch alone could account
+   for it whatever the monitor width. Until a run with a wide (≥ 8 µm) source exists, do not
+   read ≈0.93 as propagation, coupling or facet loss — and do not quote 0.93–0.95 as the
+   expected value either: the expectation is ≈0.93 if the source truncation is the limit and
+   ≈1.0 if it is not. A value near 0.25 or 2 means the portal data needs a source-amplitude or
+   power normalization before it can be used as an S-matrix. The 2.0 µm monitor reading of
+   ≈0.83 against the 8.0 µm one is confounded the same way, because both sat downstream of the
+   one narrow source: it shows the monitor plane matters but not by how much.
+4. **Reflection monitor — a floor, not a facet reflectance.** `refl_0` sits upstream of a
+   forward-only source, so its backward `direction="-"` amplitude is the reflected wave and
+   nothing else: the straight run measures 2.6e-4 at the first comb line falling to 1.7e-4,
+   −36 to −38 dB. That is two orders below the 1–2 % a plane-wave Fresnel estimate at the
+   SiN/SiO2 step would suggest, because at the strip end most of the mode travels in the slab
+   and cladding; `out_0`'s backward wave is the same reflection read 20 µm further on
+   (≈2.2e-4). Use the number for three things only. The two monitors must agree on it, which
+   checks that both extract the same backward wave. It is a regression canary: a jump to 1e-3
+   or above means the model changed — a structure clipped, a monitor crossing a material
+   edge, too thin a PML — not that the guide began reflecting. And it fixes the level at
+   which the straight guide may be treated as reflection-free when the portal data is turned
+   into a reciprocal S-matrix. It is **not** an independent direction test: with a
+   forward-only source behind it, this plane reads small numbers under either label, so a
+   swapped convention would look identical here. Direction is decided by `out_0` in step 2.
+   Do not quote this number as a device reflectance; one run cannot separate the strip-end
+   reflection from the absorber's residue.
 5. **Phase.** Unwrap `angle(out_0.amps)` along the comb and fit it against angular frequency.
    The slope should be linear and give a sensible group index via
    `n_g = +c * dφ/dω / L`, where the script takes `L = 20 µm` from the source and monitor
