@@ -2629,6 +2629,8 @@ Adding automated `pytest` unit tests and a GitHub Actions workflow guarantees th
 
 ### Updated Directory Structure
 
+These paths are the sketch's proposed layout, not files in this repository.
+
 ```plaintext
 tfln_sin_tensor_accelerator/
 ├── .github/
