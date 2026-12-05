@@ -225,11 +225,13 @@ def test_mzm_module_matches_smodels(small_cfg):
 
     # The settled convention: a drive of +-V_pi is the odd field +-1, so an operand's sign
     # arrives as a 0/pi phase, and the kernel the layout solves uses +V_pi.
-    at_bias, _ = _evaluate(
+    at_evaluation_point, _ = _evaluate(
         text, veriloga.MZM_MODULE, {"OptIn_re": 1.0, "RF_P": small_cfg.v_pi},
         parameters=dict(parameters, lambda_um=float(small_cfg.wavelengths_um[0])),
     )
-    assert abs(complex(at_bias["OptOut_re"], at_bias["OptOut_im"])) == pytest.approx(
+    assert abs(
+        complex(at_evaluation_point["OptOut_re"], at_evaluation_point["OptOut_im"])
+    ) == pytest.approx(
         veriloga.mzm_loss(small_cfg)
     )
 
@@ -480,7 +482,7 @@ def test_missing_chip_npz_names_the_command_that_writes_it(tmp_path, monkeypatch
 
 
 def test_config_values_reach_the_modules(small_cfg):
-    """Values are read from the config, not hard-coded: a different bias changes the module."""
+    """Values are read from the config, not hard-coded: a different ``v_pi_l`` changes the module."""
     heavy = small_cfg.with_overrides(v_pi_l=5.0, hybrid_excess_db=1.0)
     mzm = veriloga.mzm_module(heavy)
     hybrid = veriloga.hybrid_module(heavy)
