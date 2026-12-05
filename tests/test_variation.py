@@ -6,10 +6,12 @@ quadrature sum the report divides by the linewidth. The last one pins the findin
 the nominal design survives a shuttle only because the trimmers exist -- so a change to the
 sensitivities cannot quietly turn a 2.5 mW trim budget into a comfortable one.
 
-The final test reads the numbers §12 of `docs/compact-model.md` quotes straight out of the
-document and compares them with `metrics.evaluate` on the shipped config, so a change to a
-sensitivity or a tolerance fails there instead of leaving the doc claiming a margin nothing
-produces -- the same contract `test_metrics.py` holds the ENOB and TOPS/W to.
+The doc tests read what `docs/compact-model.md` quotes straight out of the document -- §5.7's
+budget row, the π per 2.5 mW that §6 and §12 call the efficiency, and §12's margin -- and
+compare it with the configuration field, `variation.HEATER_MW_PER_PI` and `metrics.evaluate`
+on the shipped config, so a change to a sensitivity, a tolerance or the nominal fails there
+instead of leaving the doc claiming a number nothing produces -- the same contract
+`test_metrics.py` holds the ENOB and TOPS/W to.
 """
 
 from __future__ import annotations
@@ -64,6 +66,15 @@ _TRIM = re.compile(
     r"(?P<median>[-\d.]+) mW \(median\) and (?P<p99>[-\d.]+) mW at the 99th percentile, "
     r"against the (?P<budget>[-\d.]+) mW per trimmer"
 )
+#: §5.7's knob table prints the budget and the heater count in its value column.
+_BUDGET_ROW = re.compile(
+    r"\| `trim_budget_mw` \| (?P<budget>[-\d.]+) per trimmer, "
+    r"`2NK \+ 3N = (?P<heaters>\d+)` heaters \|"
+)
+#: The efficiency is the *other* 2.5 mW: "a nominal π per 2.5 mW", never the budget.
+_MW_PER_PI = re.compile(
+    r"π`?\s*(?:of\s+)?(?:phase\s+)?per\s*`?(?P<mw>[-\d.]+)\s*mW`?"
+)
 # Anchored to the bullet: "tuned:" alone also matches inside "untuned:".
 _UNTUNED = re.compile(r"^- untuned: \*\*(?P<percent>[-\d.]+) %\*\*", re.M)
 _TUNED = re.compile(r"^- tuned: \*\*(?P<percent>[-\d.]+) %\*\*", re.M)
@@ -76,6 +87,15 @@ def _pm_or_nm(value: str) -> float:
     if value.endswith(" nm"):
         return float(value[:-3])
     return float(value)
+
+
+def _section(heading: str) -> str:
+    """One section of the compact model, its wrapped prose on a single line."""
+    text = COMPACT_MODEL.read_text(encoding="utf-8")
+    start = text.index(heading)
+    end = text.find("\n## ", start + len(heading))
+    body = text[start:] if end < 0 else text[start:end]
+    return re.sub(r"\s+", " ", body)
 
 
 def _documented_margin() -> dict[str, dict[str, float]]:
@@ -313,6 +333,38 @@ def test_section_12_quotes_the_model():
     assert 100.0 * life["post_tuning"] == pytest.approx(
         documented["tuned"]["percent"], abs=0.05
     )
+
+
+def test_section_5_7_prints_the_budget_the_configuration_charges():
+    """§5.7's table states `trim_budget_mw`'s default by hand, so pin the row to the field.
+
+    The value column is the number a reader copies into a YAML edit, and the row's heater
+    count is `2NK + 3N`: both have to be what `configs/pta.yaml` and the geometry produce,
+    or the doc is quoting a budget the pipeline does not charge.
+    """
+    row = _BUDGET_ROW.search(_section("### 5.7"))
+    assert row is not None, f"§5.7 no longer states the budget row: {_BUDGET_ROW.pattern!r}"
+
+    cfg = load_config(CONFIG_PATH)
+    assert float(row["budget"]) == pytest.approx(cfg.trim_budget_mw, rel=0.0, abs=0.0)
+    assert AcceleratorConfig().trim_budget_mw == pytest.approx(float(row["budget"]))
+    assert int(row["heaters"]) == 2 * cfg.N * cfg.K + 3 * cfg.N
+
+
+def test_the_docs_quote_the_nominal_pi_per_heater_power(cfg, monkeypatch):
+    """§6 and §12 both quote the trimmer as `π` per 2.5 mW; that is the efficiency
+    constant, not the budget, so a change to it has to reach those sentences.
+    """
+    for heading in ("## 6. Electrical and thermal terminals", "## 12. Process variation"):
+        quoted = [float(match["mw"]) for match in _MW_PER_PI.finditer(_section(heading))]
+        assert quoted, f"{heading} no longer quotes π per some mW: {_MW_PER_PI.pattern!r}"
+        for mw in quoted:
+            assert mw == pytest.approx(variation.HEATER_MW_PER_PI, rel=0.0, abs=0.0)
+
+    # The constant is the one the report divides by, not just a number in prose.
+    shipped = variation.report(cfg)["tuning"]["mw_per_nm"]
+    monkeypatch.setattr(variation, "HEATER_MW_PER_PI", 2.0 * variation.HEATER_MW_PER_PI)
+    assert variation.report(cfg)["tuning"]["mw_per_nm"] == pytest.approx(2.0 * shipped)
 
 
 def test_the_shipped_card_is_the_process_the_code_defaults_to():
