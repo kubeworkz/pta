@@ -404,6 +404,58 @@ def test_cli_warns_about_a_stale_compile_and_still_writes_the_sources(
     assert (directory / "pta_mzm.va").exists()
 
 
+def test_bundle_veriloga_warns_about_a_stale_compile(tmp_path, monkeypatch, capsys):
+    """``pta bundle --veriloga`` rewrites the sources, so it warns exactly like ``pta veriloga``.
+
+    The zip carries sources only, so a stale ``.osdi`` beside them would otherwise stay
+    unnoticed until the next ``pta veriloga`` -- and the warning must not change what is
+    packed or fail the run.
+    """
+    import zipfile
+
+    _save_chip(
+        tmp_path / "artifacts" / "chip_smatrix.npz",
+        ["COMB_LO_IN_0", "PD_POS_0"],
+        np.array([299792458.0 / 1.55e-6]),
+        np.eye(2, dtype=complex) * 0.9,
+    )
+    directory = tmp_path / "artifacts" / veriloga.VERILOGA_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "pta_mzm.osdi").write_bytes(b"\x00compiled earlier")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["bundle", "--veriloga"]) == 0
+    captured = capsys.readouterr()
+    assert "pta: warning: 1 compiled module(s) do not match their sources:" in captured.err
+    assert "pta_mzm.osdi has no build record" in captured.err
+    assert "pta: error" not in captured.err
+
+    # Recorded against the sources just written: quiet, and the archive is unchanged.
+    sources = [
+        "veriloga/pta_chip_network.va",
+        "veriloga/pta_homodyne_hybrid.va",
+        "veriloga/pta_mzm.va",
+    ]
+    veriloga.write_build_record(
+        directory, {"pta_mzm": {"source_sha256": bundle.sha256(directory / "pta_mzm.va")}}
+    )
+    assert main(["bundle", "--veriloga"]) == 0
+    assert "warning" not in capsys.readouterr().err
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        packed = sorted(name for name in archive.namelist() if name.startswith("veriloga/"))
+    assert packed == sources
+
+    # A source that moves after the record is loud, and still nothing binary is packed.
+    assert main(["bundle", "--veriloga", "--set", "v_pi_l=3.0"]) == 0
+    captured = capsys.readouterr()
+    assert "pta: warning: 1 compiled module(s)" in captured.err
+    assert "pta_mzm.osdi was compiled from " in captured.err
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        names = archive.namelist()
+    assert sorted(name for name in names if name.startswith("veriloga/")) == sources
+    assert not any(name.endswith((".osdi", ".lib", ".exp")) for name in names)
+
+
 def test_compile_names_where_to_get_openvaf(tmp_path, monkeypatch, capsys):
     _save_chip(
         tmp_path / "artifacts" / "chip_smatrix.npz",

@@ -413,10 +413,10 @@ netlist is parsed, as `tests/veriloga_smoke.sp` does.
 **Stale binaries.** An `.osdi` records nothing about the source it came from, so
 `pta veriloga --compile` writes `veriloga/veriloga_build.json` beside the modules: the
 sha256, size and build time of the source each binary was compiled from. Every later
-`pta veriloga` compares that record with the `.va` files on disk and prints a
-`pta: warning:` per binary that no longer matches, naming the hashes and the command to
-rebuild; it does not fail, because the sources are the deliverable and the binaries are
-optional. A binary with no record counts as stale, since nothing ties it to a source. If
+`pta veriloga` -- and `pta bundle --veriloga`, which rewrites the same sources -- compares
+that record with the `.va` files on disk and prints a `pta: warning:` per binary that no
+longer matches, naming the hashes and the command to rebuild; it does not fail, because the
+sources are the deliverable and the binaries are optional. A binary with no record counts as stale, since nothing ties it to a source. If
 you compile by hand instead, the warning is expected — re-run `pta veriloga --compile`, or
 delete the `.osdi`.
 
@@ -453,7 +453,8 @@ EM-verified mux, MZM or hybrid, all three of which are analytic fits. A module t
 any of these is wrong, not newer.
 
 The bundle is optional. `pta bundle --veriloga` packs the three sources under `veriloga/` in
-`dist/pta_portal_bundle.zip` and records what they came from in `portal_manifest.json`: the
+`dist/pta_portal_bundle.zip` (sources only, never a compiled module) and records what they
+came from in `portal_manifest.json`: the
 `chip_smatrix.npz` name, size and sha256, the comb lines, the network module names, and the
 constants baked into the modules. Plain `pta bundle` and `pta all` leave them out, as they do
 the Touchstone files.

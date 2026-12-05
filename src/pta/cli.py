@@ -118,6 +118,26 @@ def _print_summary(result) -> None:
         print(f"  {name:16s} {path}")
 
 
+def _warn_stale_veriloga(directory: Path) -> None:
+    """Warn about compiled modules that no longer match their sources.
+
+    An ``.osdi`` carries no provenance, so a binary built from older text looks exactly like
+    a current one. The warning never fails the run: the sources are the deliverable and were
+    just written, and the binaries are optional.
+    """
+    from . import veriloga as veriloga_module
+
+    stale = veriloga_module.stale_builds(directory)
+    if not stale:
+        return
+    print(
+        f"pta: warning: {len(stale)} compiled module(s) do not match their sources:",
+        file=sys.stderr,
+    )
+    for problem in stale:
+        print(f"  {problem}", file=sys.stderr)
+
+
 def _common_parser() -> argparse.ArgumentParser:
     """Options accepted both before and after the subcommand.
 
@@ -381,6 +401,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"veriloga: {len(modules)} source(s) from {cfg.path('chip_npz')}"
                 f" (sources only, no .osdi)"
             )
+            # The export rewrites the sources, which can leave an existing .osdi behind; the
+            # same check as `pta veriloga` belongs here for that reason. Nothing changes in
+            # what gets packed: the zip still carries the sources only.
+            _warn_stale_veriloga(Path(modules[0]).parent)
         path = bundle_module.build_bundle(
             cfg, files, manifest_extra=manifest_extra, out_dir=out_dir
         )
@@ -421,17 +445,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"\n  verilog-a       {len(modules)} file(s) from {cfg.path('chip_npz')}"
             f" (OSDI: compile with openvaf, load with pre_osdi in ngspice)"
         )
-        # An .osdi carries no provenance, so a binary built from older text looks exactly
-        # like a current one. Warn rather than fail: the sources are the deliverable and
-        # they were just written, and the binaries are optional.
-        stale = veriloga_module.stale_builds(Path(modules[0]).parent)
-        if stale:
-            print(
-                f"pta: warning: {len(stale)} compiled module(s) do not match their sources:",
-                file=sys.stderr,
-            )
-            for problem in stale:
-                print(f"  {problem}", file=sys.stderr)
+        _warn_stale_veriloga(Path(modules[0]).parent)
         return 0
 
     try:

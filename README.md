@@ -224,8 +224,8 @@ the ones you leave idle.
 
 An `.osdi` says nothing about the source it came from, so `pta veriloga --compile` records it:
 `veriloga/veriloga_build.json` holds the sha256, size and build time of each module's source,
-and every `pta veriloga` afterwards prints a `pta: warning:` for each binary that no longer
-matches the `.va` beside it (or has no record at all). It warns rather than fails — the
+and every `pta veriloga` or `pta bundle --veriloga` afterwards prints a `pta: warning:` for
+each binary that no longer matches the `.va` beside it (or has no record at all). It warns rather than fails — the
 sources are the deliverable, the binaries are optional — and `--compile` refreshes both.
 
 `pta bundle --veriloga` packs the three `.va` files under `veriloga/` and records their
