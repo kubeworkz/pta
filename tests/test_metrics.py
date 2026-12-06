@@ -13,6 +13,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
+import pytest
 
 from conftest import DOCS, load_fence
 from pta import metrics
@@ -197,3 +198,35 @@ def test_documented_knee_holds_at_4_and_1p5_mw_per_line(cfg):
     np.testing.assert_allclose(row[(1.5, 69)]["tops_per_w"], 29.99, rtol=0.0, atol=1e-2)
     for n in (35, 69):
         np.testing.assert_allclose(row[(1.5, n)]["enob_bits"], 6.72, rtol=0.0, atol=1e-2)
+
+
+def test_the_pareto_sweep_varies_electrode_length(cfg):
+    """The sweep's fourth axis: each point states the V_pi and RF power it was evaluated at."""
+    points = metrics.pareto_sweep(
+        cfg, sizes=(4,), channels=(3,), laser_mw=(4.0,), lengths_mm=(5.0, 10.0, 20.0)
+    )
+
+    assert len(points) == 3
+    assert [point["mod_length_mm"] for point in points] == [5.0, 10.0, 20.0]
+    for point in points:
+        assert point["v_pi_v"] == pytest.approx(cfg.v_pi_l / point["mod_length_mm"] * 10.0)
+        pairs = point["N"] * point["K"]
+        assert point["rf_drive_w"] == pytest.approx(
+            pairs * (0.35 * point["v_pi_v"]) ** 2 / 50.0
+        )
+
+
+def test_a_longer_electrode_buys_drive_power_with_area(cfg):
+    """V_pi falls as 1/L and the RF power as 1/L^2: 20 mm is a quarter of 5 mm's voltage."""
+    short, long_ = metrics.pareto_sweep(
+        cfg, sizes=(4,), channels=(3,), laser_mw=(4.0,), lengths_mm=(5.0, 20.0)
+    )
+
+    assert short["rf_drive_w"] == pytest.approx(0.735, abs=0.005)
+    assert long_["v_pi_v"] == pytest.approx(short["v_pi_v"] / 4.0)
+    assert long_["rf_drive_w"] == pytest.approx(short["rf_drive_w"] / 16.0)
+    assert long_["power_w"] < short["power_w"]
+    assert long_["tops_per_w"] > short["tops_per_w"]
+    # Only the electrode moved, so throughput and the receiver are the same point.
+    assert long_["tops"] == pytest.approx(short["tops"])
+    assert long_["enob_bits"] == pytest.approx(short["enob_bits"])

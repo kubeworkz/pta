@@ -191,32 +191,45 @@ def pareto_sweep(
     sizes: tuple[int, ...] = (4, 8, 16, 32),
     channels: tuple[int, ...] = (4, 8, 16),
     laser_mw: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0),
+    lengths_mm: tuple[float, ...] = (5.0, 10.0, 20.0),
 ) -> list[dict[str, Any]]:
-    """Sweep core size, comb count and laser power; returns every design point."""
+    """Sweep core size, comb count, laser power and electrode length.
+
+    Electrode length is an axis because ``V_pi`` is ``v_pi_l / mod_length_mm``: doubling the
+    MZM halves the drive voltage and quarters the RF power, which goes as ``V**2 / R``. That
+    makes the 0.735 W drive of the golden build a mask trade rather than an electrical one,
+    and each point carries the ``v_pi`` and RF power it was evaluated at so the trade is
+    readable without re-running it.
+    """
     points: list[dict[str, Any]] = []
     for n in sizes:
         for k in channels:
             wavelengths = tuple(float(w) for w in np.linspace(1.535, 1.565, k))
             for power in laser_mw:
-                scaled = replace(
-                    base,
-                    N=n,
-                    wavelengths_um=wavelengths,
-                    laser_mw_per_line=power,
-                    ring_q=base.ring_q,
-                )
-                metrics = evaluate(scaled, variation=False)
-                points.append(
-                    {
-                        "N": n,
-                        "K": k,
-                        "laser_mw_per_line": power,
-                        "tops": metrics["tops"],
-                        "power_w": metrics["power_w"]["total"],
-                        "tops_per_w": metrics["tops_per_w"],
-                        "enob_bits": metrics["enob_bits"],
-                    }
-                )
+                for length in lengths_mm:
+                    scaled = replace(
+                        base,
+                        N=n,
+                        wavelengths_um=wavelengths,
+                        laser_mw_per_line=power,
+                        mod_length_mm=length,
+                        ring_q=base.ring_q,
+                    )
+                    metrics = evaluate(scaled, variation=False)
+                    points.append(
+                        {
+                            "N": n,
+                            "K": k,
+                            "laser_mw_per_line": power,
+                            "mod_length_mm": float(length),
+                            "v_pi_v": float(scaled.v_pi),
+                            "rf_drive_w": metrics["power_w"]["rf_drive"],
+                            "tops": metrics["tops"],
+                            "power_w": metrics["power_w"]["total"],
+                            "tops_per_w": metrics["tops_per_w"],
+                            "enob_bits": metrics["enob_bits"],
+                        }
+                    )
     return points
 
 
