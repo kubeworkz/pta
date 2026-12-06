@@ -32,6 +32,36 @@ PATH_EVALS = 200
 MUX_X0 = 380.0
 MUX_LEAD = 240.0
 
+# GSG trace geometry inside the MZM: the ground traces sit this far either side of the
+# centreline, and the splitter and combiner slabs (which carry no metal) start and end the
+# drawn traces. ``layout`` anchors the RF pads on these, so a pad lands on the electrode
+# rather than on the free space beside it.
+MZM_GROUND_OFFSET = 18.0
+MZM_SPLIT_X = 50.0
+
+# The hybrid's LO-arm trimmer, in cell coordinates; ``layout`` puts its heater pad above it.
+HYBRID_LO_HEATER = (-45.0, -6.0)
+HYBRID_LO_HEATER_SIZE = (20.0, 2.4)
+
+
+def mzm_electrode_span(cfg: AcceleratorConfig) -> tuple[float, float]:
+    """x range the drawn GSG traces occupy inside the MZM cell, slabs excluded."""
+    return MZM_SPLIT_X, cfg.mod_length_um - MZM_SPLIT_X
+
+
+def mux_ring_heaters(cfg: AcceleratorConfig) -> list[tuple[float, float]]:
+    """Centre of each ring's TiN heater in the mux cell, one per comb line."""
+    gap = cfg.drc_min_gap + 0.05
+    radius = cfg.ring_radius_um
+    y_ring = -(radius + gap + cfg.wg_width)
+    pitch_x = 2.0 * radius + 120.0
+    return [(MUX_X0 + k * pitch_x, y_ring + radius + 2.0) for k in range(cfg.K)]
+
+
+def route_lead_in(dx: float) -> float:
+    """Length of the straight lead-in a connector starts with; its TiN trimmer sits here."""
+    return min(60.0, 0.5 * max(dx, 1.0))
+
 
 def mux_bus_span(cfg: AcceleratorConfig) -> tuple[float, float]:
     """x extent of the through bus inside the mux cell, for the floorplan."""
@@ -241,7 +271,10 @@ def tfln_mzm(cfg: AcceleratorConfig, name: str, transmission: np.ndarray, freqs_
     for sign in (1.0, -1.0):
         comp.add(
             cfg.layer("rf_metal"),
-            pf.Rectangle(center=(length / 2, sign * 18.0), size=(length - 2 * split_x, 12.0)),
+            pf.Rectangle(
+                center=(length / 2, sign * MZM_GROUND_OFFSET),
+                size=(length - 2 * split_x, 12.0),
+            ),
         )
 
     comp.add_port(pdk.port(cfg, (0.0, 0.0), 0.0), port_name="OPT_IN")
@@ -270,6 +303,8 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
     y_ring = -(radius + gap + width)
     y_drop = y_ring - (radius + gap + width)
 
+    ring_heaters = mux_ring_heaters(cfg)
+
     bus_x0 = x0 - 80.0
     bus_x1 = x0 + (cfg.K - 1) * pitch_x + 60.0
     comp.add(
@@ -290,9 +325,10 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
             ),
         )
         # TiN heater over the top of the ring for resonance trimming onto the ITU grid.
+        heater_x, heater_y = ring_heaters[k]
         comp.add(
             cfg.layer("heater"),
-            pf.Rectangle(center=(x_center, y_ring + radius + 2.0), size=(1.4 * radius, 2.4)),
+            pf.Rectangle(center=(heater_x, heater_y), size=(1.4 * radius, 2.4)),
         )
 
         # Ports descend with k so no drop path crosses another: the leftmost ring owns the
@@ -330,7 +366,7 @@ def homodyne_hybrid(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> 
     # Thermo-optic phase trimmer on the LO arm to lock the homodyne reference phase.
     comp.add(
         cfg.layer("heater"),
-        pf.Rectangle(center=(-45.0, -port_pitch / 2), size=(20.0, 2.4)),
+        pf.Rectangle(center=HYBRID_LO_HEATER, size=HYBRID_LO_HEATER_SIZE),
     )
 
     comp.add_port(pdk.port(cfg, (-half_length, port_pitch / 2), 0.0), port_name="SIG_IN")
@@ -385,7 +421,7 @@ def s_connector(cfg: AcceleratorConfig, name: str, dx: float, dy: float, freqs_h
     so placing the reference at the start port lands ``B`` exactly on the target.
     """
     comp = pf.Component(name, technology=pdk.require_installed(cfg))
-    lead_in = min(60.0, 0.5 * max(dx, 1.0))
+    lead_in = route_lead_in(dx)
     path = pf.Path(origin=(0.0, 0.0), width=cfg.wg_width)
     path.segment(endpoint=(lead_in, 0.0))
     if abs(dy) < 1e-9:

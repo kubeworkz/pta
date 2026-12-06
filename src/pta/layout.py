@@ -22,6 +22,21 @@ import photonforge as pf
 from . import blocks, pdk, smodels
 from .config import AcceleratorConfig
 
+# -- pads ---------------------------------------------------------------------
+# §6's proposed terminals, drawn so the electrical contract has something to land on.
+# A pad is a square of metal on the layer its own device already uses, plus the passivation
+# opening over it, joined to that device by a lead that starts inside the device's shape and
+# ends inside the pad. Nothing is placed outside the existing die: the RF pads go into the
+# free row above or below their modulator and the heater pads sit within their own lane, so
+# ``bounds_um`` does not move and no pad is an island (the heater count is the merged
+# layer-(10, 0) component count, and a detached pad would raise it).
+PAD_UM = 40.0
+PAD_ROW_UM = 63.0  # MZM pad row, from the modulator centreline
+RING_PAD_DROP_UM = 55.0  # ring pad row, below the mux centreline
+LO_PAD_RISE_UM = 24.0  # LO-arm pad row, above the hybrid centreline
+RF_LEAD_UM = 6.0
+HEATER_LEAD_UM = 4.0
+
 
 @dataclass
 class LayoutResult:
@@ -29,6 +44,7 @@ class LayoutResult:
     blocks: list[dict[str, Any]] = field(default_factory=list)
     connections: list[dict[str, Any]] = field(default_factory=list)
     ports: dict[str, dict[str, Any]] = field(default_factory=dict)
+    terminals: list[dict[str, Any]] = field(default_factory=list)
     floorplan: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -69,6 +85,7 @@ class LayoutResult:
             "blocks": self.blocks,
             "connections": self.connections,
             "ports": self.ports,
+            "terminals": self.terminals,
             "warnings": self.warnings,
         }
 
@@ -173,13 +190,85 @@ def build_chip(
 
     core_ref = top.add_reference(core_comp).translate((core_center_x, 0.0))
 
+    def terminal(
+        name: str,
+        kind: str,
+        role: str,
+        anchor: str,
+        attach: tuple[float, float],
+        pad: tuple[float, float],
+        lead_width: float,
+        jog_y: float | None = None,
+        **extra: Any,
+    ) -> None:
+        """Draw one pad with a lead into its device, and record it for the manifest.
+
+        ``attach`` is a point inside the device's own drawn shape (an electrode trace, a
+        heater, a ground plane) and ``pad`` the pad centre. The lead runs from the attach
+        point into the pad, so the pad is the same net as the device: it adds no isolated
+        polygon to the layer and no electrical model of its own. The passivation opening
+        goes on the pad layer, which is what makes it a bondable opening rather than a
+        metal patch.
+        """
+        layer_name = "rf_metal" if kind == "rf" else "heater"
+        layer = cfg.layer(layer_name)
+        (ax, ay), (px, py) = attach, pad
+        if jog_y is not None and px != ax:
+            # Down (or up) from the device, across, then down again. The routes fanning
+            # out of one block use this so their leads nest instead of meeting: each jog
+            # sits at its own height and each drop at its own x.
+            top.add(
+                layer,
+                pf.Rectangle(center=(ax, 0.5 * (ay + jog_y)), size=(lead_width, abs(jog_y - ay))),
+            )
+            top.add(
+                layer,
+                pf.Rectangle(
+                    center=(0.5 * (ax + px), jog_y), size=(abs(px - ax) + lead_width, lead_width)
+                ),
+            )
+            top.add(
+                layer,
+                pf.Rectangle(center=(px, 0.5 * (jog_y + py)), size=(lead_width, abs(py - jog_y))),
+            )
+        else:
+            if px != ax:
+                top.add(
+                    layer,
+                    pf.Rectangle(
+                        center=(0.5 * (ax + px), ay), size=(abs(px - ax) + lead_width, lead_width)
+                    ),
+                )
+            if abs(py - ay) > 1e-9:
+                top.add(
+                    layer,
+                    pf.Rectangle(center=(px, 0.5 * (ay + py)), size=(lead_width, abs(py - ay))),
+                )
+        top.add(layer, pf.Rectangle(center=(px, py), size=(PAD_UM, PAD_UM)))
+        top.add(cfg.layer("oxide_open"), pf.Rectangle(center=(px, py), size=(PAD_UM, PAD_UM)))
+        result.terminals.append(
+            {
+                "name": name,
+                "kind": kind,
+                "role": role,
+                "anchor": anchor,
+                "layer": layer_name,
+                "layer_xy": [int(value) for value in cfg.layer(layer_name)],
+                "center_um": [float(px), float(py)],
+                "pad_size_um": [PAD_UM, PAD_UM],
+                "attach_um": [float(ax), float(ay)],
+                "lead_width_um": lead_width,
+                **extra,
+            }
+        )
+
     def connect(
         ref_a: pf.Reference,
         port_a: str,
         ref_b: pf.Reference,
         port_b: str,
         name: str,
-    ) -> None:
+    ) -> tuple[tuple[float, float], float]:
         """Route from ``ref_a.port_a`` to ``ref_b.port_b`` and record the declared joint.
 
         The target is resolved from the destination port, not passed as bare coordinates, so
@@ -207,6 +296,7 @@ def build_chip(
                 "dy_um": dy,
             }
         )
+        return source, dx
 
     for i in range(cfg.N):
         lane_y = (i - (cfg.N - 1) / 2.0) * cfg.lane_pitch
@@ -214,6 +304,20 @@ def build_chip(
         mux = blocks.wdm_mux(cfg, f"WDM_MUX_L{i}", freqs_hz)
         mux_ref = top.add_reference(mux).translate((mux_x, lane_y))
         result.blocks.append(_describe(mux, "wdm_mux", "ring_lorentzian", "analytic"))
+
+        # One heater pad per mux ring, hanging below its trimmer inside this lane.
+        for k, (ring_x, ring_y) in enumerate(blocks.mux_ring_heaters(cfg)):
+            terminal(
+                f"HEAT_RING_L{i}_C{k}",
+                "thermal",
+                "mux_ring",
+                f"WDM_MUX_L{i}",
+                attach=(mux_x + ring_x, lane_y + ring_y - 1.2),
+                pad=(mux_x + ring_x, lane_y + ring_y - RING_PAD_DROP_UM),
+                lead_width=HEATER_LEAD_UM,
+                lane=i,
+                line=k,
+            )
 
         # -- input lanes: K modulators, one per comb line -------------------
         # Rows descend with k because the mux drops descend with k (each drop must pass
@@ -227,14 +331,108 @@ def build_chip(
             top.add_port(mzm_ref["OPT_IN"], port_name=f"COMB_SIG_IN_{i}_{k}")
             result.blocks.append(_describe(mzm, "tfln_mzm", "analytic_push_pull", "analytic"))
 
-            connect(mzm_ref, "OPT_OUT", mux_ref, f"CH_IN_{k}", f"ROUTE_MZM_L{i}_C{k}")
+            # RF_P lands on the signal trace (the travelling-wave line between the arms),
+            # RF_N on the ground plane either side of it, because a differential drive is
+            # what the GSG drawing applies. The signal trace ends at the combiner slab, so
+            # the pad reaches it from beyond that end rather than crossing the grounds.
+            # The bottom modulator's pads go below it and the other two above, which keeps
+            # every pad inside the die.
+            _, electrode_x1 = blocks.mzm_electrode_span(cfg)
+            pad_side = -1.0 if k == 0 else 1.0
+            terminal(
+                f"RF_P_MZM_L{i}_C{k}",
+                "rf",
+                "mzm_rf_p",
+                f"MZM_L{i}_C{k}",
+                attach=(mzm_x + electrode_x1 - 10.0, mzm_y),
+                pad=(mzm_x + electrode_x1 + 20.0, mzm_y + pad_side * PAD_ROW_UM),
+                lead_width=RF_LEAD_UM,
+                lane=i,
+                line=k,
+            )
+            terminal(
+                f"RF_N_MZM_L{i}_C{k}",
+                "rf",
+                "mzm_rf_n",
+                f"MZM_L{i}_C{k}",
+                attach=(
+                    mzm_x + electrode_x1 - 30.0,
+                    mzm_y + pad_side * blocks.MZM_GROUND_OFFSET,
+                ),
+                pad=(mzm_x + electrode_x1 - 30.0, mzm_y + pad_side * PAD_ROW_UM),
+                lead_width=RF_LEAD_UM,
+                lane=i,
+                line=k,
+            )
+
+            source, dx = connect(
+                mzm_ref, "OPT_OUT", mux_ref, f"CH_IN_{k}", f"ROUTE_MZM_L{i}_C{k}"
+            )
+            # The route's lead-in trimmer is at the flat start of the connector, and the pad
+            # is the trimmer's own centre widened to bondable size: it surrounds the heater,
+            # so it needs no lead and cannot grow the die.
+            lead_in = blocks.route_lead_in(dx)
+            terminal(
+                f"HEAT_ROUTE_MZM_L{i}_C{k}",
+                "thermal",
+                "route_lead_in",
+                f"ROUTE_MZM_L{i}_C{k}",
+                attach=(source[0] + 0.5 * lead_in, source[1]),
+                pad=(source[0] + 0.5 * lead_in, source[1]),
+                lead_width=HEATER_LEAD_UM,
+                lane=i,
+                line=k,
+            )
 
         # -- mux bus into core input --------------------------------------
-        connect(mux_ref, "BUS_OUT", core_ref, f"IN_{i}", f"ROUTE_IN_{i}")
+        source, dx = connect(mux_ref, "BUS_OUT", core_ref, f"IN_{i}", f"ROUTE_IN_{i}")
+        lead_in = blocks.route_lead_in(dx)
+        terminal(
+            f"HEAT_ROUTE_IN_{i}",
+            "thermal",
+            "route_lead_in",
+            f"ROUTE_IN_{i}",
+            attach=(source[0] + 0.5 * lead_in, source[1]),
+            pad=(source[0] + 0.5 * lead_in, source[1]),
+            lead_width=HEATER_LEAD_UM,
+            lane=i,
+        )
 
         # -- core output into homodyne hybrid -----------------------------
         hybrid_ref = top.add_reference(hybrid_comp).translate((hybrid_x, lane_y))
-        connect(core_ref, f"OUT_{i}", hybrid_ref, "SIG_IN", f"ROUTE_OUT_{i}")
+        source, dx = connect(core_ref, f"OUT_{i}", hybrid_ref, "SIG_IN", f"ROUTE_OUT_{i}")
+        # The core's output ports sit within a few micrometres of each other, so a pad hung
+        # straight below its trimmer would land on its neighbour. These leads leave from the
+        # left edge of the trimmer, run left at the trimmer's own height and then drop in
+        # their own column, the leftmost pad belonging to the highest lane: a lead only ever
+        # crosses a column to the left of its own, and those belong to lanes above it.
+        column = source[0] - 80.0 - 60.0 * i
+        terminal(
+            f"HEAT_ROUTE_OUT_{i}",
+            "thermal",
+            "route_lead_in",
+            f"ROUTE_OUT_{i}",
+            attach=(source[0] + 6.0, source[1]),
+            pad=(column, source[1] - 120.0 - 60.0 * i),
+            # 2 um, not 4: the core's output ports are 4 um apart, so a wider lead would
+            # touch the neighbouring lead along its own edge.
+            lead_width=2.0,
+            lane=i,
+        )
+
+        # The hybrid's LO-arm trimmer gets its pad above the coupler, clear of the LO
+        # waveguide and of the route trimmers below the signal line.
+        lo_x, lo_y = blocks.HYBRID_LO_HEATER
+        terminal(
+            f"HEAT_LO_{i}",
+            "thermal",
+            "hybrid_lo_arm",
+            hybrid_comp.name,
+            attach=(hybrid_x + lo_x, lane_y + lo_y + 0.5 * blocks.HYBRID_LO_HEATER_SIZE[1]),
+            pad=(hybrid_x + lo_x, lane_y + LO_PAD_RISE_UM),
+            lead_width=HEATER_LEAD_UM,
+            lane=i,
+        )
 
         top.add_port(hybrid_ref["LO_IN"], port_name=f"COMB_LO_IN_{i}")
         top.add_port(hybrid_ref["PD_POS"], port_name=f"PD_POS_{i}")

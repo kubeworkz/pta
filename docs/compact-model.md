@@ -85,9 +85,10 @@ off-chip comb source and the off-chip LO are boundary conditions, not parameters
 §2 is what the chip presents optically. This subsection is the other side of the boundary:
 what a host die — grxgpu, until its interface list exists — has to drive and read for this
 build to work as modelled. **None of it is in the netlist.** `chip_smatrix.npz` is optical
-only (`P = 24`), the GDS draws RF metal on `(12,0)` and TiN on `(10,0)` as polygons with no
-terminals, and no electrical artifact is emitted; §6 lists the terminals that would have to
-exist, and §7 the physics that is missing.
+only (`P = 24`) and no electrical artifact is emitted; the GDS does carry the pads, drawn on
+RF metal `(12,0)` and TiN `(10,0)` and named in `layout_manifest.json → terminals` (§6), but
+none of them is simulated, no impedance is extracted and no bond pattern exists. §7 lists
+the physics that is missing.
 
 Every value below is either read from `configs/pta.yaml` or the link model in `metrics.py`,
 and therefore carries the same "model, not measurement" status as the rest of this document,
@@ -169,7 +170,7 @@ here; the choice is the host's.
 | Efficiency | π per 2.5 mW nominal, 5 % 1σ — an assumption | `variation.HEATER_MW_PER_PI` |
 | Settling time, crosstalk | **TBD** — no thermal transient or crosstalk model (§7) | — |
 | Drive form, range, resolution | **TBD** — a heater is drawn at nominal geometry and never sized from a measured π-per-mW (§5.3, §6) | — |
-| Bus and register map | **TBD** — no heater terminal or pad exists in the GDS | §6 |
+| Bus and register map | **TBD** — the pads are drawn, but no bus or register map exists | `terminals` in the layout manifest, §6 |
 | Static or dynamic | static in every model; there is no dithering or lock loop | `verify.lane_trim` |
 
 The trim values are not a table in the build, they come from a startup sequence:
@@ -196,8 +197,9 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
 
 ### 2.1.5 What this section deliberately leaves open
 
-- No terminal, pad or netlist exists for any of these channels. §6 is the proposed terminal
-  list, and nothing in it is currently simulated or packaged.
+- The pads exist: `layout.build_chip` draws one per channel of §2.1.1, §2.1.2 and §2.1.3
+  and names it in the layout manifest, but no netlist does, none of them is simulated and
+  none is packaged. §6 is the contract for them.
 - There is no driver, TIA, ADC, clock or control bus in this repository, so every value in
   the `TBD` rows above has to come from the host's own specification.
 - This contract says what the host must provide for the *modelled* chip. It does not
@@ -454,12 +456,28 @@ The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR
 
 ---
 
-## 6. Electrical and thermal terminals — **proposed, not implemented**
+## 6. Electrical and thermal terminals — **pads drawn, no netlist**
 
-No electrical or thermal port exists in the build: the GDS has RF metal on `(12,0)` and TiN
-heaters on `(10,0)`, drawn as polygons with **no terminals, no netlist and no drive model**.
-`chip_smatrix.npz` is purely optical (`P = 24`). Anything below is the proposed contract for
-when those terminals are added; nothing here is currently simulated.
+The pads exist; the electrical model does not. `layout.build_chip` draws one pad per channel
+on the layer its device already uses — RF metal `(12,0)` for the MZM electrodes, TiN
+`(10,0)` for the trimmers, each with a passivation opening on `(70,0)` — and records it in
+`layout_manifest.json → terminals` with its name, centre, size and the device it is anchored
+to. A pad is the same net as its device: it is either drawn over the device's own shape or
+joined to it by a lead that starts inside that shape. So the layer's component count is
+unchanged (36 merged layer-`(10,0)` shapes, one per trimmer) and `bounds_um` does not move.
+
+| Pad | Count | Layer | Anchored to |
+|---|---|---|---|
+| `RF_P_MZM_L{i}_C{k}`, `RF_N_MZM_L{i}_C{k}` | 24 (12 pairs) | `(12,0)` | signal trace and ground plane of `MZM_L{i}_C{k}` |
+| `HEAT_RING_L{i}_C{k}` | 12 | `(10,0)` | mux ring trimmer |
+| `HEAT_LO_{i}` | 4 | `(10,0)` | hybrid LO-arm trimmer |
+| `HEAT_ROUTE_MZM_L{i}_C{k}`, `HEAT_ROUTE_IN_{i}`, `HEAT_ROUTE_OUT_{i}` | 20 | `(10,0)` | the route's lead-in trimmer |
+
+What is still missing: there is no netlist, no S-parameter or impedance for any pad, no
+drive or thermal model, and no bond pattern. `pta host-interface` reads these pads and
+writes the contract of §2.1 as `artifacts/host_interface.json`, so a host binds to names
+that are in the GDS rather than to block ports. Anything below remains the proposed
+contract for the behaviour those pads will have; nothing here is currently simulated.
 
 | Proposed terminal | Block | Quantity | Reference |
 |---|---|---|---|

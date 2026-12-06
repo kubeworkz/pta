@@ -35,23 +35,36 @@ def test_mzm_drive_is_the_configs_v_pi_and_the_link_models_power(small_cfg, pipe
     )
 
 
-def test_every_mzm_and_pd_channel_is_named_from_the_layout(small_cfg, pipeline_result):
+def test_every_channel_names_a_pad_or_port_the_layout_has(small_cfg, pipeline_result):
     manifest = _manifest(small_cfg)
     payload = host_interface.build(small_cfg, manifest)
-    blocks = {block["name"]: block for block in manifest["blocks"]}
+    pads = {terminal["name"]: terminal for terminal in manifest["terminals"]}
 
     pairs = payload["mzm_drive"]["channels"]
     assert len(pairs) == small_cfg.N * small_cfg.K
     for pair in pairs:
         name = f"MZM_L{pair['lane']}_C{pair['line']}"
         assert pair["name"] == name
-        assert pair["center_um"] == pytest.approx(blocks[name]["ports"]["OPT_IN"]["center"])
+        for key, pad_name in (("rf_p", f"RF_P_{name}"), ("rf_n", f"RF_N_{name}")):
+            reference = pair["terminals"][key]
+            assert reference["name"] == pad_name
+            assert reference["name"] in pads, "the channel must name a pad in the manifest"
+            assert reference["center_um"] == pytest.approx(pads[pad_name]["center_um"])
+            assert reference["layer"] == "rf_metal"
+        assert pair["center_um"] == pytest.approx(pads[f"RF_P_{name}"]["center_um"])
         assert pair["wavelength_nm"] == pytest.approx(small_cfg.wavelengths_um[pair["line"]] * 1000)
 
+    # Photodiodes are read optically: §6 proposes no pad for them, so they stay ports.
     detectors = payload["detection"]["channels"]
     assert len(detectors) == 2 * small_cfg.N
     for detector in detectors:
+        assert detector["optical_port"] == detector["name"]
         assert detector["center_um"] == pytest.approx(manifest["ports"][detector["name"]]["center"])
+
+    for channel in payload["heater_control"]["list"]:
+        assert channel["name"] in pads, "every heater channel must name a drawn pad"
+        assert channel["center_um"] == pytest.approx(pads[channel["name"]]["center_um"])
+        assert channel["layer"] == "heater"
 
 
 def test_heater_channels_match_the_drawn_split_and_the_budget(small_cfg, pipeline_result):
@@ -68,6 +81,38 @@ def test_heater_channels_match_the_drawn_split_and_the_budget(small_cfg, pipelin
         small_cfg.trim_budget_mw * heaters["channels"]
     )
     assert payload["counts"]["heater_channels"] == heaters["channels"]
+
+
+def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
+    manifest = _manifest(small_cfg)
+    terminals = manifest["terminals"]
+    roles = {}
+    for terminal in terminals:
+        roles[terminal["role"]] = roles.get(terminal["role"], 0) + 1
+
+    assert roles == {
+        "mzm_rf_p": small_cfg.N * small_cfg.K,
+        "mzm_rf_n": small_cfg.N * small_cfg.K,
+        "mux_ring": small_cfg.N * small_cfg.K,
+        "hybrid_lo_arm": small_cfg.N,
+        "route_lead_in": small_cfg.N * (small_cfg.K + 2),
+    }
+    assert len({terminal["name"] for terminal in terminals}) == len(terminals)
+    bounds = manifest["bounds_um"]
+    for terminal in terminals:
+        x, y = terminal["center_um"]
+        half = 0.5 * terminal["pad_size_um"][0]
+        # A pad inside the existing die: the terminals add no die area.
+        assert bounds["x_min"] <= x - half and x + half <= bounds["x_max"]
+        assert bounds["y_min"] <= y - half and y + half <= bounds["y_max"]
+        assert terminal["layer_xy"] == ([12, 0] if terminal["kind"] == "rf" else [10, 0])
+
+
+def test_a_manifest_without_pads_is_an_error_rather_than_a_guess(small_cfg, pipeline_result):
+    manifest = dict(_manifest(small_cfg))
+    manifest.pop("terminals")
+    with pytest.raises(host_interface.HostInterfaceError, match="no terminals"):
+        host_interface.build(small_cfg, manifest)
 
 
 def test_unknown_parameters_are_null_rather_than_guessed(small_cfg, pipeline_result):

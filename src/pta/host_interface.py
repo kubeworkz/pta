@@ -7,9 +7,12 @@ drift from the build, and every parameter the tree does not model is emitted as 
 with its reason under ``tbd``. Those rows are questions for the host's own specification,
 not values to fill in with something plausible.
 
-Nothing here is an electrical netlist. ``chip_smatrix.npz`` is optical only and the GDS
-draws RF metal and TiN as polygons with no terminals (§6), so the channel lists below
-name the block ports the host will eventually drive or read, not terminals that exist.
+Every channel names the pad §6 proposes for it, as drawn: the RF pads on the MZMs and the
+heater pads on the mux rings, the hybrid LO arm and the route lead-ins. The pads are read
+from ``layout_manifest.json → terminals``, so a channel this file lists is a rectangle in
+``pta_chip.gds`` with a coordinate, not a block port. They are still not a netlist:
+nothing here is simulated electrically, no S-parameter or impedance is recorded and no
+bond pattern exists.
 """
 
 from __future__ import annotations
@@ -32,42 +35,31 @@ class HostInterfaceError(ValueError):
     """The layout manifest the contract is read from is missing or incomplete."""
 
 
-def _block(blocks: dict[str, Any], name: str) -> dict[str, Any]:
-    block = blocks.get(name)
-    if block is None:
-        raise HostInterfaceError(
-            f"{name} is not in the layout manifest; run `pta layout` or `pta all` first"
-        )
-    return block
+_HEATER_KEYS = ("name", "role", "lane", "line", "center_um", "layer", "pad_size_um")
 
 
-def _port(blocks: dict[str, Any], block: str, port: str) -> list[float]:
-    ports = _block(blocks, block).get("ports", {})
-    if port not in ports:
-        raise HostInterfaceError(
-            f"{block}.{port} is not in the layout manifest; run `pta layout` or `pta all` first"
-        )
-    return [float(value) for value in ports[port]["center"]]
+def _terminal_ref(terminal: dict[str, Any]) -> dict[str, Any]:
+    """The pad fields a host needs, without the layout's own bookkeeping."""
+    return {
+        "name": terminal["name"],
+        "layer": terminal["layer"],
+        "center_um": terminal["center_um"],
+        "pad_size_um": terminal["pad_size_um"],
+    }
 
 
-def heater_channels(cfg: AcceleratorConfig) -> list[dict[str, Any]]:
-    """One entry per TiN trimmer: ``N·K`` mux rings, ``N`` LO arms, ``N·(K+2)`` lead-ins.
+def heater_channels(terminals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The drawn TiN pads: ``N·K`` mux rings, ``N`` LO arms, ``N·(K+2)`` route lead-ins.
 
-    The split matches the shapes ``layout.build_chip`` draws on layer ``(10, 0)`` and the
-    count ``metrics.evaluate`` charges, so a host that reads this list is budgeting the
-    same 36 channels as the power table. The three names follow §6's proposed terminal
-    names, with the lane and line indices the single block-level names there lack.
+    The split is the one ``layout.build_chip`` draws on layer ``(10, 0)`` and the count
+    ``metrics.evaluate`` charges, so a host reading this list budgets the same channels as
+    the power table, and each entry is a pad that exists in the GDS.
     """
-    channels: list[dict[str, Any]] = []
-    for i in range(cfg.N):
-        for k in range(cfg.K):
-            channels.append({"name": f"HEAT_RING_L{i}_C{k}", "role": "mux_ring", "lane": i, "line": k})
-    for i in range(cfg.N):
-        channels.append({"name": f"HEAT_LO_{i}", "role": "hybrid_lo_arm", "lane": i})
-    for i in range(cfg.N):
-        for j in range(cfg.K + 2):
-            channels.append({"name": f"HEAT_LANE_{i}_{j}", "role": "route_lead_in", "lane": i, "route": j})
-    return channels
+    return [
+        {key: terminal[key] for key in _HEATER_KEYS if key in terminal}
+        for terminal in terminals
+        if terminal.get("kind") == "thermal"
+    ]
 
 
 def build(
@@ -77,11 +69,16 @@ def build(
 ) -> dict[str, Any]:
     """Assemble the contract from the configuration and the layout manifest.
 
-    Raises ``HostInterfaceError`` when the manifest does not carry the blocks the
-    contract is read from, rather than emitting a file with plausible channel names.
+    Raises ``HostInterfaceError`` when the manifest does not carry the pads the contract
+    is read from, rather than emitting a file with plausible channel names.
     """
-    blocks = {block["name"]: block for block in manifest.get("blocks", [])}
     optical_ports = manifest.get("ports", {})
+    terminals = manifest.get("terminals") or []
+    if not terminals:
+        raise HostInterfaceError(
+            "the layout manifest carries no terminals; run `pta layout` or `pta all` first"
+        )
+    pads = {(terminal["anchor"], terminal["role"]): terminal for terminal in terminals}
     link = metrics_module.link_parameters(cfg)
 
     v_pi = link.v_pi
@@ -92,14 +89,26 @@ def build(
     for i in range(cfg.N):
         for k in range(cfg.K):
             name = f"MZM_L{i}_C{k}"
+            # The layout draws both pads; a manifest that names one and not the other is
+            # a build this contract cannot describe.
+            wanted = [(pads.get((name, "mzm_rf_p")), "RF_P"), (pads.get((name, "mzm_rf_n")), "RF_N")]
+            for terminal, label in wanted:
+                if terminal is None:
+                    raise HostInterfaceError(
+                        f"{name} has no {label} pad in the layout manifest; "
+                        "run `pta layout` or `pta all` first"
+                    )
             pairs.append(
                 {
                     "name": name,
                     "lane": i,
                     "line": k,
                     "wavelength_nm": float(cfg.wavelengths_um[k]) * 1000.0,
-                    "block_port": f"{name}.OPT_IN",
-                    "center_um": _port(blocks, name, "OPT_IN"),
+                    "terminals": {
+                        "rf_p": _terminal_ref(wanted[0][0]),
+                        "rf_n": _terminal_ref(wanted[1][0]),
+                    },
+                    "center_um": wanted[0][0]["center_um"],
                 }
             )
 
@@ -116,11 +125,19 @@ def build(
                     "name": port,
                     "lane": i,
                     "sign": "positive" if sign == "POS" else "negative",
+                    # Photodiodes are read optically; §6 proposes no pad for them.
+                    "optical_port": port,
                     "center_um": [float(value) for value in optical_ports[port]["center"]],
                 }
             )
 
-    heaters = heater_channels(cfg)
+    heaters = heater_channels(terminals)
+    expected_heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
+    if len(heaters) != expected_heaters:
+        raise HostInterfaceError(
+            f"the layout manifest carries {len(heaters)} heater pads, not the "
+            f"{expected_heaters} trimmers the power table charges; rebuild with `pta layout`"
+        )
     heater_mw = float(cfg.trim_budget_mw) * len(heaters)
     symbol_period_ps = 1000.0 / float(cfg.baud_ghz)
 
@@ -131,8 +148,9 @@ def build(
             "kind": "model",
             "netlist": None,
             "notes": [
-                "no electrical terminal, pad or netlist exists in the build; §6 of "
-                "docs/compact-model.md is the proposed list",
+                "the pads named here are drawn (RF on layer 12/0, heaters on 10/0) but "
+                "there is no netlist, no S-parameter and no measured pad impedance; §6 of "
+                "docs/compact-model.md is the contract for them",
                 "chip_smatrix.npz is optical only (P optical ports), so this file is the "
                 "only electrical description of the chip",
                 "every value is read from the configuration or the layout manifest, or is "
@@ -260,7 +278,7 @@ def build(
                 "parameter": "heater_bus",
                 "section": "2.1.3",
                 "value": None,
-                "reason": "no heater terminal, pad or register map exists",
+                "reason": "the pads exist, but no bus, register map or bond pattern does",
             },
         ],
         "provenance": {
