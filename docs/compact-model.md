@@ -208,16 +208,20 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
 
 ### 2.1.5 What this section deliberately leaves open
 
-- The pads exist: `layout.build_chip` draws one per channel of §2.1.1, §2.1.2 and §2.1.3
-  and names it in the layout manifest, but no netlist does, none of them is simulated and
-  none is packaged. §6 is the contract for them.
+- The pads exist for the drive and the trimmers: `layout.build_chip` draws one per channel of
+  §2.1.1 and §2.1.3 and names it in the layout manifest. §2.1.2 has no pad — nothing on the
+  die carries a photocurrent, so the detector's name is reserved in `host_interface.json`
+  and nowhere else. No netlist does, none of them is simulated and none is packaged. §6 is
+  the contract for them.
 - There is no driver, TIA, ADC, clock or control bus in this repository, so every value in
   the `TBD` rows above has to come from the host's own specification.
 - This contract says what the host must provide for the *modelled* chip. It does not
   establish that the optical side reaches those numbers: the core is still the analytic
   surrogate and the mux, MZM and hybrid are analytic fits (§7).
 - When the grxgpu interface is known, the TBDs belong here, next to the optical port table
-  they pair with — not in §5, which is the per-block photonic parameter set.
+  they pair with — not in §5, which is the per-block photonic parameter set. The four
+  detector rows of §2.1.2 are not host questions in the same sense: they describe a device
+  this tree would have to draw, so they close when a diode is built, not when grxgpu answers.
 - `pta host-interface` writes this subsection as `artifacts/host_interface.json` (schema
   `pta-host-interface/1`): every value is read from the configuration and the layout
   manifest, and each `TBD` row above is emitted as a `null` with its reason, so the file
@@ -469,9 +473,10 @@ The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR
 
 ## 6. Electrical and thermal terminals — **pads and nets drawn, no circuit**
 
-The pads exist; the electrical model does not. `layout.build_chip` draws one pad per channel
-on the layer its device already uses — RF metal `(12,0)` for the MZM electrodes, TiN
-`(10,0)` for the trimmers, each with a passivation opening on `(70,0)` — and records it in
+The pads exist for the drive and the trimmers; the electrical model does not.
+`layout.build_chip` draws one pad per drive and heater channel on the layer its device
+already uses — RF metal `(12,0)` for the MZM electrodes, TiN `(10,0)` for the trimmers, each
+with a passivation opening on `(70,0)` — and records it in
 `layout_manifest.json → terminals` with its name, centre, size and the device it is anchored
 to. A pad is the same net as its device: it is either drawn over the device's own shape or
 joined to it by a lead that starts inside that shape. So the layer's component count is
@@ -497,23 +502,25 @@ can key on a net id instead of parsing pad names. One net per pad today — 12 `
 The list is where a shared net belongs: a common ground tying several `rf_return` pads, or
 a daisy-chained heater bus, would be one net with several `pads`, which is why the field is
 a list and not a single name. Nothing merges today, because the build draws one pad per
-channel.
+drive and heater channel.
 
-**Detector pads — reserved, not drawn.** The balanced pair's pads are the one terminal the
-GDS does not carry. The hybrid's `PD_POS`/`PD_NEG` are optical ports and no photodiode is
-drawn, so there is no device metal for a lead to start in; a pad there would be a bond
-target with nothing under it, on a die whose detector would still be the host's. So
-`pta host-interface` reserves the names instead: each `detection.channels` entry lists
-`planned_terminals` with `drawn: false`, which says a `PD_POS_{i}`/`PD_NEG_{i}` pad is
-expected on `(12,0)` and does not exist yet. Drawing bare metal now would spend eight
+**Detector pads — named, not drawn.** The balanced pair's pads are the one terminal the
+GDS does not carry, and the manifest holds no rectangle, no coordinate and no reserved area
+for them. The hybrid's `PD_POS`/`PD_NEG` are optical ports and no photodiode is drawn, so
+there is no device metal for a lead to start in; a pad there would be a bond target with
+nothing under it, on a die whose detector would still be the host's. So `pta host-interface`
+carries the names instead: each `detection.channels` entry lists `planned_terminals` with
+`drawn: false`, which says a `PD_POS_{i}`/`PD_NEG_{i}` pad is planned for the space on
+`(12,0)` below its hybrid and does not exist yet. Drawing bare metal now would spend eight
 openings on a placeholder; it arrives with the diode, and with it the `photocurrent` net
 kind the netlist would then carry.
 
 What is still missing: no S-parameter or impedance for any pad, no drive or thermal model,
 and no bond pattern. `pta host-interface` reads the pads and the nets and writes the
-contract of §2.1 as `artifacts/host_interface.json`, so a host binds to names and nets in
-the GDS rather than to block ports. Anything below remains the proposed contract for the
-behaviour those pads will have; nothing here is currently simulated.
+contract of §2.1 as `artifacts/host_interface.json`, so a host binds to names and nets the
+build draws rather than to block ports — the detector names excepted, since those are
+reserved and not drawn. Anything below remains the proposed contract for the behaviour
+those pads will have; nothing here is currently simulated.
 
 | Proposed terminal | Block | Quantity | Reference |
 |---|---|---|---|
