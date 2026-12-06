@@ -442,7 +442,10 @@ def test_the_absences_the_reasons_lean_on_are_still_absences(small_cfg, pipeline
 #: The subsections whose prose quotes the build's figures next to the JSON rows that carry
 #: them. §2.1.5 quotes no figure today — its prose is all section pointers — but it is where
 #: a host-side number would be added, so it is guarded before one appears.
+#: §2.1.6 quotes no figure — it is row names and answer shapes — and there is no §2.2, so the
+#: sections above are the whole of §2.1's prose that carries the build's numbers.
 _FIGURE_SECTIONS = (
+    "### 2.1.1 MZM drive — 12 differential pairs",
     "### 2.1.2 Detection",
     "### 2.1.3 Trimmer control",
     "### 2.1.5 What this section deliberately leaves open",
@@ -465,6 +468,10 @@ _FIGURE_UNITS = {
     "bit": "bit",
     "µm": "µm",
     "tops/w": "TOPS/W",
+    "v": "V",
+    "ω": "Ω",
+    "mm": "mm",
+    "ps": "ps",
 }
 
 
@@ -518,6 +525,7 @@ def _figure_values(
 ) -> tuple[dict[str, list[float]], set[float]]:
     """What the doc's figures may be read from: values per unit, and the bare figures."""
     detection = payload["detection"]
+    mzm = payload["mzm_drive"]
     heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
     known = {
         "A/W": [detection["responsivity_a_per_w"]],
@@ -529,6 +537,7 @@ def _figure_values(
         "mW": [
             payload["heater_control"]["budget_mw"],
             cfg.laser_mw_per_line,
+            mzm["rf_power_mw_per_pair"],
             report["power_w"]["thermal_tuning"] * 1e3,
             cfg.trim_budget_mw * heaters,
         ],
@@ -543,6 +552,16 @@ def _figure_values(
         "µm": [cfg.ring_radius_um, cfg.mod_length_um, cfg.fiber_pitch, cfg.port_pitch],
         "pJ/symbol": shares,
         "TOPS/W": [report["tops_per_w"]],
+        "V": [
+            mzm["v_pi_v"],
+            mzm["peak_differential_v"],
+            mzm["peak_to_peak_v"],
+            mzm["slope_at_null_v_per_unit_x"],
+            mzm["rms_per_pair_v"],
+        ],
+        "Ω": [mzm["reference_impedance_ohm"]],
+        "mm": [mzm["electrode_length_mm"]],
+        "ps": [mzm["symbol_period_ps"]],
     }
 
     # Dimensions the prose counts with, and the bare figures a payload or the power table holds.
@@ -610,10 +629,14 @@ def test_the_figures_section_2_1_quotes_are_the_builds(small_cfg, cfg, pipeline_
     )
 
     known, bare = _figure_values(cfg, payload, report, process, shares)
-    quoted = sum(
-        _assert_quoted_figures(doc_section(heading), known, bare, heading)
-        for heading in _FIGURE_SECTIONS
-    )
+    quoted = 0
+    for heading in _FIGURE_SECTIONS:
+        text = doc_section(heading)
+        if heading.startswith("### 2.1.1"):
+            # The electrode's 6/12/18 µm are §5.2's cross-section assumption restated, not
+            # values this build computes; the cross-section test below holds them to §5.2.
+            text = "\n".join(line for line in text.splitlines() if "GSG" not in line)
+        quoted += _assert_quoted_figures(text, known, bare, heading)
     assert quoted >= 20, f"the scanner found only {quoted} figures; the sections moved"
 
 
@@ -670,6 +693,104 @@ def test_the_figures_section_2_1_4_quotes_say_which_chip_they_describe(small_cfg
                 "estimates and not a figure of this build: name it in _NEXT_POINT_ESTIMATES "
                 "and say there that it is an estimate, or move it to the build column"
             )
+
+
+_PORT_TABLE = "## 2. Port table (chip level, `P = 24`)"
+
+
+def test_the_port_table_counts_pitch_and_stack_are_the_configs(cfg):
+    """The port table's sourceable figures have to be the config's.
+
+    Checked here: the heading's `P`, the four row counts (`N·K` once, `N` three times), the
+    127 µm pitch wherever it appears (reference planes and the lane-pitch formula), and the
+    800 nm / 0.800 / 0.300 / 0.050 / 0.300 µm stack.
+
+    Not checked here, and not checkable from a test: `lane_pitch = 631 µm`,
+    `hybrid_x = 11 749.0 µm`, the port coordinates `(0, −819.5)`, `(11 679.0, −952.5)`,
+    `(11 819.0, −940.5)`, `(11 819.0, −952.5)`, the ±70 and ±6 µm plane offsets, and the
+    "18 blocks / 20 routes" line. Those are read from `artifacts/layout_manifest.json`,
+    which is gitignored, so no test can compare them with a build — only a run of
+    `pta layout` produces them. What this test does hold is the doc's pointer to that file,
+    so a reader is still told where the unchecked numbers come from.
+    """
+    section = doc_section(_PORT_TABLE)
+
+    ports = cfg.N * cfg.K + 3 * cfg.N
+    # The section states P twice: in its heading and in the checked-against line. Both have to
+    # be the config's count, which is why this reads every occurrence rather than the first.
+    stated = [int(value) for value in re.findall(r"\bP = (\d+)", section)]
+    assert stated, "§2 no longer states the chip's port count"
+    assert set(stated) == {ports}, (
+        f"§2 says P = {sorted(set(stated))}; the config's ports are {ports} "
+        f"({cfg.N}·{cfg.K} signal in, {cfg.N} LO in, {2 * cfg.N} PD out)"
+    )
+    assert len(stated) == 2, f"§2 states P {len(stated)} times; the heading and the check line"
+
+    signal = [int(value) for value in re.findall(r"`N·K = (\d+)`", section)]
+    assert signal and set(signal) == {cfg.N * cfg.K}, (
+        f"§2's signal-port row says {signal}; the config has N·K = {cfg.N * cfg.K}"
+    )
+    single = [int(value) for value in re.findall(r"`N = (\d+)`", section)]
+    assert len(single) == 3 and set(single) == {cfg.N}, (
+        f"§2's LO and PD rows say {single}; the config has N = {cfg.N} on each"
+    )
+
+    pitches = {float(value) for value in re.findall(r"·([\d.]+)", section)}
+    assert pitches == {float(cfg.fiber_pitch)}, (
+        f"§2 puts the ports on a {sorted(pitches)} µm pitch; fiber_pitch is {cfg.fiber_pitch}"
+    )
+
+    stack = re.search(
+        r"width = ([\d.]+) µm`,\s*SiN core ([\d.]+) µm thick, ([\d.]+) µm gap to the "
+        r"([\d.]+) µm bonded TFLN slab",
+        section,
+    )
+    assert stack is not None, "§2 no longer states the port cross-section"
+    quoted = [float(value) for value in stack.groups()]
+    expected = [cfg.wg_width, cfg.t_sin, cfg.t_gap, cfg.t_tfln]
+    assert quoted == expected, (
+        f"§2 quotes the waveguide/core/gap/slab as {quoted} µm; the config says {expected}"
+    )
+    nm = re.search(r"(\d+) nm SiN strip", section)
+    assert nm is not None and float(nm.group(1)) == cfg.wg_width * 1e3, (
+        f"§2 calls the strip {nm and nm.group(1)} nm wide; wg_width is {cfg.wg_width} µm"
+    )
+
+    assert "layout_manifest.json → floorplan_um" in section, (
+        "§2 no longer says where its manifest-only figures (lane_pitch 631 µm, hybrid_x, the "
+        "port planes, block and route counts) come from"
+    )
+
+
+def test_the_mzm_electrode_cross_section_matches_section_5_2(small_cfg, pipeline_result):
+    """The manifest comes from ``pipeline_result``; the payload needs one to build."""
+    """§2.1.1's electrode line repeats §5.2's assumption, so the µm figures must agree.
+
+    The GSG widths are a model input declared once, in §5.2; nothing in the payload or the
+    config holds them, so the guard cannot check them against the build. What it can hold is
+    the repetition: an edit to the cross-section in one section has to reach the other. The
+    length on the same line is the build's, so it is checked against the payload.
+    """
+    section = doc_section("### 2.1.1 MZM drive — 12 differential pairs")
+    line = next((ln for ln in section.splitlines() if "GSG" in ln), None)
+    assert line is not None, "§2.1.1 no longer states the electrode cross-section"
+    quoted = sorted(value for _t, value, _d, unit in _quoted_figures(line) if unit == "µm")
+
+    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    length = [value for _t, value, _d, unit in _quoted_figures(line) if unit == "mm"]
+    assert length == [payload["mzm_drive"]["electrode_length_mm"]], (
+        f"§2.1.1 quotes the electrode as {length} mm; the build's is "
+        f"{payload['mzm_drive']['electrode_length_mm']} mm"
+    )
+
+    section_5_2 = doc_section("### 5.2 TFLN MZM (`MZM_L{i}_C{k}`) — status `analytic`")
+    row = next((ln for ln in section_5_2.splitlines() if ln.startswith("| GSG electrode")), None)
+    assert row is not None, "§5.2 lost its GSG electrode row"
+    declared = sorted(float(token) for token in _FIGURE.findall(re.sub(r"§[\d.]+", " ", row)))
+
+    assert quoted == declared, (
+        f"§2.1.1 quotes {quoted} µm for the electrode; §5.2 declares {declared}"
+    )
 
 
 @pytest.mark.parametrize(
