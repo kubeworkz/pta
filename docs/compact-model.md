@@ -85,16 +85,17 @@ off-chip comb source and the off-chip LO are boundary conditions, not parameters
 §2 is what the chip presents optically. This subsection is the other side of the boundary:
 what a host die — grxgpu, until its interface list exists — has to drive and read for this
 build to work as modelled. **None of it is in the netlist.** `chip_smatrix.npz` is optical
-only (`P = 24`) and no electrical artifact is emitted; the GDS does carry the pads, drawn on
-RF metal `(12,0)` and TiN `(10,0)` and named in `layout_manifest.json → terminals` (§6), but
-none of them is simulated, no impedance is extracted and no bond pattern exists. §7 lists
-the physics that is missing.
+only (`P = 24`) and no electrical artifact is emitted; the GDS does carry the pads for the
+drive and trimmers, drawn on RF metal `(12,0)` and TiN `(10,0)` and named in
+`layout_manifest.json → terminals` (§6), but none of them is simulated, no impedance is
+extracted and no bond pattern exists. §7 lists the physics that is missing.
 
 Every value below is either read from `configs/pta.yaml` or the link model in `metrics.py`,
 and therefore carries the same "model, not measurement" status as the rest of this document,
 or it is marked **TBD** because it belongs to the host and the host is unspecified. A `TBD`
 here is a question for the grxgpu interface, not a placeholder to fill with a plausible
-number.
+number. They are collected as **§2.1.6**, the checklist that closes this contract in one
+pass.
 
 ### 2.1.1 MZM drive — 12 differential pairs
 
