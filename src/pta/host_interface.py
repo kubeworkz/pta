@@ -78,8 +78,10 @@ def build(
 ) -> dict[str, Any]:
     """Assemble the contract from the configuration and the layout manifest.
 
-    Raises ``HostInterfaceError`` when the manifest does not carry the pads the contract
-    is read from, rather than emitting a file with plausible channel names.
+    Raises ``HostInterfaceError`` when the manifest does not carry what a channel is read
+    from, rather than emitting a file with plausible channel names: a pad and its net for
+    each drive and heater channel, and an optical port for each detector channel, whose own
+    pad is named but not drawn.
     """
     optical_ports = manifest.get("ports", {})
     terminals = manifest.get("terminals") or []
@@ -140,9 +142,9 @@ def build(
                     "lane": i,
                     "sign": "positive" if sign == "POS" else "negative",
                     # Photodiodes are read optically, and no diode is drawn, so the channel is
-                    # the port. The pad that will carry its photocurrent is reserved by name
-                    # only: `drawn: false` means no metal exists in pta_chip.gds yet, so a
-                    # host must not expect a rectangle to bond to.
+                    # the port. The pad that will carry its photocurrent is named only:
+                    # `drawn: false` means no metal exists in pta_chip.gds yet and the manifest
+                    # holds no area for it, so a host must not expect a rectangle to bond to.
                     "optical_port": port,
                     "center_um": [float(value) for value in optical_ports[port]["center"]],
                     "planned_terminals": [
@@ -187,9 +189,9 @@ def build(
                 "the pads named here are drawn (RF on layer 12/0, heaters on 10/0) but "
                 "there is no S-parameter and no measured pad impedance; §6 of "
                 "docs/compact-model.md is the contract for them",
-                "each detector channel's planned_terminals are names reserved for the "
-                "photodiode pads with drawn:false: no diode is drawn, so there is no "
-                "detector metal on the die and a host reading this binds to nothing there",
+                "each detector channel's planned_terminals name the photodiode pads with "
+                "drawn:false: no diode is drawn, so there is no detector metal on the die, "
+                "no area is set aside for one, and a host reading this binds to nothing there",
                 "chip_smatrix.npz is optical only (P optical ports), so this file is the "
                 "only electrical description of the chip",
                 "every value is read from the configuration or the layout manifest, or is "
