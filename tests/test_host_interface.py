@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import re
@@ -347,6 +348,94 @@ def test_every_tbd_reason_still_describes_this_file(small_cfg, pipeline_result):
     assert factor, "junction_capacitance no longer names the factor of symbol_rate it assumes"
     assert float(factor[1]) * detection["adc_rate_gs_s"] == pytest.approx(
         detection["detector_bandwidth_ghz"]
+    )
+
+
+#: Rows whose answer the model does not have, and the phrase §7 uses when it says so. §7 is
+#: the doc's own list of what the pipeline deliberately omits, so a reason may lean on it only
+#: while the sentence it leans on is still there.
+_SECTION_7_BACKING = {
+    "pair_skew": r"time-domain behaviour",
+    "modulator_bandwidth": r"electro-optic bandwidth",
+    "modulator_chirp": r"chirp",
+    "tia_transfer": r"TIA transfer function",
+    "heater_settling": r"thermal transients",
+    "adc_bits": r"ADC quantization",
+}
+
+#: Affirmative claims about a modelled capability the pipeline does not have. Like the detector
+#: table, these are subject-and-verb shapes, and a clause that denies the claim is not flagged.
+_MODEL_ABSENT_CLAIMS = {
+    "pair_skew": (
+        r"\bskew\b[^.;]{0,40}\b(?:modell?ed|included|applied|calibrated|compensated)\b",
+    ),
+    "modulator_bandwidth": (
+        r"\b(?:rise|settling) time\b[^.;]{0,40}\b(?:is|are)\s+(?:bounded|limited|set)\b",
+    ),
+    "modulator_chirp": (r"\bchirp\b[^.;]{0,40}\b(?:modell?ed|included|characteri[sz]ed|measured)\b",),
+    "tia_transfer": (
+        r"\bTIA\b[^.;]{0,40}\d[^.;]{0,20}\b(?:gain|bandwidth|transimpedance|common mode)\b",
+        r"\bTIA\b[^.;]{0,60}\b(?:gain|bandwidth|transimpedance|common mode)\b[^.;]{0,20}\d",
+    ),
+    "adc_bits": (r"\b(?:ADC|converter|quantizer)\b[^.;]{0,40}\b(?:is|are)\s+(?:modell?ed|simulated|included)\b",),
+    "dac_bits": (r"\bdac_bits\b[^.;]{0,40}\b(?:is|are|=|set to)\b\s*\d",),
+    "electrode_impedance": (
+        r"\b(?:transmission line|electrode)\b[^.;]{0,40}\b(?:extracted|de-?embedded|measured|modell?ed)\b",
+    ),
+    "driver": (r"\bdriver\b[^.;]{0,40}\b(?:is|are)\s+(?:included|provided|shipped|in (?:this|the) repo)\b",),
+    "line_separation": (
+        r"\bper-line (?:filter|converter)s?\b[^.;]{0,40}\b(?:modell?ed|included|simulated)\b",
+    ),
+    "heater_settling": (
+        r"\bthermal (?:transient|crosstalk)\b[^.;]{0,40}\b(?:modell?ed|included|simulated|accounted)\b",
+    ),
+}
+
+
+def test_the_absences_the_reasons_lean_on_are_still_absences(small_cfg, pipeline_result):
+    """The §7 rows must not claim a capability the model or the config already denies.
+
+    These reasons answer questions the pipeline does not model, so each rests on something
+    real: §7's list of deliberate omissions, the config's field set, or the term the model
+    charges instead. The reasons keep their own wording; what is pinned is that no reason
+    asserts a modelled skew, TIA transfer function, chirp or thermal transient while §7 says
+    there is none, and that the conversion charge it quotes is §7's number.
+    """
+    manifest = _manifest(small_cfg)
+    payload = host_interface.build(small_cfg, manifest)
+    rows = {row["parameter"]: row["reason"] for row in payload["tbd"]}
+    section_7 = doc_section("## 7. What is deliberately absent", one_line=True)
+
+    # The doc side: every one of these is on §7's list of what the pipeline does not model.
+    for name, backing in _SECTION_7_BACKING.items():
+        assert re.search(backing, section_7, re.I), (
+            f"§7 no longer declares {name}'s absence as {backing!r}"
+        )
+
+    # The config side: there is no field to model any of them with.
+    fields = {field.name for field in dataclasses.fields(small_cfg)}
+    assert not [
+        name for name in fields if re.search(r"skew|chirp|jitter|dac_bits|transimpedance", name)
+    ], f"a new config field now models one of these: {sorted(fields)}"
+    assert [name for name in fields if name.startswith("tia_")] == ["tia_noise_pa_sqrt_hz"], (
+        "the only TIA term is noise; a gain or transfer function would fill `tia_transfer`"
+    )
+
+    # The reason side: no reason claims the model has what §7 and the fields say it has not.
+    # Section pointers are stripped first: "(§7)" is a reference, not a quantity.
+    for name, patterns in _MODEL_ABSENT_CLAIMS.items():
+        reason = re.sub(r"§[\d.]+", "", rows[name])
+        claims = _contradicted_claims(reason, tuple(re.compile(p, re.I) for p in patterns))
+        assert not claims, f"{name} claims {claims}, which §7 declares absent: {rows[name]!r}"
+
+    # dac_bits quotes the conversion charge the model applies: 0.8 pJ/symbol of the DAC share.
+    charged = re.search(r"([\d.]+) pJ/symbol", rows["dac_bits"])
+    assert charged, f"dac_bits no longer quotes the conversion charge: {rows['dac_bits']!r}"
+    dac_share = re.search(r"([\d.]+) DAC", section_7)
+    assert dac_share, "§7 no longer prices the DAC share of electrical_pj_per_symbol"
+    assert float(charged[1]) == pytest.approx(float(dac_share[1]))
+    assert "electrical_pj_per_symbol" in section_7, (
+        "§7 no longer names the combined term the charge is applied to"
     )
 
 
