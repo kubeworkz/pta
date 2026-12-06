@@ -11,12 +11,14 @@ sweep's agreement with the model, so neither can regress silently.
 from __future__ import annotations
 
 import itertools
+import json
+import math
 
 import numpy as np
 import pytest
 
 from conftest import DOCS, load_fence
-from pta import metrics
+from pta import layout, metrics
 from pta.config import AcceleratorConfig
 
 
@@ -214,6 +216,93 @@ def test_the_pareto_sweep_varies_electrode_length(cfg):
         assert point["rf_drive_w"] == pytest.approx(
             pairs * (0.35 * point["v_pi_v"]) ** 2 / 50.0
         )
+
+
+@pytest.mark.parametrize(
+    ("lane_count", "length"),
+    [(4, 5.0), (4, 20.0), (2, 5.0), (2, 20.0)],
+)
+def test_the_die_envelope_matches_the_build_it_models(cfg, tmp_path, lane_count, length):
+    """The sweep costs area from arithmetic, so the floorplan has to agree with it.
+
+    Both axes the formula is built from are covered: the electrode length stretches x, and
+    the lane count fed the ``lane_pitch`` term in the height. A floorplan change that is not
+    mirrored in ``layout.die_envelope_um`` fails here rather than mis-costing the sweep.
+    """
+    from pta import layout, pipeline
+
+    built = cfg.with_overrides(
+        N=lane_count,
+        mod_length_mm=length,
+        artifacts_dir=tmp_path / f"N{lane_count}_L{length:g}",
+    )
+    pipeline.run_pipeline(built, run_drc=False)
+    bounds = json.loads(built.path("layout").read_text(encoding="utf-8"))["bounds_um"]
+    envelope = layout.die_envelope_um(built)
+
+    assert envelope["width_um"] == pytest.approx(bounds["width"], abs=1e-6)
+    assert envelope["height_um"] == pytest.approx(bounds["height"], abs=1e-6)
+
+
+def _brute_force_dies(width, height, radius, step=0.5):
+    """Independent placement count: every die's corners are tested one by one.
+
+    The shipped function counts a row from a closed-form half-width; this re-derives the same
+    rows by checking each die's four corners against the circle, on a 0.5 mm phase grid, so a
+    rounding slip in the closed form shows up as a disagreement.
+    """
+    best = 0
+    for w, h in ((width, height), (height, width)):
+        for phase in range(max(1, int(round(h / step)))):
+            y = -radius + phase * step
+            count = 0
+            while y + h <= radius + 1e-9:
+                half = math.sqrt(max(0.0, radius**2 - max(abs(y), abs(y + h)) ** 2))
+                x = -half
+                while x + w <= half + 1e-9:
+                    corners = ((x, y), (x + w, y), (x, y + h), (x + w, y + h))
+                    if all(cx * cx + cy * cy <= radius * radius + 1e-9 for cx, cy in corners):
+                        count += 1
+                    x += w
+                y += h
+            best = max(best, count)
+    return best
+
+
+def test_the_die_count_is_a_placement_and_not_a_square_grid(cfg):
+    """The count must be dies the wafer can hold, and none left behind either."""
+    from pta import layout
+
+    radius = layout.WAFER_DIAMETER_MM / 2.0 - layout.WAFER_EDGE_EXCLUSION_MM
+    for width, height in ((11.819, 2.195), (26.819, 2.195), (5.0, 5.0)):
+        count = layout.dies_per_wafer(width, height)
+        brute = _brute_force_dies(width, height, radius)
+
+        # No die the wafer cannot hold, and no arrangement worth a tenth left on the table.
+        assert count <= brute
+        assert count >= 0.9 * brute
+        # A square grid drawn around the wafer cannot be built: it overcounts.
+        assert count < int((2 * radius) // width) * int((2 * radius) // height)
+        assert count < math.pi * radius**2 / (width * height)
+
+
+def test_the_sweep_costs_the_electrode_area(cfg):
+    """A longer modulator is cheaper on power and dearer on silicon: the sweep states both."""
+    short, long_ = metrics.pareto_sweep(
+        cfg, sizes=(4,), channels=(3,), laser_mw=(4.0,), lengths_mm=(5.0, 20.0)
+    )
+
+    assert long_["die_width_mm"] - short["die_width_mm"] == pytest.approx(15.0)
+    assert long_["die_area_mm2"] == pytest.approx(
+        short["die_area_mm2"] + 15.0 * short["die_height_mm"]
+    )
+    assert long_["tops_per_w"] > short["tops_per_w"]
+    assert long_["tops_per_w_per_mm2"] < short["tops_per_w_per_mm2"]
+    assert long_["dies_per_200mm_wafer"] < short["dies_per_200mm_wafer"]
+    # The count travels with the statement of what it counts; a bare number is unreadable.
+    for point in (short, long_):
+        assert point["die_count_basis"] == layout.DIE_COUNT_BASIS
+        assert "corner" in point["die_count_basis"]
 
 
 def test_a_longer_electrode_buys_drive_power_with_area(cfg):

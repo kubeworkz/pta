@@ -12,6 +12,7 @@ overlaps between unrelated waveguides and a deterministic S-matrix.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,24 @@ from .config import AcceleratorConfig
 PAD_UM = 40.0
 PAD_ROW_UM = 63.0  # MZM pad row, from the modulator centreline
 RING_PAD_DROP_UM = 55.0  # ring pad row, below the mux centreline
+
+#: Half-height of the drawn MZM cell, um: the electrode slab and its ground traces reach this
+#: far past the waveguide stack, so the outermost lane's envelope ends on it. ``blocks.tfln_mzm``
+#: draws ``2 * arm_offset + 24.0`` across, which is 24 um either side of the centreline.
+MZM_HALF_HEIGHT_UM = 24.0
+
+#: Wafer the die-count figure is quoted on, and the exclusion its grid is fitted inside.
+WAFER_DIAMETER_MM = 200.0
+WAFER_EDGE_EXCLUSION_MM = 3.0
+
+#: What :func:`dies_per_wafer` counts, in one line. The sweep writes it beside every
+#: ``dies_per_200mm_wafer`` so the number cannot be read as a square grid drawn around the
+#: wafer -- the grid it replaced overcounted by a third for a die this elongated.
+DIE_COUNT_BASIS = (
+    "rows laid along the wafer edge in both orientations, alternate rows set back half a die, "
+    "die counted when all four corners are inside the usable radius; gross count, no kerf or "
+    "edge die, no per-die rotation within a row"
+)
 LO_PAD_RISE_UM = 24.0  # LO-arm pad row, above the hybrid centreline
 RF_LEAD_UM = 6.0
 HEATER_LEAD_UM = 4.0
@@ -111,6 +130,75 @@ def _describe(component: pf.Component, kind: str, model: str, status: str) -> di
                   for name, port in component.ports.items()},
         "bounds_um": [x0, y0, x1, y1],
     }
+
+
+def die_envelope_um(cfg: AcceleratorConfig) -> dict[str, float]:
+    """Drawn width and height of the chip, from the floorplan arithmetic, drawing nothing.
+
+    ``build_chip`` places the blocks left to right and the envelope falls out of that chain,
+    so the cost of a longer electrode becomes a number a sweep can afford: ``mod_length_mm``
+    only moves x, the lane bank only moves y. Every term below is a floorplan offset, not a
+    fit: ``tests/test_metrics.py`` holds the result to the bounds of a real build at two
+    electrode lengths, so a floorplan change that is not mirrored here fails instead of
+    quietly mis-costing the trade.
+    """
+    width = (
+        cfg.mod_length_um
+        + 600.0  # mux_x: ring-bus clearance after the MZM bank
+        + blocks.mux_bus_span(cfg)[1]  # x extent of the mux through-bus
+        + 3200.0  # lane fan-in into the core
+        + cfg.design_lx  # freeform region
+        + 2.0 * cfg.stub_len  # access stubs either side of it
+        + 2200.0  # core output to the hybrid
+        + 70.0  # PD reference plane past the hybrid
+    )
+    height = (
+        (cfg.N - 1) * cfg.lane_pitch
+        + (cfg.K - 1) * cfg.fiber_pitch
+        + 2.0 * MZM_HALF_HEIGHT_UM
+    )
+    return {"width_um": width, "height_um": height}
+
+
+def dies_per_wafer(
+    width_mm: float,
+    height_mm: float,
+    diameter_mm: float = WAFER_DIAMETER_MM,
+    edge_mm: float = WAFER_EDGE_EXCLUSION_MM,
+) -> int:
+    """Gross dies placeable on a round wafer, laid out in rows that follow the edge.
+
+    A die counts only when all four of its corners are inside the usable radius, so the
+    figure is a placement rather than a square grid drawn around the wafer: for an 11.8 x
+    2.2 mm die the grid overcounts by about a third -- 1408 against the 1059 placed here --
+    because the grid's corners sit outside the circle. Rows are laid in both orientations,
+    alternate rows are set back half a die (the
+    brick offset a saw street uses anyway), and the row phase is searched instead of being
+    fixed at the centre. It is still a gross count: no kerf, no edge die, no per-die rotation
+    inside a row, which is worth a few percent for a die this elongated and is not modelled.
+
+    ``tests/test_metrics.py`` checks the result against an independent corner-by-corner
+    placement, so a layout change here cannot quietly ship a number the wafer cannot hold.
+    """
+    if width_mm <= 0.0 or height_mm <= 0.0:
+        return 0
+    radius = diameter_mm / 2.0 - edge_mm
+    best = 0
+    for w, h in ((width_mm, height_mm), (height_mm, width_mm)):
+        for phase in range(8):
+            y = -radius + phase * h / 8.0
+            total = 0
+            row = 0
+            while y + h <= radius + 1e-9:
+                outer = max(abs(y), abs(y + h))
+                half = math.sqrt(max(0.0, radius * radius - outer * outer))
+                # Alternate rows are set back half a die; the row's dies start at the edge.
+                usable = 2.0 * half - (0.5 * w if row % 2 else 0.0)
+                total += int(usable // w) if usable > 0.0 else 0
+                y += h
+                row += 1
+            best = max(best, total)
+    return best
 
 
 def core_status(backend: str) -> str:

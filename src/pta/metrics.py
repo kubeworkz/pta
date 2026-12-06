@@ -200,7 +200,15 @@ def pareto_sweep(
     makes the 0.735 W drive of the golden build a mask trade rather than an electrical one,
     and each point carries the ``v_pi`` and RF power it was evaluated at so the trade is
     readable without re-running it.
+
+    Each point also carries the die it costs (``layout.die_envelope_um``, the floorplan
+    arithmetic without drawing a polygon), because the electrode trade is only cheaper on
+    power: a longer modulator stretches the die, so ``tops_per_w_per_mm2`` and the wafer
+    count can fall while ``tops_per_w`` rises. Imported here, not at module scope, so a plain
+    ``pta metrics`` does not pull in a geometry library to report a power table.
     """
+    from . import layout as layout_module
+
     points: list[dict[str, Any]] = []
     for n in sizes:
         for k in channels:
@@ -216,6 +224,10 @@ def pareto_sweep(
                         ring_q=base.ring_q,
                     )
                     metrics = evaluate(scaled, variation=False)
+                    envelope = layout_module.die_envelope_um(scaled)
+                    width_mm = envelope["width_um"] / 1e3
+                    height_mm = envelope["height_um"] / 1e3
+                    area_mm2 = width_mm * height_mm
                     points.append(
                         {
                             "N": n,
@@ -228,6 +240,14 @@ def pareto_sweep(
                             "power_w": metrics["power_w"]["total"],
                             "tops_per_w": metrics["tops_per_w"],
                             "enob_bits": metrics["enob_bits"],
+                            "die_width_mm": width_mm,
+                            "die_height_mm": height_mm,
+                            "die_area_mm2": area_mm2,
+                            "dies_per_200mm_wafer": layout_module.dies_per_wafer(
+                                width_mm, height_mm
+                            ),
+                            "die_count_basis": layout_module.DIE_COUNT_BASIS,
+                            "tops_per_w_per_mm2": metrics["tops_per_w"] / area_mm2,
                         }
                     )
     return points
