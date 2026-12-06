@@ -14,6 +14,44 @@ from pta.pipeline import run_pipeline  # noqa: E402
 
 CONFIG_PATH = ROOT / "configs" / "pta.yaml"
 DOCS = ROOT / "docs"
+COMPACT_MODEL = DOCS / "compact-model.md"
+
+#: A markdown heading, so a section can stop at the next heading of its own level or above
+#: rather than at the next ``##`` and swallowing its subsections.
+_HEADING = re.compile(r"^(?P<hashes>#{1,6}) ", re.M)
+_BACKTICKED = re.compile(r"`([^`]+)`")
+_IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def doc_section(heading: str, path: Path = COMPACT_MODEL, one_line: bool = False) -> str:
+    """One section of a doc, from ``heading`` to the next heading of its level or higher.
+
+    The doc guards all read a section and parse what it claims, so the slicing lives here:
+    a ``###`` section must not run on into the next subsection, and a ``##`` section must
+    stop at the next ``##``. ``one_line`` collapses the wrapping, for prose regexes that
+    cannot see across a line break; leave it off when the table structure matters.
+    """
+    text = path.read_text(encoding="utf-8")
+    start = text.find(heading)
+    assert start >= 0, f"{path.name} has no {heading!r} section"
+    level = len(heading) - len(heading.lstrip("#"))
+    end = len(text)
+    for match in _HEADING.finditer(text, start + len(heading)):
+        if len(match["hashes"]) <= level:
+            end = match.start()
+            break
+    body = text[start:end]
+    return re.sub(r"\s+", " ", body) if one_line else body
+
+
+def backticked(text: str) -> list[str]:
+    """Every backticked span of ``text``, in order, braces and placeholders included."""
+    return _BACKTICKED.findall(text)
+
+
+def backticked_identifiers(text: str) -> list[str]:
+    """The backticked spans that are bare lower-case identifiers — parameter names."""
+    return [name for name in _BACKTICKED.findall(text) if _IDENTIFIER.match(name)]
 
 # Doc snippets import the prototype's old package layout and matplotlib; the tests
 # run the shipped package, so rewrite those two imports before executing a fence.

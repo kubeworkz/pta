@@ -153,7 +153,7 @@ counterpart in the tree.
 | Conversion energy | 1.2 pJ/symbol ADC + 0.8 pJ/symbol DAC, one combined assumption | `electrical_pj_per_symbol` |
 | TIA gain, bandwidth, output common mode | **TBD** — there is no TIA transfer function anywhere (§7) | — |
 | Line separation | **TBD** — see below | — |
-| Detector device: responsivity source, junction capacitance, dark current, reverse bias | **TBD** — four `null` rows in `host_interface.json → tbd`, because no diode is drawn (§6) | §2.1.2, §6 |
+| Detector device: `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | **TBD** — four `null` rows in `host_interface.json → tbd`, because no diode is drawn (§6) | §2.1.2, §6 |
 
 Each pair carries all `K = 3` comb lines at once: every mux drops onto the same bus and the
 hybrid sums them. The link model reads one photocurrent per `(lane, line)` — 12 electrical

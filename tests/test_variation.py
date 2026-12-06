@@ -24,12 +24,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from conftest import CONFIG_PATH, DOCS, ROOT
+from conftest import COMPACT_MODEL, CONFIG_PATH, ROOT, doc_section
 from pta import metrics, variation
 from pta.cli import main
 from pta.config import AcceleratorConfig, load_config
 
-COMPACT_MODEL = DOCS / "compact-model.md"
 PROCESS_PATH = ROOT / "configs" / "process.yaml"
 
 # The claims §12 makes in prose. Parsing them instead of restating them is what makes the
@@ -87,15 +86,6 @@ def _pm_or_nm(value: str) -> float:
     if value.endswith(" nm"):
         return float(value[:-3])
     return float(value)
-
-
-def _section(heading: str) -> str:
-    """One section of the compact model, its wrapped prose on a single line."""
-    text = COMPACT_MODEL.read_text(encoding="utf-8")
-    start = text.index(heading)
-    end = text.find("\n## ", start + len(heading))
-    body = text[start:] if end < 0 else text[start:end]
-    return re.sub(r"\s+", " ", body)
 
 
 def _documented_margin() -> dict[str, dict[str, float]]:
@@ -342,7 +332,7 @@ def test_section_5_7_prints_the_budget_the_configuration_charges():
     count is `2NK + 3N`: both have to be what `configs/pta.yaml` and the geometry produce,
     or the doc is quoting a budget the pipeline does not charge.
     """
-    row = _BUDGET_ROW.search(_section("### 5.7"))
+    row = _BUDGET_ROW.search(doc_section("### 5.7", one_line=True))
     assert row is not None, f"§5.7 no longer states the budget row: {_BUDGET_ROW.pattern!r}"
 
     cfg = load_config(CONFIG_PATH)
@@ -356,7 +346,10 @@ def test_the_docs_quote_the_nominal_pi_per_heater_power(cfg, monkeypatch):
     constant, not the budget, so a change to it has to reach those sentences.
     """
     for heading in ("## 6. Electrical and thermal terminals", "## 12. Process variation"):
-        quoted = [float(match["mw"]) for match in _MW_PER_PI.finditer(_section(heading))]
+        quoted = [
+            float(match["mw"])
+            for match in _MW_PER_PI.finditer(doc_section(heading, one_line=True))
+        ]
         assert quoted, f"{heading} no longer quotes π per some mW: {_MW_PER_PI.pattern!r}"
         for mw in quoted:
             assert mw == pytest.approx(variation.HEATER_MW_PER_PI, rel=0.0, abs=0.0)

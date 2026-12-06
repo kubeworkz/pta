@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from conftest import DOCS
+from conftest import backticked, doc_section
 from pta import io, layout
 from pta.cli import main
 from pta.config import load_config
@@ -67,17 +67,8 @@ def test_heater_count_matches_the_drawn_heaters(pipeline_result, small_cfg):
 #: two prose figures around it: the merged layer-(10,0) components and the nets per kind.
 _TERMINALS = "## 6. Electrical and thermal terminals"
 _PAD_ROW = re.compile(r"^\|\s*(?P<names>[^|]+?)\s*\|\s*(?P<count>\d+)[^|]*\|")
-_PAD_NAME = re.compile(r"`([^`]+)`")
 _MERGED = re.compile(r"\((\d+) merged layer-")
 _NET_COUNT = re.compile(r"(?P<count>\d+)\s+`(?P<kind>rf_signal|rf_return|thermal)`")
-
-
-def _section(heading: str) -> str:
-    """The body of one `##` section of the compact model, without the next section."""
-    text = (DOCS / "compact-model.md").read_text(encoding="utf-8")
-    start = text.index(heading)
-    end = text.find("\n## ", start)
-    return text[start:] if end < 0 else text[start:end]
 
 
 #: The pad families §6's table names, and the count each must hold for a build of that
@@ -113,13 +104,13 @@ def test_section_6_counts_the_pads_and_nets_the_build_produces(cfg, small_cfg, p
     names = [terminal["name"] for terminal in manifest["terminals"]]
     kinds = [net["kind"] for net in manifest["nets"]]
     assert len(names) == len(kinds), "the build draws one net per pad"
-    section = _section(_TERMINALS)
+    section = doc_section(_TERMINALS)
 
     rows = [match for line in section.splitlines() if (match := _PAD_ROW.match(line))]
     assert rows, "§6 no longer has a pad table with a count column"
     quoted_total = 0
     for row in rows:
-        patterns = _PAD_NAME.findall(row.group("names"))
+        patterns = backticked(row.group("names"))
         assert patterns, f"§6 row names no pad: {row.group(0)!r}"
         quoted = int(row.group("count"))
         prefix, formula = _family(patterns)

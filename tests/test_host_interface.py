@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import DOCS
+from conftest import backticked_identifiers, doc_section
 from pta import host_interface, metrics
 from pta.cli import main
 
@@ -16,7 +16,6 @@ from pta.cli import main
 #: `tbd` entry it answers, so these are parsed rather than restated.
 _CHECKLIST = "### 2.1.6"
 _ROW_LINE = re.compile(r"^\|\s*[^|]*?\s*\|\s*(?P<row>[^|]*?)\s*\|")
-_PARAMETER = re.compile(r"`([a-z][a-z0-9_]*)`")
 
 
 def _manifest(cfg):
@@ -190,17 +189,13 @@ def test_the_grxgpu_checklist_names_exactly_the_open_rows(small_cfg, pipeline_re
     A new ``tbd`` row without a question leaves the host guessing what to answer; a question
     left behind after its row is filled tells the host to answer something already settled.
     """
-    text = (DOCS / "compact-model.md").read_text(encoding="utf-8")
-    start = text.find(_CHECKLIST)
-    assert start >= 0, f"docs/compact-model.md no longer has a {_CHECKLIST!r} section"
-    end = text.find("\n## ", start)
-    section = text[start:] if end < 0 else text[start:end]
+    section = doc_section(_CHECKLIST)
 
     named = [
         name
         for line in section.splitlines()
         if (match := _ROW_LINE.match(line)) is not None
-        for name in _PARAMETER.findall(match.group("row"))
+        for name in backticked_identifiers(match.group("row"))
     ]
     assert named, "§2.1.6's tables no longer name a `tbd` row in their second column"
     assert len(named) == len(set(named)), f"§2.1.6 asks the same row twice: {named}"
@@ -210,6 +205,62 @@ def test_the_grxgpu_checklist_names_exactly_the_open_rows(small_cfg, pipeline_re
     stale = sorted(set(named) - open_rows)
     assert not missing, f"§2.1.6 does not ask about {missing}"
     assert not stale, f"§2.1.6 names rows that are no longer `tbd`: {stale}"
+
+
+#: The four questions an on-die diode would have to answer. §2.1.2's table and its "what the
+#: diode would fill" paragraph both name them, and the contract keeps one `null` row each,
+#: so the three have to be the same list.
+_DETECTOR_ROWS = (
+    "responsivity_source",
+    "junction_capacitance",
+    "dark_current",
+    "reverse_bias",
+)
+_DIODE_PARAGRAPH = "What the on-die diode would fill."
+
+
+def test_section_2_1_2_asks_the_detector_rows_the_file_emits(small_cfg, pipeline_result):
+    """The detector rows, and the claim that no detector pad is drawn, must hold together.
+
+    §2.1.2 names the four diode questions in its table and again in prose, and the contract
+    keeps one `null` row for each. Both are read, so a row renamed in the JSON or dropped
+    from the doc fails here; the pad wording is checked the same way, against the manifest's
+    terminals rather than against the sentence alone.
+    """
+    manifest = _manifest(small_cfg)
+    payload = host_interface.build(small_cfg, manifest)
+    rows = {row["parameter"]: row for row in payload["tbd"]}
+    for name in _DETECTOR_ROWS:
+        assert name in rows, f"host_interface.json no longer emits a {name} row"
+        assert rows[name]["section"] == "2.1.2", f"{name} is filed under {rows[name]['section']}"
+        assert rows[name]["value"] is None
+
+    section = doc_section("### 2.1.2 Detection")
+    table = [line for line in section.splitlines() if "Detector device" in line]
+    assert len(table) == 1, "§2.1.2 needs exactly one `Detector device` row"
+    # `null` is prose in that row; everything else backticked there must be one of the four.
+    listed = [name for name in backticked_identifiers(table[0]) if name != "null"]
+    assert listed == list(_DETECTOR_ROWS), f"§2.1.2's detector row names {listed}"
+    assert "four" in table[0], "the row no longer says how many `null` rows it stands for"
+
+    # The prose paragraph has to name the same set: no stale name, none missing.
+    assert _DIODE_PARAGRAPH in section, f"§2.1.2 lost its {_DIODE_PARAGRAPH!r} paragraph"
+    paragraph = section.split(_DIODE_PARAGRAPH, 1)[1].split("\n\n", 1)[0]
+    named = {name for name in backticked_identifiers(paragraph) if name in rows}
+    assert named == set(_DETECTOR_ROWS), f"the diode paragraph names {sorted(named)}"
+
+    # "No pad is drawn" is a claim about the mask, so the manifest is what checks it.
+    pads = {terminal["name"] for terminal in manifest["terminals"]}
+    assert not [name for name in pads if name.startswith("PD_")], (
+        "the manifest holds a detector pad"
+    )
+    for channel in payload["detection"]["channels"]:
+        planned = channel["planned_terminals"]
+        assert planned, f"{channel['name']} reserves no pad name"
+        for terminal in planned:
+            assert terminal["drawn"] is False, f"{terminal['name']} claims to be drawn"
+            assert terminal["name"] not in pads, f"{terminal['name']} is in the manifest"
+    assert "None drawn" in section and "drawn: false" in section
 
 
 def test_export_writes_the_file_and_the_cli_reads_it_back(small_cfg, pipeline_result, capsys):
