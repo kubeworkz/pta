@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 import pytest
 
+from conftest import DOCS
 from pta import host_interface, metrics
 from pta.cli import main
+
+#: The checklist that closes the contract. Its `Row` column is what ties a question to the
+#: `tbd` entry it answers, so these are parsed rather than restated.
+_CHECKLIST = "### 2.1.6"
+_ROW_LINE = re.compile(r"^\|\s*[^|]*?\s*\|\s*(?P<row>[^|]*?)\s*\|")
+_PARAMETER = re.compile(r"`([a-z][a-z0-9_]*)`")
 
 
 def _manifest(cfg):
@@ -174,6 +182,34 @@ def test_unknown_parameters_are_null_rather_than_guessed(small_cfg, pipeline_res
         assert row["section"].startswith("2.1.")
     # The absent config fields stay absent: nothing invents a resolution for the host.
     assert payload["status"]["netlist"] is None
+
+
+def test_the_grxgpu_checklist_names_exactly_the_open_rows(small_cfg, pipeline_result):
+    """§2.1.6 and the JSON's ``tbd`` list have to be the same set, in both directions.
+
+    A new ``tbd`` row without a question leaves the host guessing what to answer; a question
+    left behind after its row is filled tells the host to answer something already settled.
+    """
+    text = (DOCS / "compact-model.md").read_text(encoding="utf-8")
+    start = text.find(_CHECKLIST)
+    assert start >= 0, f"docs/compact-model.md no longer has a {_CHECKLIST!r} section"
+    end = text.find("\n## ", start)
+    section = text[start:] if end < 0 else text[start:end]
+
+    named = [
+        name
+        for line in section.splitlines()
+        if (match := _ROW_LINE.match(line)) is not None
+        for name in _PARAMETER.findall(match.group("row"))
+    ]
+    assert named, "§2.1.6's tables no longer name a `tbd` row in their second column"
+    assert len(named) == len(set(named)), f"§2.1.6 asks the same row twice: {named}"
+
+    open_rows = {row["parameter"] for row in host_interface.build(small_cfg, _manifest(small_cfg))["tbd"]}
+    missing = sorted(open_rows - set(named))
+    stale = sorted(set(named) - open_rows)
+    assert not missing, f"§2.1.6 does not ask about {missing}"
+    assert not stale, f"§2.1.6 names rows that are no longer `tbd`: {stale}"
 
 
 def test_export_writes_the_file_and_the_cli_reads_it_back(small_cfg, pipeline_result, capsys):
