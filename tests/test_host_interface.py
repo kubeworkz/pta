@@ -464,6 +464,7 @@ _FIGURE_UNITS = {
     "%": "%",
     "bit": "bit",
     "µm": "µm",
+    "tops/w": "TOPS/W",
 }
 
 
@@ -486,12 +487,13 @@ def _numbers(value: object) -> set[float]:
     return set()
 
 
-def _quoted_figures(section: str) -> list[tuple[str, float, str | None]]:
-    """Every number the section quotes, with the unit it is quoted in (``None`` if bare).
+def _quoted_figures(section: str) -> list[tuple[str, float, int, str | None]]:
+    """Every number the section quotes: token, value, decimals and unit (``None`` if bare).
 
     Section pointers are dropped first: ``§2.1.2`` is a reference, not a figure. The unit is
     the token after the number, so ``18.75 GHz`` is a GHz figure and ``0.75·symbol_rate`` is
-    a bare factor.
+    a bare factor. The decimals are what the prose rounds to, so ``0.92 TOPS/W`` is allowed
+    to be the model's 0.9159 quoted to two places.
     """
     text = re.sub(r"§[\d.]+", " ", section)
     figures = []
@@ -499,8 +501,89 @@ def _quoted_figures(section: str) -> list[tuple[str, float, str | None]]:
         token = match.group(0).replace("−", "-").replace("+", "")
         rest = text[match.end() : match.end() + 12].lstrip()
         word = re.split(r"[\s|,;)]", rest, maxsplit=1)[0] if rest else ""
-        figures.append((token, abs(float(token)), _FIGURE_UNITS.get(word.lower().lstrip("-"))))
+        decimals = len(token.partition(".")[2])
+        figures.append(
+            (token, abs(float(token)), decimals, _FIGURE_UNITS.get(word.lower().lstrip("-")))
+        )
     return figures
+
+
+def _matches_figure(value: float, decimals: int, candidate: float) -> bool:
+    """A quoted figure matches when the build value rounds to it at the prose's precision."""
+    return abs(value - abs(candidate)) <= 0.5 * 10.0 ** (-decimals) + 1e-12
+
+
+def _figure_values(
+    cfg, payload: dict, report: dict, process, shares: list[float]
+) -> tuple[dict[str, list[float]], set[float]]:
+    """What the doc's figures may be read from: values per unit, and the bare figures."""
+    detection = payload["detection"]
+    heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
+    known = {
+        "A/W": [detection["responsivity_a_per_w"]],
+        "dB": [detection["cmrr_db"], detection["lo_boost_db"]],
+        "dB/Hz": [detection["rin_db_hz"]],
+        "GHz": [detection["detector_bandwidth_ghz"]],
+        "GS/s": [detection["adc_rate_gs_s"]],
+        "pA/√Hz": [detection["tia_noise_pa_sqrt_hz"]],
+        "mW": [
+            payload["heater_control"]["budget_mw"],
+            cfg.laser_mw_per_line,
+            report["power_w"]["thermal_tuning"] * 1e3,
+            cfg.trim_budget_mw * heaters,
+        ],
+        "W": [
+            report["power_w"]["thermal_tuning"],
+            report["power_w"]["rf_drive"],
+            report["power_w"]["dac_adc"],
+            report["power_w"]["laser"],
+        ],
+        "%": [100.0 * process.tolerance.heater_efficiency, 100.0 * cfg.laser_wpe],
+        "bit": [round(report["enob_bits"], 2)],
+        "µm": [cfg.ring_radius_um, cfg.mod_length_um, cfg.fiber_pitch, cfg.port_pitch],
+        "pJ/symbol": shares,
+        "TOPS/W": [report["tops_per_w"]],
+    }
+
+    # Dimensions the prose counts with, and the bare figures a payload or the power table holds.
+    bare = (
+        _numbers(payload)
+        | _numbers(report)
+        | {
+            float(cfg.N),
+            float(cfg.K),
+            float(2 * cfg.N),
+            float(cfg.N * cfg.K),
+            float(cfg.N * cfg.K + 3 * cfg.N),
+            float(cfg.N * (cfg.K + 2)),
+            float(heaters),
+            detection["detector_bandwidth_ghz"] / detection["adc_rate_gs_s"],  # the 0.75 factor
+            0.0,
+            1.0,  # index ranges (`i = 0..N−1`) and layer coordinates
+        }
+    )
+    return known, bare
+
+
+def _assert_quoted_figures(text: str, known: dict[str, list[float]], bare: set[float], where: str) -> int:
+    """Every figure in ``text`` must be a value the build holds in the unit it quotes."""
+    quoted = 0
+    for token, value, decimals, unit in _quoted_figures(text):
+        quoted += 1
+        if unit is None:
+            # A bare figure is a count or a dimension: 12 ports is not 12.3 rounded, so it
+            # has to be a value the payload or the power table holds exactly. Only a figure
+            # quoted with a unit gets the prose's rounding, where 0.92 TOPS/W is the model's
+            # 0.9159 to two places.
+            assert value in bare, (
+                f"{where} quotes {token!r}, which no field carries exactly"
+            )
+            continue
+        candidates = [abs(candidate) for candidate in known[unit]]
+        assert any(_matches_figure(value, decimals, candidate) for candidate in candidates), (
+            f"{where} quotes {token} {unit}, which the build does not hold (it has {sorted(candidates)})"
+        )
+    return quoted
 
 
 def test_the_figures_section_2_1_quotes_are_the_builds(small_cfg, cfg, pipeline_result):
@@ -526,55 +609,67 @@ def test_the_figures_section_2_1_quotes_are_the_builds(small_cfg, cfg, pipeline_
         f"§7's shares {shares} do not add up to the conversion charge"
     )
 
-    heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
-    known = {
-        "A/W": [detection["responsivity_a_per_w"]],
-        "dB": [detection["cmrr_db"], detection["lo_boost_db"]],
-        "dB/Hz": [detection["rin_db_hz"]],
-        "GHz": [detection["detector_bandwidth_ghz"]],
-        "GS/s": [detection["adc_rate_gs_s"]],
-        "pA/√Hz": [detection["tia_noise_pa_sqrt_hz"]],
-        "mW": [
-            payload["heater_control"]["budget_mw"],
-            report["power_w"]["thermal_tuning"] * 1e3,
-            cfg.trim_budget_mw * heaters,
-        ],
-        "W": [report["power_w"]["thermal_tuning"]],
-        "%": [100.0 * process.tolerance.heater_efficiency],
-        "bit": [round(report["enob_bits"], 2)],
-        "µm": [cfg.ring_radius_um, cfg.mod_length_um, cfg.fiber_pitch, cfg.port_pitch],
-        "pJ/symbol": shares,
-    }
+    known, bare = _figure_values(cfg, payload, report, process, shares)
+    quoted = sum(
+        _assert_quoted_figures(doc_section(heading), known, bare, heading)
+        for heading in _FIGURE_SECTIONS
+    )
+    assert quoted >= 20, f"the scanner found only {quoted} figures; the sections moved"
 
-    # Dimensions the prose counts with, and the bare figures a payload or the power table holds.
-    bare = (
-        _numbers(payload)
-        | _numbers(report)
-        | {
-            float(cfg.N),
-            float(cfg.K),
-            float(2 * cfg.N),
-            float(cfg.N * cfg.K),
-            float(cfg.N * (cfg.K + 2)),
-            float(heaters),
-            detection["detector_bandwidth_ghz"] / detection["adc_rate_gs_s"],  # the 0.75 factor
-            0.0,
-            1.0,  # index ranges (`i = 0..N−1`) and layer coordinates
-        }
+
+#: §2.1.4's right-hand column is not this build: it is the same analytic model evaluated at a
+#: different chip, `N = 16`, `K = 8`, 40 GBd. Its 176 optical ports (128 signal in, 16 LO in,
+#: 32 PD out), 128 drive pairs, 16 balanced pairs, 304 heaters, 40 G symbols/s and 5.19 TOPS/W
+#: are **estimates from a configuration this repository does not build** — no payload, power
+#: table or layout can confirm them. They are declared here so the guard separates them from
+#: the build's numbers: a figure in that column must be one of these, and these may not be
+#: quoted where the build is the subject.
+_SECTION_2_1_4 = "### 2.1.4 Counts the host has to cover"
+_NEXT_POINT_ESTIMATES = frozenset({16.0, 8.0, 40.0, 176.0, 128.0, 32.0, 304.0, 5.19})
+
+
+def test_the_figures_section_2_1_4_quotes_say_which_chip_they_describe(small_cfg, cfg, pipeline_result):
+    """§2.1.4's left column and its prose are this build's; its right column is an estimate.
+
+    The build figures (24 ports, 12 drive pairs, 4 pairs, 36 heaters, 25 GBd, 0.92 TOPS/W,
+    0.735 W of RF drive, 0.60 W of conversion, 1.2 W wall-plug) are checked against the golden
+    power table and dimensions, so an edit to any of them fails. The next-point column is
+    checked the other way round: every figure there must be a declared estimate, which is
+    what stops an estimate being read as a build fact or a build fact drifting into the
+    estimate column.
+    """
+    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    detection = payload["detection"]
+    report = metrics.evaluate(cfg, variation=False)
+    process = variation.load_process()
+
+    section_7 = doc_section("## 7. What is deliberately absent", one_line=True)
+    shares = [float(value) for value in re.findall(r"([\d.]+)\s+(?:DAC|ADC)\b", section_7)]
+    known, bare = _figure_values(cfg, payload, report, process, shares)
+
+    section = doc_section(_SECTION_2_1_4)
+    table = [line for line in section.splitlines() if line.startswith("|")]
+    cells = [[part.strip() for part in row.strip().strip("|").split("|")] for row in table]
+    cells = [row for row in cells if len(row) >= 3]
+    assert len(cells) >= 6, f"§2.1.4's table lost rows: {len(cells)}"
+    assert "Model's next point" in cells[0][2] and "This build" in cells[0][1], (
+        f"§2.1.4 no longer labels which column is the estimate: {cells[0]}"
     )
 
-    quoted = 0
-    for heading in _FIGURE_SECTIONS:
-        for token, value, unit in _quoted_figures(doc_section(heading)):
-            quoted += 1
-            if unit is None:
-                assert value in bare, f"{heading} quotes {token!r}, which no field carries"
-                continue
-            candidates = [abs(candidate) for candidate in known[unit]]
-            assert any(abs(value - candidate) < 1e-9 for candidate in candidates), (
-                f"{heading} quotes {token} {unit}; the build's {unit} values are {candidates}"
+    prose = "\n".join(line for line in section.splitlines() if not line.startswith("|"))
+    build_column = "\n".join(row[1] for row in cells)
+    quoted = _assert_quoted_figures(
+        build_column + "\n" + prose, known, bare, "§2.1.4's build column"
+    )
+    assert quoted >= 16, f"§2.1.4's build figures shrank to {quoted}; the table moved"
+
+    for row in cells:
+        for token, value, _decimals, _unit in _quoted_figures(row[2]):
+            assert value in _NEXT_POINT_ESTIMATES, (
+                f"§2.1.4's next-point column quotes {token}, which is not one of the declared "
+                "estimates and not a figure of this build: name it in _NEXT_POINT_ESTIMATES "
+                "and say there that it is an estimate, or move it to the build column"
             )
-    assert quoted >= 20, f"the scanner found only {quoted} figures; the sections moved"
 
 
 @pytest.mark.parametrize(
