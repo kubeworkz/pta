@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import math
 import re
@@ -10,7 +11,7 @@ import re
 import pytest
 
 from conftest import backticked_identifiers, doc_section
-from pta import host_interface, metrics, variation
+from pta import core, host_interface, metrics, variation, verify
 from pta.cli import main
 
 #: The checklist that closes the contract. Its `Row` column is what ties a question to the
@@ -629,9 +630,19 @@ def test_the_figures_section_2_1_quotes_are_the_builds(small_cfg, cfg, pipeline_
     )
 
     known, bare = _figure_values(cfg, payload, report, process, shares)
+    # `0.75·symbol_rate` is a bare factor, so the exact-match check would let 0.80 through: the
+    # payload also holds 0.8 as the DAC share of the conversion charge. The factor is read for
+    # what it means instead — the bandwidth the payload reports over the baud rate.
+    bandwidth_ratio = detection["detector_bandwidth_ghz"] / cfg.baud_ghz
     quoted = 0
     for heading in _FIGURE_SECTIONS:
         text = doc_section(heading)
+        for factor in re.findall(r"([\d.]+)·symbol_rate", text):
+            assert float(factor) == pytest.approx(bandwidth_ratio), (
+                f"{heading} makes the detector bandwidth {factor}·symbol_rate; the payload's "
+                f"{detection['detector_bandwidth_ghz']} GHz over {cfg.baud_ghz} GBd is "
+                f"{bandwidth_ratio}"
+            )
         if heading.startswith("### 2.1.1"):
             # The electrode's 6/12/18 µm are §5.2's cross-section assumption restated, not
             # values this build computes; the cross-section test below holds them to §5.2.
@@ -791,6 +802,191 @@ def test_the_mzm_electrode_cross_section_matches_section_5_2(small_cfg, pipeline
     assert quoted == declared, (
         f"§2.1.1 quotes {quoted} µm for the electrode; §5.2 declares {declared}"
     )
+
+
+_SECTION_5_7 = "### 5.7 Link and receiver (model boundary, not a photonic block)"
+_SECTION_8 = "## 8. Validation anchors"
+_PARAMETER_ROW = re.compile(
+    r"^\|\s*`(?P<name>[a-z_0-9]+)`\s*\|\s*(?P<value>[^|]*?)\s*\|\s*(?P<unit>[^|]*?)\s*\|\s*$",
+    re.M,
+)
+
+
+def _row_number(cell: str) -> float:
+    """The first number a table cell quotes, with the prose's minus sign accepted."""
+    match = re.search(r"[−-]?\d+(?:\.\d+)?", cell)
+    assert match is not None, f"the cell quotes no number: {cell!r}"
+    return float(match.group(0).replace("−", "-"))
+
+
+def test_the_figures_section_5_7_quotes_are_the_link_parameters(cfg, small_cfg, pipeline_result):
+    """§5.7's table is the link model's parameter set, so each row is the field that holds it.
+
+    §5.7 is the model boundary rather than a photonic block, so it is checked row by row
+    against `configs/pta.yaml` and the payload's `detection` block instead of being scanned
+    for plausible numbers. The two figures that are not fields are checked by what they
+    produce: `(SNR_dB − 1.76)/6.02` has to turn the report's SNR into the report's ENOB, and
+    `0.75·symbol_rate` has to be the bandwidth the payload reports over the baud rate.
+
+    Every figure in this section has a config or payload field behind it, so the guard covers
+    the table completely: unlike §2 and §8, nothing here is read from the gitignored manifest.
+    """
+    section = doc_section(_SECTION_5_7)
+    detection = host_interface.build(small_cfg, _manifest(small_cfg))["detection"]
+    sources = {
+        "laser_mw_per_line": (cfg.laser_mw_per_line, "mW"),
+        "laser_wpe": (cfg.laser_wpe, "—"),
+        "lo_boost_db": (detection["lo_boost_db"], "dB"),
+        "responsivity": (detection["responsivity_a_per_w"], "A/W"),
+        "tia_noise_pa_sqrt_hz": (cfg.tia_noise_pa_sqrt_hz, "pA/√Hz"),
+        "rin_db_hz": (cfg.rin_db_hz, "dB/Hz"),
+        "cmrr_db": (detection["cmrr_db"], "dB"),
+        "electrical_pj_per_symbol": (detection["conversion_pj_per_symbol"], "pJ/symbol"),
+        "baud_ghz": (cfg.baud_ghz, "GBd"),
+        "temperature_k": (cfg.temperature_k, "K"),
+        "trim_budget_mw": (cfg.trim_budget_mw, "mW"),
+    }
+
+    rows = {match.group("name"): match for match in _PARAMETER_ROW.finditer(section)}
+    assert set(rows) == set(sources), (
+        f"§5.7's rows are {sorted(rows)}; this test knows {sorted(sources)}"
+    )
+    for name, (expected, unit) in sources.items():
+        row = rows[name]
+        assert _row_number(row.group("value")) == pytest.approx(expected), (
+            f"§5.7 quotes `{name}` as {row.group('value')!r}; the build holds {expected}"
+        )
+        assert row.group("unit") == unit, (
+            f"§5.7 reports `{name}` in {row.group('unit')!r}; the build holds it in {unit!r}"
+        )
+
+    # The conversion charge is quoted with the split it is made of, and the trimmers with the
+    # count that pays for them, so both are read rather than restated.
+    electrical = rows["electrical_pj_per_symbol"].group("value")
+    shares = [float(value) for value in re.findall(r"([\d.]+)\s*(?:DAC|ADC)", electrical)]
+    assert len(shares) == 2, f"§5.7 no longer splits the conversion charge: {electrical!r}"
+    assert sum(shares) == pytest.approx(_row_number(electrical)), (
+        f"§5.7's DAC and ADC shares {shares} do not add up to the charge it quotes"
+    )
+    trimmers = rows["trim_budget_mw"].group("value")
+    count = re.search(r"=\s*(\d+)", trimmers)
+    heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
+    assert count is not None and int(count.group(1)) == heaters, (
+        f"§5.7 counts {count and count.group(1)} heaters; 2NK + 3N is {heaters}"
+    )
+
+    report = metrics.evaluate(cfg, variation=False)
+    formula = re.search(r"ENOB = \(SNR_dB\s*[−-]\s*([\d.]+)\)\s*/\s*([\d.]+)", section)
+    assert formula is not None, "§5.7 no longer states the ENOB formula"
+    enob = (report["snr_db"] - float(formula.group(1))) / float(formula.group(2))
+    assert enob == pytest.approx(report["enob_bits"], abs=0.005), (
+        f"§5.7's formula ({formula.group(1)} and {formula.group(2)}) gives {enob:.4f} bits "
+        f"from the report's SNR; the report holds {report['enob_bits']:.4f}"
+    )
+
+    factor = re.search(r"([\d.]+)·symbol_rate", section)
+    assert factor is not None, "§5.7 no longer states the detector bandwidth factor"
+    bandwidth = detection["detector_bandwidth_ghz"] / cfg.baud_ghz
+    assert float(factor.group(1)) == pytest.approx(bandwidth), (
+        f"§5.7 makes the detector bandwidth {factor.group(1)}·symbol_rate; the payload's "
+        f"{detection['detector_bandwidth_ghz']} GHz over {cfg.baud_ghz} GBd is {bandwidth}"
+    )
+
+
+def test_the_figures_section_8_quotes_are_the_reports(cfg):
+    """§8's anchors are the pipeline's own outputs, so each value is read from what it names.
+
+    Recomputed here: ENOB and TOPS/W from `metrics.evaluate`, the passivity norm from
+    `core.physics_report` against the `alpha_scale` the doc states by construction, the
+    reciprocity tolerance, `n_g` from `variation.N_GROUP`, and the 10 % MVM default from
+    `verify.verify_mvm`'s own signature.
+
+    Not checked here, and not checkable in this repository: the signed-MVM worst line
+    (`0.51 %`, `0.07 / 0.11 / 0.51`) and the `2 %` gate — those are in the golden
+    `verification.json`, which is gitignored, and reproducing them means a full 4x3 pipeline
+    run the suite does not make — and the `20 µm` the phase slope is fitted over, which is the
+    source-to-monitor distance of a loaded Tidy3D simulation. This test holds the doc to still
+    naming those figures, so removing or editing one has to be deliberate.
+    """
+    section = doc_section(_SECTION_8)
+    report = metrics.evaluate(cfg, variation=False)
+    physics = core.physics_report(core.build_core(cfg))
+
+    rows: dict[str, list[str]] = {}
+    for line in section.splitlines():
+        if not line.startswith("|") or line.startswith("|---"):
+            continue
+        cells = [cell.strip() for cell in line.replace("\\|", "/").split("|")[1:-1]]
+        if cells:
+            rows[cells[0]] = cells[1:]
+
+    def anchor(prefix: str) -> list[str]:
+        for name, cells in rows.items():
+            if name.startswith(prefix):
+                return cells
+        raise AssertionError(f"§8 has no {prefix!r} anchor")
+
+    enob = anchor("ENOB")
+    assert _row_number(enob[0]) == pytest.approx(round(report["enob_bits"], 2)), (
+        f"§8 anchors ENOB at {enob[0]!r}; the report holds {report['enob_bits']:.4f} bits"
+    )
+    tops = anchor("TOPS/W")
+    assert _row_number(tops[0]) == pytest.approx(round(report["tops_per_w"], 2)), (
+        f"§8 anchors TOPS/W at {tops[0]!r}; the report holds {report['tops_per_w']:.6f}"
+    )
+
+    passivity = anchor("Passivity")
+    assert _row_number(passivity[0]) == pytest.approx(cfg.alpha_scale), (
+        f"§8 anchors passivity at {passivity[0]!r}; alpha_scale is {cfg.alpha_scale}"
+    )
+    worst_norm = max(line["max_singular_value"] for line in physics["lines"])
+    assert worst_norm <= cfg.alpha_scale + 1e-9, (
+        f"the core's largest singular value is {worst_norm:.6f}, above the "
+        f"{cfg.alpha_scale} §8 anchors passivity at"
+    )
+
+    reciprocity = anchor("Reciprocity")
+    tolerance = re.search(r"([\d.]+e-?\d+)", reciprocity[1])
+    assert tolerance is not None, f"§8 gives reciprocity no tolerance: {reciprocity[1]!r}"
+    assert _row_number(reciprocity[0]) == 0.0, (
+        f"§8 anchors reciprocity at {reciprocity[0]!r}, which is not the ideal it claims"
+    )
+    worst_error = max(line["reciprocity_error"] for line in physics["lines"])
+    assert worst_error < float(tolerance.group(1)), (
+        f"the core's reciprocity error is {worst_error:.3e}, over §8's {tolerance.group(1)}"
+    )
+
+    slope = anchor("Phase slope")
+    quoted_ng = re.search(r"n_g = ([\d.]+)", slope[0])
+    assert quoted_ng is not None, f"§8 quotes no group index: {slope[0]!r}"
+    assert float(quoted_ng.group(1)) == pytest.approx(variation.N_GROUP), (
+        f"§8 quotes n_g = {quoted_ng.group(1)}; the process card's N_GROUP is "
+        f"{variation.N_GROUP}"
+    )
+
+    mvm = anchor("Signed MVM")
+    default = inspect.signature(verify.verify_mvm).parameters["pass_threshold"].default
+    quoted_default = re.search(r"([\d.]+)\s*%\s*default", mvm[1])
+    assert quoted_default is not None, f"§8 quotes no default MVM threshold: {mvm[1]!r}"
+    assert float(quoted_default.group(1)) == pytest.approx(100.0 * default), (
+        f"§8 makes the default MVM threshold {quoted_default.group(1)} %; "
+        f"`verify.verify_mvm` defaults to {100.0 * default} %"
+    )
+
+    # Declared, not checked: everything here needs a run or a simulation this suite does not
+    # make, so the guard is that the figure is still there to be found and explained.
+    unchecked = {
+        "0.51": "the signed-MVM worst line is the golden `verification.json`, which is gitignored",
+        "0.07": "the per-line MVM errors are the golden `verification.json`, which is gitignored",
+        "0.11": "the per-line MVM errors are the golden `verification.json`, which is gitignored",
+        "2 %": "the 2 % gate is a review policy, not a constant in this repository",
+        "20 µm": "the fit window is the source-to-monitor distance of a loaded Tidy3D simulation",
+    }
+    for figure, why in unchecked.items():
+        assert figure in section, (
+            f"§8 no longer quotes {figure!r}; {why}, so this test cannot tell whether a new "
+            "value is right — check it against a run before changing it"
+        )
 
 
 @pytest.mark.parametrize(
