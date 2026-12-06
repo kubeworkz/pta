@@ -7,12 +7,16 @@ import inspect
 import json
 import math
 import re
+from pathlib import Path
 
+import numpy as np
 import pytest
+import yaml
 
-from conftest import backticked_identifiers, doc_section
-from pta import core, host_interface, metrics, variation, verify
+from conftest import CONFIG_PATH, backticked, backticked_identifiers, doc_section
+from pta import core, host_interface, metrics, smodels, variation, verify
 from pta.cli import main
+from pta.config import ARTIFACTS, AcceleratorConfig
 
 #: The checklist that closes the contract. Its `Row` column is what ties a question to the
 #: `tbd` entry it answers, so these are parsed rather than restated.
@@ -989,6 +993,251 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
         )
 
 
+_SECTION_10 = "## 10. Change rules"
+_SECTION_5 = "## 5. Per-block parameter set and evaluation points"
+
+#: §5 names five things that are not `AcceleratorConfig` fields, and nine words that are not
+#: parameters at all. Both lists are asserted to still be in §5, so a name cannot quietly move
+#: from one bucket to the other; a parameter renamed in the config fails here and in the two
+#: tests below. Declared rather than derived, because nothing in the config records that
+#: `cmrr_db` is a payload field or that `pta_mzm` is a module.
+_SECTION_5_NOT_CONFIG = {
+    "n_eff": "§5.1 derives the phase index from n_sin and n_tfln_o",
+    "cmrr_db": "the payload's detection block, not a config parameter",
+    "electrical_pj_per_symbol": "a LinkParameters field, not a config parameter",
+}
+_SECTION_5_VOCABULARY = {
+    "status",
+    "core_backend",
+    "analytic",
+    "em_verified",
+    "unverified",
+    "unknown",
+    "tidy3d",
+    "meep",
+    "fdtd",
+    "pta_mzm",
+}
+
+#: A unit in a parameter's name, longest suffix first, as §10's second rule asks for. §5's table
+#: is read against this: a row whose field has the unit in its name must report that unit.
+_UNIT_IN_NAME = (
+    ("_pa_sqrt_hz", "pA/√Hz"),
+    ("_db_cm", "dB/cm"),
+    ("_db_hz", "dB/Hz"),
+    ("_ghz", "GBd"),
+    ("_um", "µm"),
+    ("_nm", "nm"),
+    ("_mm", "mm"),
+    ("_mw", "mW"),
+    ("_db", "dB"),
+    ("_k", "K"),
+)
+
+#: §10's third rule protects these eight port names. The pattern is what the modules' source has
+#: to still match: `IN_{i}` as an f-string, and the chip-side names plainly, since `verify`
+#: reads them with a `COMB_` prefix. §10 says `verify.verify_mvm` and `smodels` both hard-code
+#: them; only `smodels` names all eight — `verify` names the four chip-side ones — so each name
+#: is held to at least one of the two, and this table's docstring is the record of which.
+_PROTECTED_PORTS = {
+    "IN_i": (r'(?<![A-Z_])IN_\{', "smodels"),
+    "OUT_i": (r'(?<![A-Z_])OUT_\{', "smodels"),
+    "CH_IN_k": (r'CH_IN_\{', "smodels"),
+    "BUS_OUT": (r"BUS_OUT", "smodels"),
+    "SIG_IN": (r"SIG_IN", "smodels|verify"),
+    "LO_IN": (r"LO_IN", "smodels|verify"),
+    "PD_POS": (r"PD_POS", "smodels|verify"),
+    "PD_NEG": (r"PD_NEG", "smodels|verify"),
+}
+
+
+def _module_source(module) -> str:
+    return Path(module.__file__).read_text(encoding="utf-8")
+
+
+def test_the_change_rules_port_rule_is_the_stored_ports_array(small_cfg, pipeline_result):
+    """§10 says the filename, the `ports` array and `verify.chip_s_matrix` are one chain.
+
+    Checked here: the artifact §10 names is the one `ARTIFACTS` writes, the small build's own
+    file carries exactly `N·K + 3N` ports and a `(K, P, P)` matrix, and `chip_s_matrix` keys
+    every element by those names and by nothing else — so a port added to the array re-keys
+    the matrix without a second table. §2's port table has to use the same families, which is
+    what makes "update §2 in the same commit" a thing a reader can see: every port in the
+    artifact belongs to one of §2's rows, and every row is used.
+
+    Not checked here: that the golden `P = 24` is the length of the shipped
+    `artifacts/chip_smatrix.npz`. That file is gitignored, so this test builds its own with
+    `pipeline_result` (a 2x2 chip, 10 ports) and holds the rule, not the golden number; §2's
+    `P` is checked against the config's `N·K + 3N` in the port-table test above.
+    """
+    section = doc_section(_SECTION_10)
+    assert f"`{ARTIFACTS['chip_npz']}`" in section, (
+        f"§10 names an artifact the config does not write; `ARTIFACTS['chip_npz']` is "
+        f"{ARTIFACTS['chip_npz']!r}"
+    )
+    assert "`ports` array is the authority" in section, (
+        "§10 no longer says which of the two, names or array, wins"
+    )
+    assert "`verify.chip_s_matrix`" in section, (
+        "§10 no longer names the function that keys the matrix by the array"
+    )
+
+    npz = Path(small_cfg.artifacts_dir) / ARTIFACTS["chip_npz"]
+    assert npz.exists(), f"the pipeline wrote no {npz.name}"
+    stored = np.load(npz)
+    ports = [str(name) for name in stored["ports"]]
+    matrix = np.asarray(stored["s_matrix"], dtype=complex)
+
+    expected = small_cfg.N * small_cfg.K + 3 * small_cfg.N
+    assert len(ports) == expected, (
+        f"{npz.name} holds {len(ports)} ports; N·K + 3N is {expected}"
+    )
+    assert matrix.shape == (len(small_cfg.wavelengths_um), len(ports), len(ports)), (
+        f"{npz.name} stores {matrix.shape}; a `(K, P, P)` matrix for {len(ports)} ports and "
+        f"K = {len(small_cfg.wavelengths_um)} is {(len(small_cfg.wavelengths_um), len(ports), len(ports))}"
+    )
+
+    keyed = verify.chip_s_matrix(ports, matrix)
+    assert len(keyed) == len(ports) ** 2, (
+        f"`verify.chip_s_matrix` keyed {len(keyed)} elements; {len(ports)} ports make "
+        f"{len(ports) ** 2}"
+    )
+    assert {source for source, _target in keyed} == {f"{name}@0" for name in ports}, (
+        "`verify.chip_s_matrix` invented a port name the array does not hold"
+    )
+    assert {target for _source, target in keyed} == {f"{name}@0" for name in ports}, (
+        "`verify.chip_s_matrix` keys outputs the array does not hold"
+    )
+
+    table = doc_section(_PORT_TABLE)
+    families = set(re.findall(r"`(COMB_[A-Z_]+|PD_[A-Z_]+)\{", table))
+    assert families, "§2's port table no longer names the chip ports"
+    for port in ports:
+        matched = [family for family in families if port.startswith(family)]
+        assert len(matched) == 1, (
+            f"{npz.name} holds {port!r}, which matches {matched} of §2's rows {sorted(families)}"
+        )
+    used = {family for port in ports for family in families if port.startswith(family)}
+    assert used == families, (
+        f"§2 lists ports this build does not make: {sorted(families - used)}"
+    )
+
+
+def test_the_change_rules_protected_port_names_are_still_hard_coded():
+    """§10's eight protected names have to be the eight the modules still spell out.
+
+    The list is read from the doc, not restated, and each name is looked for in the source of
+    the module that hard-codes it, so renaming a port in `smodels` or `verify` fails here
+    rather than only in a test that grades the solve. `smodels` names all eight; `verify`
+    names `SIG_IN`, `LO_IN`, `PD_POS` and `PD_NEG` (with a `COMB_` prefix on the first two),
+    which is why each name is held to the module(s) that own it — §10's "both hard-code them"
+    is true of the set, not of every name in it.
+
+    Not checked: whether the list is complete. `smodels` also `f"LO_OUT_{i}"`, which §10 does
+    not protect, so an omission here is invisible to a test; only a name that the doc lists
+    and the code drops fails.
+    """
+    section = doc_section(_SECTION_10)
+    # The names are mixed case and carry placeholders, so they are read as plain backticked
+    # spans rather than as the lower-case identifiers `backticked_identifiers` keeps.
+    listed = set(backticked(section)) & set(_PROTECTED_PORTS)
+    assert listed == set(_PROTECTED_PORTS), (
+        f"§10 protects {sorted(listed)}; the rename check knows {sorted(_PROTECTED_PORTS)}"
+    )
+
+    sources = {"smodels": _module_source(smodels), "verify": _module_source(verify)}
+    for name, (pattern, owners) in _PROTECTED_PORTS.items():
+        found = [owner for owner in sources if owner in owners and re.search(pattern, sources[owner])]
+        assert found, (
+            f"§10 protects {name!r} because {owners} hard-code it, but no such literal is left "
+            f"in {sorted(owners)}; renaming a port is a change to this rule"
+        )
+
+
+def test_the_change_rules_parameter_rule_is_the_config_and_section_5(cfg):
+    """§10's second rule: a parameter lives in `AcceleratorConfig` and in §5, not in a doc alone.
+
+    Checked here: `configs/pta.yaml` and the dataclass have the same keys, so a field added
+    with a default and no YAML line (or a YAML key with no field) fails; every parameter §5
+    names is a field of `AcceleratorConfig`, with the five names that are not declared; and
+    every §5 row whose field carries its unit in its name reports that unit, which is how the
+    table's `Unit` column is held to the field it documents rather than to itself.
+
+    Not checked here: that a new field reached §5 at all. §5 quotes several values without
+    naming their field (`stub_landing_max_um` is "stub landing limit 6.0 analytic / 0.6
+    ingested", `dl_opt` is "`dl_opt` (pixel)"), so presence cannot be tested; and the
+    unit-in-name half of the rule is only partly true of the shipped config — `wg_width`,
+    `v_pi_l`, `port_pitch`, `laser_mw_per_line`, `responsivity`, `ring_q`, `alpha_scale` and
+    `laser_wpe` state their unit in §5's `Unit` column without one in the name. Those rows are
+    skipped rather than asserted, so the guard covers the fifteen parameters that do follow
+    the convention.
+    """
+    fields_ = {field.name for field in dataclasses.fields(AcceleratorConfig)}
+    yaml_keys = set(yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {})
+    assert yaml_keys == fields_, (
+        f"`configs/pta.yaml` and `AcceleratorConfig` disagree: missing from the YAML "
+        f"{sorted(fields_ - yaml_keys)}, not fields {sorted(yaml_keys - fields_)}"
+    )
+
+    rules = doc_section(_SECTION_10)
+    assert "`AcceleratorConfig`" in rules and "§5" in rules, (
+        "§10 no longer sends a new parameter to `AcceleratorConfig` and §5"
+    )
+
+    section = doc_section(_SECTION_5)
+    named = set(backticked_identifiers(section))
+    unknown = named - fields_ - set(_SECTION_5_NOT_CONFIG) - _SECTION_5_VOCABULARY
+    assert not unknown, (
+        f"§5 names {sorted(unknown)}, which is neither an `AcceleratorConfig` field nor a "
+        "declared derived value: a parameter was renamed in one place and not the other"
+    )
+
+    # The declared names are asserted present, so the allowlist cannot hide a section rewrite:
+    # if §5 stops deriving `n_eff` or stops naming the status vocabulary, this fails too.
+    for name, reason in _SECTION_5_NOT_CONFIG.items():
+        assert name in named, f"§5 no longer names `{name}`, the {reason}"
+    for name in _SECTION_5_VOCABULARY:
+        assert name in named, f"§5 no longer uses `{name}`"
+
+    parameters = named & fields_
+    assert len(parameters) >= 15, (
+        f"only {len(parameters)} config fields are left in §5; the section moved or was gutted"
+    )
+    units = {
+        match.group("name"): match.group("unit")
+        for match in _PARAMETER_ROW.finditer(section)
+        if match.group("name") in fields_
+    }
+    for name, unit in units.items():
+        expected = next((value for suffix, value in _UNIT_IN_NAME if name.endswith(suffix)), None)
+        if expected is None:
+            continue
+        assert unit == expected, (
+            f"§5 reports `{name}` in {unit!r}; the unit is in the field's name, so the row "
+            f"should say {expected!r}"
+        )
+
+
+def test_the_change_rules_sign_rule_points_at_the_anchor_it_moves():
+    """§10's last rule sends a sign change to §8's MVM anchor; that anchor has to be there.
+
+    Checked here: §10 still names §8 and the MVM error, and §8 still carries the signed-MVM
+    row the rule would move. Not checked, and not checkable from a test: the rule itself —
+    re-running the suite and restating the anchor — and the figures it would move. The
+    recorded error is in the gitignored `verification.json` (`0.51 %`, `0.07 / 0.11 / 0.51`,
+    the 2 % gate), which needs a full 4x3 run to reproduce; the §8 test declares the same
+    three and takes §10 at its word that they are what a sign change invalidates.
+    """
+    section = doc_section(_SECTION_10)
+    assert "§8" in section and "MVM" in section, (
+        "§10 no longer sends a sign-convention change to §8's MVM anchor"
+    )
+    anchors = doc_section(_SECTION_8)
+    assert re.search(r"^\|\s*Signed MVM", anchors, re.M), (
+        "§10 points a sign change at §8's signed-MVM anchor, and §8 no longer has that row"
+    )
+
+
 @pytest.mark.parametrize(
     ("sentence", "patterns", "expected"),
     [
@@ -1012,6 +1261,8 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
         ),
     ],
 )
+
+
 def test_contradicted_claims_reads_assertion_not_vocabulary(sentence, patterns, expected):
     """The claim tables are only as good as the matcher under them, so the matcher is tested.
 
