@@ -292,6 +292,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write the electrical contract the host die must provide, as JSON",
         parents=[common],
     )
+    subparsers.add_parser(
+        "cpo",
+        help="write the co-packaged optical link to the host GPU chiplet, as JSON",
+        parents=[common],
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -518,6 +523,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             f" (OSDI: compile with openvaf, load with pre_osdi in ngspice)"
         )
         _warn_stale_veriloga(Path(modules[0]).parent)
+        return 0
+
+    if args.command == "cpo":
+        # Read back what was written, so the summary is the artifact and not a second
+        # computation that could disagree with it.
+        from . import cpo as cpo_module
+
+        try:
+            path = cpo_module.export(cfg)
+        except cpo_module.CpoLinkError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        counts = payload["counts"]
+        budget = payload["budget"]
+        receiver = payload["receiver"]
+        print(f"  {path}")
+        print(
+            f"\n  cpo link        {counts['tx_lanes']} Tx lanes, {counts['lo_lanes']} LO lanes,"
+            f" {counts['rx_pairs']} PD pairs | {budget['one_way_loss_db']:.2f} dB one-way"
+        )
+        print(
+            f"                  ENOB {receiver['enob_on_chip_bits']:.2f} ->"
+            f" {receiver['enob_with_link_bits']:.2f} bits,"
+            f" {payload['recovery']['laser_mw_per_line']:.2f} mW/line recovers it"
+            f" | {len(payload['tbd'])} TBD"
+        )
         return 0
 
     if args.command == "host-interface":

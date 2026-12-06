@@ -270,6 +270,48 @@ when one is drawn.
 
 ---
 
+## 2.2 The co-packaged link to the host GPU
+
+§2 is what the chip presents optically, §2.1 what the host must drive electrically. With a
+chiplet partition the two meet through an **in-package** path instead of a fibre pigtail:
+the GPU's optical chiplet launches the signal and LO combs into the chip's edge, and the
+balanced pairs of §2.1.2 sit on the chip. That path starts at the port plane, so it is not in
+`chip_smatrix.npz`; it is optical, so it is not in `host_interface.json` either. It gets its
+own file.
+
+| Segment | Config key | Source |
+|---|---|---|
+| GPU optical chiplet to the package waveguide | `cpo_tx_coupling_db` | package assumption |
+| In-package waveguide or fibre route, per path | `cpo_package_path_db` | package assumption |
+| Package to the chip's edge coupler | `cpo_rx_coupling_db` | package assumption |
+
+`pta cpo` writes `artifacts/cpo_link.json` (schema `pta-cpo-link/1`): those three segments,
+the 24-lane port map (`COMB_SIG_IN_{i}_{k}`, `COMB_LO_IN_{i}`, `PD_POS_{i}`/`PD_NEG_{i}`),
+the power reaching each signal and LO port, and the receiver cost. Every loss is read from
+`configs/pta.yaml` and recorded with `source: "assumption"` — no connector, fibre array or
+chiplet has been built, so these are placeholders for a package design, not vendor figures.
+
+How much SNR a common-mode path costs is conditional, and the file reports the point it was
+asked about. While the received LO sets the noise floor, the path costs *less* than its own
+dB: the signal and the LO fall together, so the shot and RIN noise fall with them and SNR
+follows the signal power alone. Once the laser is weak enough that the TIA's fixed floor
+dominates, the same path costs *more* than its dB — the signal falls while that floor does
+not — and the penalty tends to twice the path loss. At the golden launch power the first
+regime holds; `tests/test_cpo.py` pins one build in each. The same file reports the
+alternative: the receiver is
+shot-limited, so `10^(L/10)` more laser per line buys the loss back and is charged into
+wall-plug power.
+
+What this section does not claim: that such a package exists, that the segment losses are any
+particular process's, that back-reflection, connector repeatability or polarisation is
+modelled (none is), that the detectors stay on the chip (if the GPU chiplet carries them the
+eight `PD` ports become a second optical path at the same loss), or that in-package thermal
+crosstalk is bounded (there is no thermal model, §7). Those are the `tbd` rows in the
+artifact, and the default configuration keeps the package out of `metrics.json` so the golden
+build still describes the chip alone.
+
+---
+
 ## 3. Units and amplitude normalization
 
 | Quantity | Unit | Notes |

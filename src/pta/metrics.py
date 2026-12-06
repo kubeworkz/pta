@@ -35,6 +35,10 @@ class LinkParameters:
     cmrr_db: float = 25.0
     electrical_pj_per_symbol: float = 2.0  # 0.8 pJ DAC + 1.2 pJ ADC
     rf_termination_ohm: float = 50.0
+    #: One-way loss of a co-packaged path, dB, applied to the signal and the LO before the
+    #: detectors. Zero is the on-chip build: the golden metrics describe the chip alone and
+    #: ``pta cpo`` is the only caller that sets it, so no package leaks into ``pta all``.
+    cpo_link_loss_db: float = 0.0
 
 
 def link_parameters(cfg: AcceleratorConfig) -> LinkParameters:
@@ -96,8 +100,15 @@ def evaluate(
     loss_db = cfg.mux_loss_db + cfg.mod_insertion_db + cfg.taper_loss_db + cfg.hybrid_excess_db
     link_transmission = 10.0 ** (-loss_db / 10.0)
 
-    p_signal_pd = link.laser_mw_per_line * 1e-3 * link_transmission * cfg.alpha_scale**2
-    p_lo_pd = (p_lo_optical / (n * k)) * 10.0 ** (-0.6 / 10.0)
+    package_transmission = 10.0 ** (-link.cpo_link_loss_db / 10.0)
+    p_signal_pd = (
+        link.laser_mw_per_line
+        * 1e-3
+        * link_transmission
+        * cfg.alpha_scale**2
+        * package_transmission
+    )
+    p_lo_pd = (p_lo_optical / (n * k)) * 10.0 ** (-0.6 / 10.0) * package_transmission
 
     i_peak = 2.0 * link.responsivity * np.sqrt(p_signal_pd * p_lo_pd)
     i_rms = i_peak / np.sqrt(3.0)
@@ -164,6 +175,7 @@ def evaluate(
             "tia_noise_rms_a": float(np.sqrt(var_tia)),
             "rin_noise_rms_a": float(np.sqrt(var_rin)),
             "link_transmission": float(link_transmission),
+            "package_transmission": float(package_transmission),
         },
         "snr_db": float(snr_db),
         "enob_bits": float(enob),

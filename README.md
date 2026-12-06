@@ -50,6 +50,7 @@ pta touchstone               # per-line Touchstone S-params from the existing ch
 pta veriloga                 # Verilog-A network, hybrid and MZM modules (no solve; OSDI)
 pta veriloga --compile       # the same modules, compiled with openvaf, source hash recorded
 pta host-interface           # the electrical contract the host die must provide (JSON, no solve)
+pta cpo                      # the in-package optical link to the host GPU chiplet (JSON, no solve)
 pytest                       # regression suite
 ```
 
@@ -192,6 +193,7 @@ spending credits.
 | `touchstone/*.s24p` | any circuit simulator | One Touchstone file per comb line; optical complex amplitudes, `R 1` placeholder. Written by `pta touchstone`, not `pta all` |
 | `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, the drawn electrical/thermal pads (`terminals`) and the net each carries (`nets`), padded-port (core report) warnings |
 | `host_interface.json` | host die | The electrical contract of `docs/compact-model.md` §2.1 as data: MZM pairs and heater channels naming pads in `terminals`, PD pairs naming their optical port with the detector pad's name carried in `planned_terminals` (`drawn: false`: no such pad is in the GDS); the parameters the tree does not model stay `null` under `tbd` (the open questions, and what would close each, are the checklist in §2.1.6 of `docs/compact-model.md`). Written by `pta host-interface`, not `pta all` |
+| `cpo_link.json` | host package | The co-packaged optical path of `docs/compact-model.md` §2.2: the three one-way package segments (each `source: assumption`, no connector or chiplet exists to measure), the 24-lane port map, the power reaching each signal and LO port, and the receiver cost with the laser-power alternative. Written by `pta cpo`, not `pta all`; ports are checked against the layout manifest when there is one |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening and connectivity defects |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
@@ -330,7 +332,9 @@ tests/                  config, physics, DRC, pipeline regression tests
 * DRC is morphological, not the foundry deck; re-run the PDK rules before tapeout.
 * The LO comb is delivered off chip to each hybrid (24 ports); the on-chip 1×N splitter is
   delivered separately because its fan-out cannot be routed crossing-free in this floorplan.
-* Driver/TIA ASICs, fibre attach and package are out of scope for v0.1.
+* Driver/TIA ASICs are out of scope for v0.1. The package is a budget, not a design:
+  `pta cpo` states the in-package path to a GPU optical chiplet with three assumed segment
+  losses (`docs/compact-model.md` §2.2), and no connector, fibre array or chiplet exists.
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for phases, gates, the
 decision log and the risk register.

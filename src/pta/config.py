@@ -36,6 +36,7 @@ ARTIFACTS = {
     "verify": "verification.json",
     "metrics": "metrics.json",
     "host_interface": "host_interface.json",
+    "cpo_link": "cpo_link.json",
     "metrics_pareto": "metrics_pareto.json",
     "drc_core": "drc_core.json",
     "drc_chip": "drc_chip.json",
@@ -129,6 +130,15 @@ class AcceleratorConfig:
     #: lives in the process card.
     trim_budget_mw: float = 2.5
 
+    # --- Co-packaged optical link (CPO) --------------------------------------
+    # One-way loss of each segment of the in-package path between the host GPU's optical
+    # chiplet and this chip's ports, in dB. These are package assumptions, not measured
+    # links: no connector, fibre array or chiplet has been built, so `pta cpo` records each
+    # one with source:assumption instead of presenting them as a chosen part.
+    cpo_tx_coupling_db: float = 1.5  # GPU optical chiplet -> package waveguide
+    cpo_package_path_db: float = 0.6  # in-package waveguide/fibre route, per path
+    cpo_rx_coupling_db: float = 1.2  # package -> PTA edge coupler
+
     # Output
     artifacts_dir: Path = Path("artifacts")
 
@@ -165,6 +175,15 @@ class AcceleratorConfig:
     def lane_pitch(self) -> float:
         """Vertical pitch between adjacent input lanes (MZM stack + routing channel)."""
         return self.K * self.fiber_pitch + 250.0
+
+    @property
+    def cpo_one_way_loss_db(self) -> float:
+        """Total one-way loss of the co-packaged path, dB.
+
+        Read by :mod:`pta.cpo` only. ``metrics.link_parameters`` leaves the package at zero
+        so the golden metrics describe the chip and not a package that does not exist yet.
+        """
+        return self.cpo_tx_coupling_db + self.cpo_package_path_db + self.cpo_rx_coupling_db
 
     @property
     def mod_length_um(self) -> float:

@@ -62,6 +62,14 @@ lo_boost_db: 6.0            # LO comb power relative to signal comb
 ring_radius_um: 12.0        # microring radius (FSR ~ 17 nm, clears the 10 nm comb span)
 ring_q: 20000.0             # loaded quality factor of the add-drop rings
 
+# --- Co-packaged optical link (CPO) ------------------------------------------
+# One-way loss of each segment of the in-package path from the host GPU's optical chiplet
+# to this chip's ports. Package assumptions, not measured links: no connector, fibre array
+# or chiplet has been built, and `pta cpo` records each one with source:assumption.
+cpo_tx_coupling_db: 1.5     # GPU optical chiplet -> package waveguide
+cpo_package_path_db: 0.6    # in-package waveguide/fibre route, per path
+cpo_rx_coupling_db: 1.2     # package -> PTA edge coupler
+
 # --- System model -----------------------------------------------------------
 baud_ghz: 25.0
 laser_mw_per_line: 4.0
