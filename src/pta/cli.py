@@ -544,11 +544,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"\n  cpo link        {counts['tx_lanes']} signal lanes, {counts['lo_lanes']} LO lanes,"
             f" {counts['rx_pairs']} PD pairs | {budget['one_way_loss_db']:.2f} dB one-way"
         )
+        thermal = payload["thermal"]
         print(
             f"                  ENOB {receiver['enob_on_chip_bits']:.2f} ->"
             f" {receiver['enob_with_link_bits']:.2f} bits,"
             f" {payload['recovery']['laser_mw_per_line']:.2f} mW/line recovers it"
             f" | {len(payload['tbd'])} TBD"
+        )
+        # Both reaches, because the model's ceiling is not what a real heater gives. The
+        # divisor is named so the derated figure can be re-derived from the two pi values.
+        # Headroom is null at or below the nominal point -- there is no rise to cover -- and
+        # JSON's null has no format spec, so it prints as n/a.
+        assumed = "n/a" if thermal["headroom"] is None else f"{thermal['headroom']:.1f}x"
+        derated = (
+            "n/a" if thermal["headroom_derated"] is None else f"{thermal['headroom_derated']:.1f}x"
+        )
+        print(
+            f"                  mux trim {thermal['reach_k']:.0f} K reach at"
+            f" {thermal['operating_temperature_c']:.1f} C vs"
+            f" {thermal['rise_over_nominal_k']:.1f} K rise ="
+            f" {assumed} at pi/{thermal['heater_mw_per_pi_model']:g} mW;"
+            f" {thermal['reach_k_derated']:.1f} K = {derated}"
+            f" at pi/{thermal['heater_mw_per_pi_design']:g} mW"
+            f" ({thermal['heater_efficiency_divisor']:.0f}x weaker, the derated case)"
         )
         return 0
 

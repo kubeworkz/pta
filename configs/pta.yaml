@@ -69,6 +69,8 @@ ring_q: 20000.0             # loaded quality factor of the add-drop rings
 cpo_tx_coupling_db: 1.5     # package light source -> package waveguide
 cpo_package_path_db: 0.6    # in-package waveguide/fibre route, per path
 cpo_rx_coupling_db: 1.2     # package -> PTA edge coupler
+optics_temperature_c: 65.0  # where the photonics sits, not the host die: a stand-off point
+heater_mw_per_pi_design: 25.0  # a real TiN heater's pi, 10x the model's 2.5 mW: derates the reach
 
 # --- System model -----------------------------------------------------------
 baud_ghz: 25.0

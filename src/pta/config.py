@@ -139,6 +139,19 @@ class AcceleratorConfig:
     cpo_package_path_db: float = 0.6  # in-package waveguide/fibre route, per path
     cpo_rx_coupling_db: float = 1.2  # package -> PTA edge coupler
 
+    #: Temperature the photonics sits at in the package, in C. ``temperature_k`` is the
+    #: model's nominal point; this is the operating point ``pta cpo`` budgets the mux
+    #: trimmers against, so "can the PTA sit next to a hot GPU" is a number the CLI prints
+    #: rather than an argument. A hot-package design point, not a measurement: a thermal
+    #: stand-off is assumed to land the optics here while the host die runs hotter.
+    optics_temperature_c: float = 65.0
+
+    #: What one pi of phase is expected to cost on a real TiN heater over this ring, in mW.
+    #: ``variation.HEATER_MW_PER_PI`` (2.5 mW) is the model's nominal; this is the placeholder
+    #: for a device nobody has measured. ``pta cpo`` reports the mux trim reach at both, so the
+    #: quoted figure is not the rosy one. Replace it when a heater is characterised.
+    heater_mw_per_pi_design: float = 25.0
+
     # Output
     artifacts_dir: Path = Path("artifacts")
 
@@ -228,6 +241,10 @@ class AcceleratorConfig:
             raise ValueError("port pad depth and margin must not be negative")
         if self.trim_budget_mw <= 0.0:
             raise ValueError("trim_budget_mw must be positive")
+        if self.optics_temperature_c <= -273.15:
+            raise ValueError("optics_temperature_c must be above absolute zero")
+        if self.heater_mw_per_pi_design <= 0.0:
+            raise ValueError("heater_mw_per_pi_design must be positive")
 
     def with_overrides(self, **changes: Any) -> "AcceleratorConfig":
         """Return a copy with validated overrides applied."""

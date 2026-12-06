@@ -45,7 +45,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from . import metrics as metrics_module
+from . import variation as variation_module
 from .config import AcceleratorConfig
 
 SCHEMA = "pta-cpo-link/1"
@@ -111,6 +114,71 @@ def detector_ports(cfg: AcceleratorConfig) -> list[dict[str, Any]]:
         }
         for i in range(cfg.N)
     ]
+
+
+def thermal_budget(cfg: AcceleratorConfig) -> dict[str, Any]:
+    """Mux trim reach in kelvin at the configured operating point.
+
+    The chain is ``variation``'s, not a second derivation: ``dn_eff/dT`` moves a resonance
+    by ``lambda*dn/n_g``, ``tuning_power_mw`` prices one nanometre of that at the model's pi
+    per 2.5 mW, and the trim budget divides out into kelvin. Nothing is restated, so the
+    figure moves when the config, the process card or the budget does.
+
+    ``reach_k`` is a ceiling, not a margin: it is only as good as the assumed heater
+    efficiency, and no heater has been measured. ``reach_k_derated`` is the same ceiling
+    divided by ``heater_mw_per_pi_design`` over that nominal, and it is the figure to quote.
+    """
+    process = variation_module.default_process()
+    fwhm_nm = float(np.mean(variation_module.fwhm_nm(cfg)))
+    linewidths_per_k = float(variation_module.shift_per_unit_nm(cfg, process)["temperature_k"])
+    pm_per_k = linewidths_per_k * fwhm_nm * 1e3
+
+    centre = len(cfg.wavelengths_um) // 2
+    mw_per_nm = float(variation_module.tuning_power_mw(cfg, np.ones(len(cfg.wavelengths_um)))[centre])
+    reach_nm = float(cfg.trim_budget_mw) / mw_per_nm
+
+    nominal_c = float(cfg.temperature_k) - 273.15
+    rise_k = float(cfg.optics_temperature_c) - nominal_c
+    model_mw_per_pi = float(variation_module.HEATER_MW_PER_PI)
+    design_mw_per_pi = float(cfg.heater_mw_per_pi_design)
+    divisor = design_mw_per_pi / model_mw_per_pi
+    reach_k = reach_nm * 1e3 / pm_per_k
+    return {
+        "operating_temperature_c": float(cfg.optics_temperature_c),
+        "nominal_temperature_c": nominal_c,
+        "rise_over_nominal_k": rise_k,
+        "fwhm_pm": fwhm_nm * 1e3,
+        "shift_pm_per_k": pm_per_k,
+        "linewidths_per_k": linewidths_per_k,
+        "shift_at_operating_nm": rise_k * pm_per_k / 1e3,
+        "linewidths_at_operating": rise_k * linewidths_per_k,
+        "mw_per_nm": mw_per_nm,
+        # A negative rise would need cooling, which a heater cannot supply: null plus a
+        # reason, rather than a negative number that reads as a real power.
+        "trim_mw_at_operating": (
+            None if rise_k <= 0.0 else rise_k * pm_per_k / 1e3 * mw_per_nm
+        ),
+        "trim_mw_at_operating_reason": (
+            None
+            if rise_k > 0.0
+            else f"the operating point is {abs(rise_k):.1f} K below the model's nominal, so "
+            "the rings would need cooling and a heater cannot supply it; stated as null "
+            "rather than a negative power"
+        ),
+        "reach_nm": reach_nm,
+        "reach_k": reach_k,
+        # Nothing to cover is infinite headroom, which JSON must not carry: null says it.
+        "headroom": None if rise_k <= 0.0 else reach_k / rise_k,
+        "budget_mw": float(cfg.trim_budget_mw),
+        "heater_mw_per_pi_model": model_mw_per_pi,
+        "heater_mw_per_pi_design": design_mw_per_pi,
+        # A weaker heater divides the reach one-for-one, so the divisor is the whole derating.
+        "heater_efficiency_divisor": divisor,
+        "reach_k_derated": reach_k / divisor,
+        "headroom_derated": None if rise_k <= 0.0 else reach_k / divisor / rise_k,
+        "note": "reach_k is a ceiling at the model's pi per 2.5 mW; reach_k_derated divides "
+        "it by heater_mw_per_pi_design over that nominal and is the figure to quote",
+    }
 
 
 def build(
@@ -267,6 +335,7 @@ def build(
             "signal power restores SNR, so 10^(L/10) more per line recovers the on-chip "
             "receiver point and is charged into wall-plug power",
         },
+        "thermal": thermal_budget(cfg),
         "lanes": {"tx": tx, "lo": lo, "rx": rx},
         "tbd": [
             {
@@ -284,6 +353,14 @@ def build(
                 "reason": "no light source is specified: the laser, its per-line power and "
                 "its WDM grid are the host's to state. No data crosses this path, so a "
                 "transmitter chiplet is not part of this budget",
+            },
+            {
+                "parameter": "heater_efficiency",
+                "section": "2.2",
+                "value": None,
+                "reason": "the trim reach is the model's pi per 2.5 mW; no heater has been "
+                "measured (or sized from a measured pi-per-mW), so the kelvin figure is a "
+                "ceiling and divides down one-for-one with a weaker heater",
             },
             {
                 "parameter": "connector",

@@ -2,15 +2,24 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import fields
 
 import pytest
 
 from conftest import backticked_identifiers, doc_section
 from pta import cpo, metrics
+from pta.cli import main
 from pta.config import ARTIFACTS, AcceleratorConfig
 
 _SECTION_2_2 = "## 2.2 The co-packaged link to the host GPU"
+
+
+def _doc_row(section: str, label: str) -> str:
+    """The Value cell of a two-column table row, by its label."""
+    match = re.search(rf"^\|\s*{re.escape(label)}\s*\|\s*(?P<value>[^|]+?)\s*\|", section, re.M)
+    assert match, f"§2.2 has no {label!r} row"
+    return match.group("value")
 
 
 def _port_names(cfg) -> list[str]:
@@ -140,9 +149,96 @@ def test_export_checks_the_ports_when_a_manifest_is_given(cfg, tmp_path):
     assert {row["parameter"] for row in payload["tbd"]} == {
         "detector_location",
         "host_light_source",
+        "heater_efficiency",
         "connector",
         "package_thermal",
     }
+
+
+def test_the_trim_reach_is_the_budget_divided_by_the_shift_and_the_trim_power(cfg):
+    thermal = cpo.build(cfg)["thermal"]
+
+    expected = cfg.trim_budget_mw / (thermal["mw_per_nm"] * thermal["shift_pm_per_k"] / 1e3)
+    assert thermal["reach_k"] == pytest.approx(expected)
+    assert thermal["trim_mw_at_operating"] == pytest.approx(
+        thermal["rise_over_nominal_k"]
+        * thermal["shift_pm_per_k"]
+        / 1e3
+        * thermal["mw_per_nm"]
+    )
+    assert thermal["trim_mw_at_operating"] > 0.0
+    assert thermal["trim_mw_at_operating_reason"] is None
+    assert thermal["headroom"] == pytest.approx(
+        thermal["reach_k"] / thermal["rise_over_nominal_k"]
+    )
+    # The derated reach is the same ceiling divided by the named heater divisor, nothing else.
+    divisor = cfg.heater_mw_per_pi_design / thermal["heater_mw_per_pi_model"]
+    assert thermal["heater_efficiency_divisor"] == pytest.approx(divisor)
+    assert thermal["reach_k_derated"] == pytest.approx(thermal["reach_k"] / divisor)
+    assert thermal["headroom_derated"] == pytest.approx(
+        thermal["reach_k_derated"] / thermal["rise_over_nominal_k"]
+    )
+    # A real heater cannot reach further than the assumed one.
+    assert thermal["reach_k_derated"] < thermal["reach_k"]
+
+
+def test_a_hotter_operating_point_costs_trim_power_without_moving_the_ceiling(cfg):
+    cool = cpo.build(cfg.with_overrides(optics_temperature_c=30.0))["thermal"]
+    hot = cpo.build(cfg)["thermal"]
+
+    assert hot["rise_over_nominal_k"] > cool["rise_over_nominal_k"]
+    assert hot["trim_mw_at_operating"] > cool["trim_mw_at_operating"]
+    assert hot["headroom"] < cool["headroom"]
+    # The ceiling is a property of the process and the budget, not of where it sits.
+    assert hot["reach_k"] == pytest.approx(cool["reach_k"])
+
+
+def test_a_cold_operating_point_has_no_headroom_to_state(cfg):
+    """At or below the nominal point there is no rise to cover, so headroom is null -- not a
+    division by a negative rise, and not a number the artifact claims."""
+    cold = cpo.build(cfg.with_overrides(optics_temperature_c=20.0))["thermal"]
+    warm = cpo.build(cfg)["thermal"]
+
+    assert cold["rise_over_nominal_k"] < 0.0
+    assert cold["headroom"] is None
+    assert cold["headroom_derated"] is None
+    # Cooling is not something a heater provides: null with a reason, not a negative power.
+    assert cold["trim_mw_at_operating"] is None
+    assert "cooling" in cold["trim_mw_at_operating_reason"]
+    # The ceiling is still a property of the process and the budget, so it does not vanish.
+    assert cold["reach_k"] == pytest.approx(warm["reach_k"])
+    assert cold["reach_k_derated"] == pytest.approx(warm["reach_k_derated"])
+
+
+def test_the_cli_prints_n_a_for_a_null_headroom(tmp_path, capsys):
+    """`pta cpo --set optics_temperature_c=20` used to raise on formatting a null."""
+    assert main(["cpo", "--set", "optics_temperature_c=20", "--out", str(tmp_path)]) == 0
+
+    printed = capsys.readouterr().out
+    assert "n/a" in printed
+    assert "mux trim" in printed
+
+
+def test_the_section_2_2_thermal_figures_are_the_ones_the_model_computes(cfg):
+    """§2.2's heat table is what the CLI prints, so the doc is held to the model."""
+    section = doc_section(_SECTION_2_2)
+    thermal = cpo.build(cfg)["thermal"]
+
+    assert _doc_row(section, "Optics operating point") == (
+        f"{thermal['operating_temperature_c']:.1f} °C"
+    )
+    assert _doc_row(section, "Shift of a mux resonance") == (
+        f"{thermal['shift_pm_per_k']:.1f} pm/K = {thermal['linewidths_per_k']:.2f} linewidth/K"
+    )
+    assert _doc_row(section, "Trim power to hold a ring") == f"{thermal['mw_per_nm']:.3f} mW/nm"
+    assert _doc_row(section, "Trim budget per ring") == f"{thermal['budget_mw']:.1f} mW"
+    assert _doc_row(section, "Reach at that budget") == f"{thermal['reach_k']:.0f} K"
+    assert _doc_row(section, "Design heater, per ring") == (
+        f"{thermal['heater_mw_per_pi_design']:.1f} mW/π"
+    )
+    assert _doc_row(section, "Reach at the design heater") == (
+        f"{thermal['reach_k_derated']:.1f} K (÷ {thermal['heater_efficiency_divisor']:.1f})"
+    )
 
 
 def test_the_link_section_documents_the_segments_and_the_artifact(cfg):

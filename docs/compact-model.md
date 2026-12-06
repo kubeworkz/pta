@@ -309,6 +309,29 @@ alternative: the receiver is
 shot-limited, so `10^(L/10)` more laser per line buys the loss back and is charged into
 wall-plug power.
 
+The mux rings, not the modulator, are what heat moves, and the file prices that too:
+
+| Quantity | Value | Where |
+|---|---|---|
+| Optics operating point | 65.0 °C | `optics_temperature_c` |
+| Shift of a mux resonance | 10.6 pm/K = 0.14 linewidth/K | `dn_eff_per_k` and `n_g` |
+| Trim power to hold a ring | 0.343 mW/nm | `tuning_power_mw` at π per 2.5 mW |
+| Trim budget per ring | 2.5 mW | `trim_budget_mw` |
+| Reach at that budget | 685 K | the rows above |
+| Design heater, per ring | 25.0 mW/π | `heater_mw_per_pi_design` |
+| Reach at the design heater | 68.5 K (÷ 10.0) | the rows above, divided |
+
+`pta cpo` prints both reaches against the rise from the model's nominal point, so a package
+question has an answer with units. Both are in the file because the first is a ceiling and
+the second is the one to quote: the budget is divided by the model's π per 2.5 mW, which no
+heater has been measured at, and `heater_mw_per_pi_design` is the placeholder for a real
+device. A weaker heater divides the kelvin figure down one-for-one, so the design row is the
+margin at the switch point — a small multiple of the rise, not an order of magnitude, which
+makes the heater rather than the geometry the thing to prove. What the arithmetic does show
+is that the geometry is not the obstacle: a resonance moves a fraction of a linewidth per
+kelvin, far less than the spacing between the comb lines, so heat walks the channels
+together and the per-ring trimmers chase it rather than losing it.
+
 What this section does not claim: that such a package exists, that the segment losses are any
 particular process's, that back-reflection, connector repeatability or polarisation is
 modelled (none is), that the detectors stay on the chip (if the GPU chiplet carries them the
