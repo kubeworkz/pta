@@ -7,13 +7,20 @@ drift from the build, and every parameter the tree does not model is emitted as 
 with its reason under ``tbd``. Those rows are questions for the host's own specification,
 not values to fill in with something plausible.
 
-Every channel names the pad §6 proposes for it, as drawn: the RF pads on the MZMs and the
-heater pads on the mux rings, the hybrid LO arm and the route lead-ins, each with the net
-that pad carries. The pads and the nets are read from ``layout_manifest.json → terminals``
-and ``→ nets``, so a channel this file lists is a rectangle in ``pta_chip.gds`` with a
-coordinate and a net name, not a block port. It is still a connectivity list, not a circuit:
-nothing here is simulated electrically, no S-parameter or impedance is recorded and no bond
-pattern exists.
+Drive and heater channels name the pad §6 proposes for them, as drawn: the RF pads on the
+MZMs and the heater pads on the mux rings, the hybrid LO arm and the route lead-ins, each
+with the net that pad carries. The pads and the nets are read from
+``layout_manifest.json → terminals`` and ``→ nets``, so such a channel is a rectangle in
+``pta_chip.gds`` with a coordinate and a net name, not a block port.
+
+Detection channels are the exception: the hybrid's ``PD_POS``/``PD_NEG`` are optical ports
+and no photodiode is drawn, so a channel there names its ``optical_port`` and carries the
+pad's name under ``planned_terminals`` with ``drawn: false`` — a name to plan against, not a
+rectangle to bond to. When a diode is drawn the pads join ``terminals`` and the channel can
+name them like the others.
+
+Either way this is a connectivity list, not a circuit: nothing here is simulated
+electrically, no S-parameter or impedance is recorded and no bond pattern exists.
 """
 
 from __future__ import annotations
