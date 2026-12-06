@@ -138,7 +138,7 @@ counterpart in the tree.
 | Parameter | Value | Where |
 |---|---|---|
 | Optical ports | 8: `PD_POS_{i}` and `PD_NEG_{i}`, `i = 0..N−1`, 12 µm pitch | §2, §5.4 |
-| Detector pads | **None drawn** — `PD_POS_{i}`/`PD_NEG_{i}` are reserved names (`planned_terminals`, `drawn: false`) until a photodiode exists; reserve the die area on `(12,0)` below each hybrid | §6 |
+| Detector pads | **None drawn** — `PD_POS_{i}`/`PD_NEG_{i}` are names only (`planned_terminals`, `drawn: false`); their intended site is below each hybrid on `(12,0)`, where a photodiode's contact would land. Neither the GDS nor the manifest holds that area: it is free space today, and only a drawn pad would occupy it | §6 |
 | Pairs | 4, one per lane, read differentially | §4 |
 | Photocurrent | `y = R(\|E_pos\|² − \|E_neg\|²) = 2R·Re(E_sig·E_LO*)` | §4 |
 | Responsivity | 0.85 A/W | `configs/pta.yaml` |
