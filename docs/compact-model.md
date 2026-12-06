@@ -152,6 +152,7 @@ counterpart in the tree.
 | Conversion energy | 1.2 pJ/symbol ADC + 0.8 pJ/symbol DAC, one combined assumption | `electrical_pj_per_symbol` |
 | TIA gain, bandwidth, output common mode | **TBD** — there is no TIA transfer function anywhere (§7) | — |
 | Line separation | **TBD** — see below | — |
+| Detector device: responsivity source, junction capacitance, dark current, reverse bias | **TBD** — four `null` rows in `host_interface.json → tbd`, because no diode is drawn (§6) | §2.1.2, §6 |
 
 Each pair carries all `K = 3` comb lines at once: every mux drops onto the same bus and the
 hybrid sums them. The link model reads one photocurrent per `(lane, line)` — 12 electrical
@@ -159,6 +160,15 @@ channels out of 4 optical pairs — so something has to separate the three wavel
 the ADC, and neither the chip nor this repository decides what. Per-line filters ahead of a
 single converter and `K` converters on the same pair are both consistent with the numbers
 here; the choice is the host's.
+
+**What the on-die diode would fill.** Four rows are kept `null` in `host_interface.json →
+tbd` rather than answered by the model: `responsivity_source` (0.85 A/W is a config
+constant; no absorber, coupling efficiency or solve backs it), `junction_capacitance` (no
+diode geometry, so `detector_bandwidth_ghz` stays the `0.75·symbol_rate` assumption),
+`dark_current` (the receiver is shot-limited by the LO, not by a diode) and `reverse_bias`
+(the photocurrent expression has no voltage dependence). They are what an on-die diode would
+have to state before its `PD_POS`/`PD_NEG` pads could carry a photocurrent; until one is drawn
+and sized, the detection side is the link model's, not a device's.
 
 ### 2.1.3 Trimmer control — 36 heaters
 

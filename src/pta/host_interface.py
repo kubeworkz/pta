@@ -296,6 +296,34 @@ def build(
                 "value": None,
                 "reason": "three comb lines share one pair; per-line filters or K converters are both consistent",
             },
+            # What the on-die diode would have to answer, before its pads can carry
+            # anything. The link model reads 0.85 A/W from the config and charges a detector
+            # bandwidth of 0.75·symbol_rate, but no device produces either: nothing here is
+            # sized, so the rows stay null rather than repeat the assumption as a spec.
+            {
+                "parameter": "responsivity_source",
+                "section": "2.1.2",
+                "value": None,
+                "reason": "0.85 A/W is a config constant; no absorber, coupling efficiency or solution backs it",
+            },
+            {
+                "parameter": "junction_capacitance",
+                "section": "2.1.2",
+                "value": None,
+                "reason": "no diode geometry, so no C_j; detector_bandwidth_ghz stays the 0.75·symbol_rate assumption",
+            },
+            {
+                "parameter": "dark_current",
+                "section": "2.1.2",
+                "value": None,
+                "reason": "no device; the receiver model is shot-limited by the LO, not by a diode's dark current",
+            },
+            {
+                "parameter": "reverse_bias",
+                "section": "2.1.2",
+                "value": None,
+                "reason": "no bias point is drawn or modelled; the photocurrent expression has no voltage dependence",
+            },
             {
                 "parameter": "heater_settling",
                 "section": "2.1.3",
