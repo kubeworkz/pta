@@ -248,6 +248,50 @@ def test_the_section_2_2_thermal_figures_are_the_ones_the_model_computes(cfg):
     )
 
 
+def test_the_doc_quotes_the_fsr_and_reach_fraction_the_artifact_cites(cfg):
+    """The integration artifact quotes `thermal.ring_fsr_nm` and `reach_fraction_of_fsr`.
+
+    Those two figures have no home in the artifact that anything can reparse, so §2.2 states
+    them and this holds the document to `variation.fsr_nm` and the payload field, the way the
+    rest of the heat table is held to `cpo.build`. A doc that quotes an FSR the arithmetic
+    does not give fails here instead of in a reader's head.
+    """
+    section = doc_section(_SECTION_2_2)
+    thermal = cpo.build(cfg)["thermal"]
+
+    assert _doc_row(section, "FSR of a mux ring") == f"{variation.fsr_nm(cfg):.1f} nm"
+    assert _doc_row(section, "Trim reach as a fraction of the FSR") == (
+        f"{thermal['reach_fraction_of_fsr']:.2f}"
+    )
+    # The pointers the artifact relies on stay in the doc, and the payload carries them.
+    for quoted in ("`variation.fsr_nm`", "`ring_fsr_nm`", "`reach_fraction_of_fsr`"):
+        assert quoted in section
+    assert thermal["ring_fsr_nm"] == pytest.approx(variation.fsr_nm(cfg))
+
+
+def test_the_interface_cost_the_integration_artifact_quotes_is_the_models(cfg):
+    """The artifact's §2 numbers, pinned to the payload they were read from.
+
+    It claims 0.735 + 0.600 = 1.335 W at 51 % of 2.62 W and 4.45 pJ/bit, 3.3 dB one-way,
+    2.80 dB of SNR at 4 mW/line and 8.55 mW/line to restore it. Each is asserted here rather
+    than left to the range checks the physics tests use, because the artifact quotes the point
+    values and a doc that drifts is not caught by a bound.
+    """
+    payload = cpo.build(cfg)
+    m = metrics.evaluate(cfg, variation=False)
+
+    interface = m["power_w"]["rf_drive"] + m["power_w"]["dac_adc"]
+    assert interface == pytest.approx(1.335, abs=1e-3)
+    assert interface / m["power_w"]["total"] == pytest.approx(0.509, abs=1e-3)
+    bitrate_gb_s = 300.0  # 12 lanes x 25 GBd, the artifact's "25 GBd each"
+    assert interface / (bitrate_gb_s * 1e9) * 1e12 == pytest.approx(4.45, abs=0.01)
+
+    assert payload["budget"]["one_way_loss_db"] == pytest.approx(3.3)
+    assert payload["receiver"]["snr_cost_db"] == pytest.approx(2.80, abs=0.01)
+    assert payload["receiver"]["enob_with_link_bits"] == pytest.approx(7.21, abs=0.005)
+    assert payload["recovery"]["laser_mw_per_line"] == pytest.approx(8.55, abs=0.01)
+
+
 def test_the_link_section_documents_the_segments_and_the_artifact(cfg):
     """§2.2 is a third boundary and has to name the keys and file the model really uses."""
     section = doc_section(_SECTION_2_2)

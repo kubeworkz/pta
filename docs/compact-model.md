@@ -320,6 +320,8 @@ The mux rings, not the modulator, are what heat moves, and the file prices that 
 | Reach at that budget | 685 K | the rows above |
 | Design heater, per ring | 25.0 mW/π | `heater_mw_per_pi_design` |
 | Reach at the design heater | 68.5 K (÷ 10.0) | the rows above, divided |
+| FSR of a mux ring | 14.6 nm | `variation.fsr_nm`, reported as `ring_fsr_nm` |
+| Trim reach as a fraction of the FSR | 0.50 | `reach_fraction_of_fsr` |
 
 `pta cpo` prints both reaches against the rise from the model's nominal point, so a package
 question has an answer with units. Both are in the file because the first is a ceiling and
