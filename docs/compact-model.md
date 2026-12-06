@@ -227,6 +227,46 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
   manifest, and each `TBD` row above is emitted as a `null` with its reason, so the file
   carries no number this section does not.
 
+### 2.1.6 Closing the contract — what grxgpu has to answer
+
+The `host_interface.json → tbd` rows are the whole of what is open. Each names a
+`parameter`; answering it replaces that row's `null` with a value and its reason with a
+source. They fall into four groups, so one conversation with the host side can close them.
+
+**Pins and drive.**
+
+| Question | Row | Answer shape |
+|---|---|---|
+| What impedance does the electrode present, and where is it terminated? | `electrode_impedance` | Ω, single-ended or differential, termination on die or in the host |
+| Can the host swing the drive itself, or is an external driver needed? | `driver` | part/rail, or "none — host drives directly" |
+| At what resolution is that drive set? | `dac_bits` | bits per operand, and whether the drive is differential |
+| What rise time and bandwidth must the host stay inside? | `modulator_bandwidth` | Hz or ps, the driver's limit rather than the device's |
+| What chirp may the host tolerate? | `modulator_chirp` | GHz/m·V or "unconstrained" |
+| How much skew is allowed between the pairs? | `pair_skew` | ps across the pairs of one lane, and across lanes |
+
+**Receiver chain.**
+
+| Question | Row | Answer shape |
+|---|---|---|
+| What is the TIA's gain, bandwidth, output common mode and input noise? | `tia_transfer` | transimpedance Ω, Hz, V, pA/√Hz |
+| What converter resolution reads the pair? | `adc_bits` | bits, and its full scale |
+| How are the `K` lines separated before conversion? | `line_separation` | per-line filters ahead of one converter, or `K` converters on the pair |
+| Does grxgpu supply the photodiodes? | `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | datasheet values if yes; if no, the four rows stay open until an on-die diode is drawn (§6) |
+
+**Thermal.**
+
+| Question | Row | Answer shape |
+|---|---|---|
+| With what current and voltage is a heater driven? | `heater_drive` | mA and V at the pad, or a compliance limit |
+| How fast may trim settle, and how much crosstalk is acceptable? | `heater_settling` | ms and mrad, per lane |
+| Is there a bus, register map or bond pattern for the heaters? | `heater_bus` | daisy-chained vs one pad per heater, and the register layout |
+
+**Not in `tbd`, but also unanswered:** `status.netlist` is `null`, because no netlist, pad
+impedance or bond pattern exists — a pin assignment needs a bond diagram, which is a
+mechanical answer rather than a row. The detector rows above are not host questions: the
+host's diode datasheet closes them only if the detectors are off-die; otherwise they close
+when one is drawn.
+
 ---
 
 ## 3. Units and amplitude normalization
