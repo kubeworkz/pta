@@ -8,11 +8,12 @@ with its reason under ``tbd``. Those rows are questions for the host's own speci
 not values to fill in with something plausible.
 
 Every channel names the pad §6 proposes for it, as drawn: the RF pads on the MZMs and the
-heater pads on the mux rings, the hybrid LO arm and the route lead-ins. The pads are read
-from ``layout_manifest.json → terminals``, so a channel this file lists is a rectangle in
-``pta_chip.gds`` with a coordinate, not a block port. They are still not a netlist:
-nothing here is simulated electrically, no S-parameter or impedance is recorded and no
-bond pattern exists.
+heater pads on the mux rings, the hybrid LO arm and the route lead-ins, each with the net
+that pad carries. The pads and the nets are read from ``layout_manifest.json → terminals``
+and ``→ nets``, so a channel this file lists is a rectangle in ``pta_chip.gds`` with a
+coordinate and a net name, not a block port. It is still a connectivity list, not a circuit:
+nothing here is simulated electrically, no S-parameter or impedance is recorded and no bond
+pattern exists.
 """
 
 from __future__ import annotations
@@ -35,13 +36,14 @@ class HostInterfaceError(ValueError):
     """The layout manifest the contract is read from is missing or incomplete."""
 
 
-_HEATER_KEYS = ("name", "role", "lane", "line", "center_um", "layer", "pad_size_um")
+_HEATER_KEYS = ("name", "net", "role", "lane", "line", "center_um", "layer", "pad_size_um")
 
 
 def _terminal_ref(terminal: dict[str, Any]) -> dict[str, Any]:
     """The pad fields a host needs, without the layout's own bookkeeping."""
     return {
         "name": terminal["name"],
+        "net": terminal["net"],
         "layer": terminal["layer"],
         "center_um": terminal["center_um"],
         "pad_size_um": terminal["pad_size_um"],
@@ -79,6 +81,11 @@ def build(
             "the layout manifest carries no terminals; run `pta layout` or `pta all` first"
         )
     pads = {(terminal["anchor"], terminal["role"]): terminal for terminal in terminals}
+    nets = manifest.get("nets") or []
+    if not nets:
+        raise HostInterfaceError(
+            "the layout manifest carries no nets; run `pta layout` or `pta all` first"
+        )
     link = metrics_module.link_parameters(cfg)
 
     v_pi = link.v_pi
@@ -141,6 +148,22 @@ def build(
     heater_mw = float(cfg.trim_budget_mw) * len(heaters)
     symbol_period_ps = 1000.0 / float(cfg.baud_ghz)
 
+    # Wiring is meant to come from the netlist, so a channel naming a net the manifest does
+    # not list would leave a host with a dangling reference: refuse instead of emitting it.
+    net_names = {net["name"] for net in nets}
+    dangling = sorted(
+        (
+            {reference["net"] for pair in pairs for reference in pair["terminals"].values()}
+            | {channel["net"] for channel in heaters}
+        )
+        - net_names
+    )
+    if dangling:
+        raise HostInterfaceError(
+            f"the layout manifest's netlist is missing {len(dangling)} net(s), "
+            f"starting with {dangling[0]}"
+        )
+
     return {
         "schema": SCHEMA,
         "chip": manifest.get("chip"),
@@ -164,7 +187,9 @@ def build(
             "pd_pairs": cfg.N,
             "heater_channels": len(heaters),
             "optical_ports": len(optical_ports),
+            "nets": len(nets),
         },
+        "nets": nets,
         "mzm_drive": {
             "pairs": len(pairs),
             "signal": "V_drive = V(RF_P) - V(RF_N), differential, 50 ohm single-ended each",

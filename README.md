@@ -190,7 +190,7 @@ spending credits.
 | `core_smatrix.npz` | — | Core S-matrix, density map, target weights, backend label, solved design region (`design_lx`, `design_ly`, `dl_opt`) |
 | `chip_smatrix.npz` | — | Full-chip circuit S-matrix, `(K, P, P)` complex |
 | `touchstone/*.s24p` | any circuit simulator | One Touchstone file per comb line; optical complex amplitudes, `R 1` placeholder. Written by `pta touchstone`, not `pta all` |
-| `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, the drawn electrical/thermal pads (`terminals`), padded-port (core report) warnings |
+| `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, the drawn electrical/thermal pads (`terminals`) and the net each carries (`nets`), padded-port (core report) warnings |
 | `host_interface.json` | host die | The electrical contract of `docs/compact-model.md` §2.1 as data: MZM pairs, PD pairs and heater channels naming the pads in `terminals`; the parameters the tree does not model stay `null` under `tbd`. Written by `pta host-interface`, not `pta all` |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening and connectivity defects |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |

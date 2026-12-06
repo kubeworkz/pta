@@ -473,11 +473,26 @@ unchanged (36 merged layer-`(10,0)` shapes, one per trimmer) and `bounds_um` doe
 | `HEAT_LO_{i}` | 4 | `(10,0)` | hybrid LO-arm trimmer |
 | `HEAT_ROUTE_MZM_L{i}_C{k}`, `HEAT_ROUTE_IN_{i}`, `HEAT_ROUTE_OUT_{i}` | 20 | `(10,0)` | the route's lead-in trimmer |
 
-What is still missing: there is no netlist, no S-parameter or impedance for any pad, no
-drive or thermal model, and no bond pattern. `pta host-interface` reads these pads and
-writes the contract of §2.1 as `artifacts/host_interface.json`, so a host binds to names
-that are in the GDS rather than to block ports. Anything below remains the proposed
-contract for the behaviour those pads will have; nothing here is currently simulated.
+**Nets.** `layout_manifest.json → nets` says which pads are one electrical net, so wiring
+can key on a net id instead of parsing pad names. One net per pad today — 12 `rf_signal`
+(`RF_P_…` driven), 12 `rf_return` (`RF_N_…`, the ground plane of that modulator) and 36
+`thermal` — each carrying the pad list, the device it is anchored to and its role:
+
+```
+{"name": "NET_RF_P_MZM_L0_C0", "kind": "rf_signal", "pads": ["RF_P_MZM_L0_C0"],
+ "device": "MZM_L0_C0", "role": "mzm_rf_p"}
+```
+
+The list is where a shared net belongs: a common ground tying several `rf_return` pads, or
+a daisy-chained heater bus, would be one net with several `pads`, which is why the field is
+a list and not a single name. Nothing merges today, because the build draws one pad per
+channel.
+
+What is still missing: no S-parameter or impedance for any pad, no drive or thermal model,
+and no bond pattern. `pta host-interface` reads the pads and the nets and writes the
+contract of §2.1 as `artifacts/host_interface.json`, so a host binds to names and nets in
+the GDS rather than to block ports. Anything below remains the proposed contract for the
+behaviour those pads will have; nothing here is currently simulated.
 
 | Proposed terminal | Block | Quantity | Reference |
 |---|---|---|---|

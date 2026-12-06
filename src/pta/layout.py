@@ -45,6 +45,7 @@ class LayoutResult:
     connections: list[dict[str, Any]] = field(default_factory=list)
     ports: dict[str, dict[str, Any]] = field(default_factory=dict)
     terminals: list[dict[str, Any]] = field(default_factory=list)
+    nets: list[dict[str, Any]] = field(default_factory=list)
     floorplan: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -86,6 +87,7 @@ class LayoutResult:
             "connections": self.connections,
             "ports": self.ports,
             "terminals": self.terminals,
+            "nets": self.nets,
             "warnings": self.warnings,
         }
 
@@ -249,6 +251,7 @@ def build_chip(
         result.terminals.append(
             {
                 "name": name,
+                "net": f"NET_{name}",
                 "kind": kind,
                 "role": role,
                 "anchor": anchor,
@@ -437,6 +440,23 @@ def build_chip(
         top.add_port(hybrid_ref["LO_IN"], port_name=f"COMB_LO_IN_{i}")
         top.add_port(hybrid_ref["PD_POS"], port_name=f"PD_POS_{i}")
         top.add_port(hybrid_ref["PD_NEG"], port_name=f"PD_NEG_{i}")
+
+    # -- nets ---------------------------------------------------------------
+    # One net per pad. The chip draws a single pad for each drive, return and trimmer, so the
+    # netlist's job is to say what a pad *is* electrically — which device, which side — not
+    # to merge pads. It is the list to extend when two pads come to share a net, a common
+    # ground or a daisy-chained heater bus being the obvious candidates.
+    net_kind = {"mzm_rf_p": "rf_signal", "mzm_rf_n": "rf_return"}
+    result.nets = [
+        {
+            "name": terminal["net"],
+            "kind": net_kind.get(terminal["role"], "thermal"),
+            "pads": [terminal["name"]],
+            "device": terminal["anchor"],
+            "role": terminal["role"],
+        }
+        for terminal in result.terminals
+    ]
 
     top.add_model(pf.CircuitModel(), model_name="accelerator_circuit")
 

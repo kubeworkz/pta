@@ -108,10 +108,53 @@ def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
         assert terminal["layer_xy"] == ([12, 0] if terminal["kind"] == "rf" else [10, 0])
 
 
+def test_netlist_maps_every_pad_to_the_net_of_its_device(small_cfg, pipeline_result):
+    manifest = _manifest(small_cfg)
+    nets = manifest["nets"]
+    terminals = {terminal["name"]: terminal for terminal in manifest["terminals"]}
+
+    assert len(nets) == len(terminals)
+    assert len({net["name"] for net in nets}) == len(nets)
+    kinds: dict[str, int] = {}
+    for net in nets:
+        kinds[net["kind"]] = kinds.get(net["kind"], 0) + 1
+        # One pad per net today: the build draws a single pad for every drive, return and
+        # trimmer, so a net with several pads would be a change to the mask.
+        assert len(net["pads"]) == 1
+        pad = terminals[net["pads"][0]]
+        assert net["name"] == pad["net"]
+        assert net["device"] == pad["anchor"]
+        assert net["role"] == pad["role"]
+        assert net["name"] == f"NET_{pad['name']}"
+    assert kinds == {
+        "rf_signal": small_cfg.N * small_cfg.K,
+        "rf_return": small_cfg.N * small_cfg.K,
+        "thermal": 2 * small_cfg.N * small_cfg.K + 3 * small_cfg.N,
+    }
+
+    # The contract carries the same netlist, and every channel it lists is on one of them.
+    payload = host_interface.build(small_cfg, manifest)
+    assert payload["nets"] == nets
+    assert payload["counts"]["nets"] == len(nets)
+    listed = {net["name"] for net in payload["nets"]}
+    for pair in payload["mzm_drive"]["channels"]:
+        for reference in pair["terminals"].values():
+            assert reference["net"] in listed
+    for channel in payload["heater_control"]["list"]:
+        assert channel["net"] in listed
+
+
 def test_a_manifest_without_pads_is_an_error_rather_than_a_guess(small_cfg, pipeline_result):
     manifest = dict(_manifest(small_cfg))
     manifest.pop("terminals")
     with pytest.raises(host_interface.HostInterfaceError, match="no terminals"):
+        host_interface.build(small_cfg, manifest)
+
+
+def test_a_manifest_without_nets_is_an_error_rather_than_a_guess(small_cfg, pipeline_result):
+    manifest = dict(_manifest(small_cfg))
+    manifest.pop("nets")
+    with pytest.raises(host_interface.HostInterfaceError, match="no nets"):
         host_interface.build(small_cfg, manifest)
 
 
