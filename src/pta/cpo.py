@@ -136,6 +136,7 @@ def thermal_budget(cfg: AcceleratorConfig) -> dict[str, Any]:
     centre = len(cfg.wavelengths_um) // 2
     mw_per_nm = float(variation_module.tuning_power_mw(cfg, np.ones(len(cfg.wavelengths_um)))[centre])
     reach_nm = float(cfg.trim_budget_mw) / mw_per_nm
+    ring_fsr_nm = float(variation_module.fsr_nm(cfg))
 
     nominal_c = float(cfg.temperature_k) - 273.15
     rise_k = float(cfg.optics_temperature_c) - nominal_c
@@ -148,6 +149,10 @@ def thermal_budget(cfg: AcceleratorConfig) -> dict[str, Any]:
         "nominal_temperature_c": nominal_c,
         "rise_over_nominal_k": rise_k,
         "fwhm_pm": fwhm_nm * 1e3,
+        # The reach is only single-valued while it stays inside one FSR, and the config's
+        # comment used to state that FSR as a plausible guess; it is computed here instead.
+        "ring_fsr_nm": ring_fsr_nm,
+        "reach_fraction_of_fsr": reach_nm / ring_fsr_nm,
         "shift_pm_per_k": pm_per_k,
         "linewidths_per_k": linewidths_per_k,
         "shift_at_operating_nm": rise_k * pm_per_k / 1e3,

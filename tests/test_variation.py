@@ -522,6 +522,31 @@ def test_a_missing_repo_card_says_so_in_the_source(cfg, tmp_path, monkeypatch):
     assert variation.report(cfg)["assumptions"]["source"] == card.source
 
 
+def test_the_fsr_is_computed_and_the_config_comment_quotes_it(cfg):
+    """The ring FSR is arithmetic, and the radius comment has to agree with it.
+
+    `ring_radius_um`'s comment claimed "~17 nm" for R = 12 um — 17 nm is what R = 10.3 um
+    gives — while lambda^2/(n_g*2*pi*R), with the model's own n_g, gives 14.6 nm. Parsing the
+    comment here is what stops the two drifting apart again.
+    """
+    fsr = variation.fsr_nm(cfg)
+    assert fsr == pytest.approx(
+        1.55**2 / (variation.N_GROUP * 2.0 * math.pi * cfg.ring_radius_um) * 1e3
+    )
+    assert fsr == pytest.approx(14.58, abs=0.01)
+    # Two per cent across the comb, so the centre line is the whole FSR to one decimal.
+    assert variation.fsr_nm(cfg, wavelength_um=1.535) == pytest.approx(fsr, rel=0.02)
+
+    line = next(
+        line
+        for line in CONFIG_PATH.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ring_radius_um:")
+    )
+    quoted = re.search(r"FSR ([0-9.]+) nm", line)
+    assert quoted, f"the radius comment no longer quotes an FSR: {line!r}"
+    assert float(quoted[1]) == pytest.approx(round(fsr, 1))
+
+
 def test_cli_prints_the_margin_beside_the_nominal_point(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
 

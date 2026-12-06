@@ -161,6 +161,26 @@ def fwhm_nm(cfg: AcceleratorConfig) -> np.ndarray:
     return np.asarray(cfg.wavelengths_um, dtype=float) * 1e3 / cfg.ring_q
 
 
+def fsr_nm(cfg: AcceleratorConfig, wavelength_um: float | None = None) -> float:
+    """Free spectral range of a mux ring, ``lambda**2 / (n_g * 2*pi*R)``, in nm.
+
+    ``N_GROUP`` is the same group index the detuning arithmetic here already uses, so the FSR
+    follows from the radius the floorplan draws rather than from a comment: at 1.55 um with
+    R = 12 um it is 14.58 nm. ``configs/pta.yaml`` claimed "~17 nm" for years, which is what
+    a radius of 10.3 um would give, so the figure is computed here and reported beside the
+    channel width it has to clear.
+
+    ``wavelength_um`` defaults to the centre of the comb, so the caller does not have to pick
+    a line: the FSR varies by ~2 % across the 10 nm span, far below its own slack.
+    """
+    centre = (
+        float(np.mean(np.asarray(cfg.wavelengths_um, dtype=float)))
+        if wavelength_um is None
+        else float(wavelength_um)
+    )
+    return centre**2 / (N_GROUP * 2.0 * np.pi * cfg.ring_radius_um) * 1e3
+
+
 def knob_sigmas(process: Process) -> dict[str, float]:
     """One-sigma effective-index change each physical knob contributes.
 

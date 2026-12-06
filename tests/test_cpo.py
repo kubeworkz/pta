@@ -8,7 +8,7 @@ from dataclasses import fields
 import pytest
 
 from conftest import backticked_identifiers, doc_section
-from pta import cpo, metrics
+from pta import cpo, metrics, variation
 from pta.cli import main
 from pta.config import ARTIFACTS, AcceleratorConfig
 
@@ -180,6 +180,13 @@ def test_the_trim_reach_is_the_budget_divided_by_the_shift_and_the_trim_power(cf
     )
     # A real heater cannot reach further than the assumed one.
     assert thermal["reach_k_derated"] < thermal["reach_k"]
+    # The trim is single-valued only while the reach stays inside one FSR, and both are in
+    # the payload so a doc can cite the report instead of a comment on the radius.
+    assert thermal["ring_fsr_nm"] == pytest.approx(variation.fsr_nm(cfg))
+    assert thermal["reach_fraction_of_fsr"] == pytest.approx(
+        thermal["reach_nm"] / thermal["ring_fsr_nm"]
+    )
+    assert thermal["reach_fraction_of_fsr"] < 1.0, "the reach must stay single-valued"
 
 
 def test_a_hotter_operating_point_costs_trim_power_without_moving_the_ceiling(cfg):

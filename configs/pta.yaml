@@ -59,7 +59,7 @@ taper_loss_db: 0.08         # TFLN -> SiN bilayer taper
 mux_loss_db: 0.60           # per-lane microring mux excess loss
 hybrid_excess_db: 0.20      # 3 dB coupler excess loss
 lo_boost_db: 6.0            # LO comb power relative to signal comb
-ring_radius_um: 12.0        # microring radius (FSR ~ 17 nm, clears the 10 nm comb span)
+ring_radius_um: 12.0        # microring radius (FSR 14.6 nm by lambda^2/(n_g*2*pi*R), n_g 2.186; clears the 10 nm comb span)
 ring_q: 20000.0             # loaded quality factor of the add-drop rings
 
 # --- Co-packaged optical link (CPO) ------------------------------------------
