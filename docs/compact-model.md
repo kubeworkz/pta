@@ -274,14 +274,21 @@ when one is drawn.
 
 §2 is what the chip presents optically, §2.1 what the host must drive electrically. With a
 chiplet partition the two meet through an **in-package** path instead of a fibre pigtail:
-the GPU's optical chiplet launches the signal and LO combs into the chip's edge, and the
-balanced pairs of §2.1.2 sit on the chip. That path starts at the port plane, so it is not in
-`chip_smatrix.npz`; it is optical, so it is not in `host_interface.json` either. It gets its
-own file.
+a light source on the package launches the signal and LO combs into the chip's edge, and the
+balanced pairs of §2.1.2 sit on the chip.
+
+**Only light crosses this path.** `COMB_SIG_IN_{i}_{k}` feeds `MZM_L{i}_C{k}.OPT_IN`, the
+modulator's own optical input, so the comb arrives unmodulated and the operand crosses
+separately on the twelve differential pairs of §2.1.1: no data is modulated here, and a
+GPU-side transmitter is not part of this budget. The eight `PD` ports are the reverse
+direction — light out of the hybrid, photocurrent in, on the die.
+
+That path starts at the port plane, so it is not in `chip_smatrix.npz`; it is optical, so it
+is not in `host_interface.json` either. It gets its own file.
 
 | Segment | Config key | Source |
 |---|---|---|
-| GPU optical chiplet to the package waveguide | `cpo_tx_coupling_db` | package assumption |
+| Package light source to the package waveguide | `cpo_tx_coupling_db` | package assumption |
 | In-package waveguide or fibre route, per path | `cpo_package_path_db` | package assumption |
 | Package to the chip's edge coupler | `cpo_rx_coupling_db` | package assumption |
 

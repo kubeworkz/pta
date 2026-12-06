@@ -7,6 +7,11 @@ fibre pigtail, and that path is neither in ``chip_smatrix.npz`` (which starts at
 plane) nor in ``host_interface.json`` (which is electrical). It is a loss budget and a lane
 map, so it gets its own file.
 
+Only light crosses this link. ``COMB_SIG_IN_{i}_{k}`` feeds ``MZM_L{i}_C{k}.OPT_IN``, the
+modulator's own optical input, so the comb arrives unmodulated; the operand crosses on the
+twelve differential pairs of §2.1.1 and no data is modulated in this path. The ``PD_*``
+ports are the reverse direction, light out of the hybrid into on-die detectors.
+
 Every number here is read from the configuration: the three segment losses are
 ``cpo_tx_coupling_db``, ``cpo_package_path_db`` and ``cpo_rx_coupling_db``, and the receiver
 cost comes from ``metrics.evaluate`` with the same loss handed to it as
@@ -49,7 +54,7 @@ SCHEMA = "pta-cpo-link/1"
 #: field on ``AcceleratorConfig`` and is read, never restated, so the artifact and the config
 #: cannot disagree about a segment's loss.
 _SEGMENTS = (
-    ("tx_coupling", "cpo_tx_coupling_db", "GPU optical chiplet to the package waveguide"),
+    ("tx_coupling", "cpo_tx_coupling_db", "package light source to the package waveguide"),
     ("package_path", "cpo_package_path_db", "in-package waveguide or fibre route, per path"),
     ("rx_coupling", "cpo_rx_coupling_db", "package to the chip's edge coupler"),
 )
@@ -197,9 +202,15 @@ def build(
             ],
         },
         "partition": {
-            "signal": "GPU optical chiplet (Tx) -> COMB_SIG_IN_{i}_{k}",
-            "lo": "GPU optical chiplet (Tx) -> COMB_LO_IN_{i}, one path per row",
-            "detection": "on-die balanced pairs at PD_POS_{i}/PD_NEG_{i} (§2.1.2)",
+            "carries": "light only. COMB_SIG_IN_{i}_{k} feeds MZM_L{i}_C{k}.OPT_IN, the "
+            "modulator's own optical input, so the comb arrives unmodulated; the operand "
+            "crosses on the twelve differential pairs of §2.1.1 and no data is modulated "
+            "in this path",
+            "signal": "package light source -> COMB_SIG_IN_{i}_{k}, CW, one path per "
+            "(lane, line)",
+            "lo": "package light source -> COMB_LO_IN_{i}, CW, one path per row",
+            "detection": "on-die balanced pairs at PD_POS_{i}/PD_NEG_{i} (§2.1.2): light "
+            "out, photocurrent in, so there is no return optical path",
             "return_path": None,
         },
         "counts": {
@@ -267,11 +278,12 @@ def build(
                 "the same one-way loss again and the return path is not in this budget",
             },
             {
-                "parameter": "gpu_chiplet_tx",
+                "parameter": "host_light_source",
                 "section": "2.2",
                 "value": None,
-                "reason": "no transmitter chiplet is specified: ring or MZM, lane count, "
-                "per-lane rate and WDM grid are the host's to state",
+                "reason": "no light source is specified: the laser, its per-line power and "
+                "its WDM grid are the host's to state. No data crosses this path, so a "
+                "transmitter chiplet is not part of this budget",
             },
             {
                 "parameter": "connector",

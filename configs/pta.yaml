@@ -66,7 +66,7 @@ ring_q: 20000.0             # loaded quality factor of the add-drop rings
 # One-way loss of each segment of the in-package path from the host GPU's optical chiplet
 # to this chip's ports. Package assumptions, not measured links: no connector, fibre array
 # or chiplet has been built, and `pta cpo` records each one with source:assumption.
-cpo_tx_coupling_db: 1.5     # GPU optical chiplet -> package waveguide
+cpo_tx_coupling_db: 1.5     # package light source -> package waveguide
 cpo_package_path_db: 0.6    # in-package waveguide/fibre route, per path
 cpo_rx_coupling_db: 1.2     # package -> PTA edge coupler
 

@@ -135,7 +135,7 @@ class AcceleratorConfig:
     # chiplet and this chip's ports, in dB. These are package assumptions, not measured
     # links: no connector, fibre array or chiplet has been built, so `pta cpo` records each
     # one with source:assumption instead of presenting them as a chosen part.
-    cpo_tx_coupling_db: float = 1.5  # GPU optical chiplet -> package waveguide
+    cpo_tx_coupling_db: float = 1.5  # package light source -> package waveguide
     cpo_package_path_db: float = 0.6  # in-package waveguide/fibre route, per path
     cpo_rx_coupling_db: float = 1.2  # package -> PTA edge coupler
 

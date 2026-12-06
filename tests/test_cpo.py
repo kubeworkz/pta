@@ -34,6 +34,12 @@ def test_the_plan_covers_every_optical_port_of_the_contract(cfg):
 
     assert len(names) == len(set(names)) == 24
     assert names == _port_names(cfg)
+    # COMB_SIG_IN feeds the modulator's optical input: the lane carries CW comb, and the
+    # operand never crosses this link.
+    assert {lane["block_port"] for lane in payload["lanes"]["tx"]} == {
+        f"MZM_L{i}_C{k}.OPT_IN" for i in range(cfg.N) for k in range(cfg.K)
+    }
+    assert "MZM" in payload["partition"]["carries"]
     assert payload["counts"] == {
         "N": cfg.N,
         "K": cfg.K,
@@ -133,7 +139,7 @@ def test_export_checks_the_ports_when_a_manifest_is_given(cfg, tmp_path):
     assert payload["provenance"]["ports_verified"] is True
     assert {row["parameter"] for row in payload["tbd"]} == {
         "detector_location",
-        "gpu_chiplet_tx",
+        "host_light_source",
         "connector",
         "package_thermal",
     }

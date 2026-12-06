@@ -541,7 +541,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         receiver = payload["receiver"]
         print(f"  {path}")
         print(
-            f"\n  cpo link        {counts['tx_lanes']} Tx lanes, {counts['lo_lanes']} LO lanes,"
+            f"\n  cpo link        {counts['tx_lanes']} signal lanes, {counts['lo_lanes']} LO lanes,"
             f" {counts['rx_pairs']} PD pairs | {budget['one_way_loss_db']:.2f} dB one-way"
         )
         print(
