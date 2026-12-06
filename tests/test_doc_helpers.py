@@ -12,9 +12,11 @@ parameters.
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 
-from conftest import backticked, backticked_identifiers, doc_section
+from conftest import ROOT, backticked, backticked_identifiers, doc_section
 
 DOC = """# Top
 
@@ -87,6 +89,54 @@ def test_one_line_collapses_the_wrapping(doc):
     assert "\n" in wrapped and "\n" not in flat
     assert "sub body ### 1.2 Sub two second sub body" in flat
     assert flat.split() == wrapped.split(), "collapsing may reflow, not reword"
+
+
+def _compiles_a_span_parser(node: ast.AST) -> bool:
+    """Whether ``node`` is an ``re.compile`` that captures arbitrary backticked content.
+
+    A guard may still quote the doc (``r"`trim_budget_mw` | …"``) or capture a fixed
+    alternation between backticks — those are matchers for one sentence. What lives in
+    conftest is the generic parser, and that is what has a capture of *any* span: ``([^`]+)``
+    or a character class straight after the opening backtick.
+    """
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return False
+    if node.func.attr != "compile" or not isinstance(node.func.value, ast.Name):
+        return False
+    if node.func.value.id != "re":
+        return False
+    return any(
+        isinstance(argument, ast.Constant)
+        and isinstance(argument.value, str)
+        and ("([^`]" in argument.value or "`([a-z" in argument.value)
+        for argument in node.args
+    )
+
+
+def test_no_test_module_rebuilds_the_shared_doc_helpers():
+    """One slicer and one set of span parsers, in conftest, for every doc guard.
+
+    The copies had already diverged once (a ``##``-bounded slice swallowed §5.7's
+    neighbours), so a module that defines its own heading slicer or compiles its own
+    backticked-span regex is a regression here rather than a local convenience.
+    """
+    offenders = []
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and any(
+                argument.arg == "heading" for argument in node.args.args
+            ):
+                offenders.append(
+                    f"{path.name}:{node.lineno} defines {node.name}(heading, ...) instead of "
+                    "importing doc_section"
+                )
+            if _compiles_a_span_parser(node):
+                offenders.append(
+                    f"{path.name}:{getattr(node, 'lineno', '?')} compiles a backticked-span "
+                    "regex instead of importing backticked / backticked_identifiers"
+                )
+    assert not offenders, "doc helpers were re-implemented:\n" + "\n".join(offenders)
 
 
 def test_a_missing_heading_names_the_document_and_the_heading(doc):
