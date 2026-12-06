@@ -439,6 +439,39 @@ def test_the_absences_the_reasons_lean_on_are_still_absences(small_cfg, pipeline
     )
 
 
+@pytest.mark.parametrize(
+    ("sentence", "patterns", "expected"),
+    [
+        # An affirmative claim is what these tables exist to catch.
+        ("a drawn photodiode sets C_j", _AFFIRMATIVE_DETECTOR_CLAIMS, ["drawn photodiode"]),
+        # Denied before the claim or inside it, the sentence says what the file says.
+        ("no photodiode is drawn; the pad is a name only", _AFFIRMATIVE_DETECTOR_CLAIMS, []),
+        ("the absorber is not drawn", _AFFIRMATIVE_DETECTOR_CLAIMS, []),
+        ("the pads are not missing, they are drawn", _MISSING_PAD_CLAIMS, []),
+        # Quoting the claim does not turn it into something the reason is reporting.
+        (
+            "`diode is drawn` is the sentence this row must not contain",
+            _AFFIRMATIVE_DETECTOR_CLAIMS,
+            ["diode is drawn"],
+        ),
+        ("the pads are missing", _MISSING_PAD_CLAIMS, ["pads are missing"]),
+        (
+            "skew is modelled per pair",
+            tuple(re.compile(p, re.I) for p in _MODEL_ABSENT_CLAIMS["pair_skew"]),
+            ["skew is modelled"],
+        ),
+    ],
+)
+def test_contradicted_claims_reads_assertion_not_vocabulary(sentence, patterns, expected):
+    """The claim tables are only as good as the matcher under them, so the matcher is tested.
+
+    The reasons in the file are all truthful today, which means a pattern that stopped matching
+    — or a negator that stopped skipping — would show up as nothing at all. These sentences pin
+    both directions on text written for the purpose.
+    """
+    assert _contradicted_claims(sentence, patterns) == expected
+
+
 def test_export_writes_the_file_and_the_cli_reads_it_back(small_cfg, pipeline_result, capsys):
     path = host_interface.export(small_cfg)
     assert path == small_cfg.path("host_interface")
