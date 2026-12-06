@@ -132,9 +132,15 @@ def build(
                     "name": port,
                     "lane": i,
                     "sign": "positive" if sign == "POS" else "negative",
-                    # Photodiodes are read optically; §6 proposes no pad for them.
+                    # Photodiodes are read optically, and no diode is drawn, so the channel is
+                    # the port. The pad that will carry its photocurrent is reserved by name
+                    # only: `drawn: false` means no metal exists in pta_chip.gds yet, so a
+                    # host must not expect a rectangle to bond to.
                     "optical_port": port,
                     "center_um": [float(value) for value in optical_ports[port]["center"]],
+                    "planned_terminals": [
+                        {"name": port, "layer": "rf_metal", "drawn": False},
+                    ],
                 }
             )
 
@@ -172,8 +178,11 @@ def build(
             "netlist": None,
             "notes": [
                 "the pads named here are drawn (RF on layer 12/0, heaters on 10/0) but "
-                "there is no netlist, no S-parameter and no measured pad impedance; §6 of "
+                "there is no S-parameter and no measured pad impedance; §6 of "
                 "docs/compact-model.md is the contract for them",
+                "each detector channel's planned_terminals are names reserved for the "
+                "photodiode pads with drawn:false: no diode is drawn, so there is no "
+                "detector metal on the die and a host reading this binds to nothing there",
                 "chip_smatrix.npz is optical only (P optical ports), so this file is the "
                 "only electrical description of the chip",
                 "every value is read from the configuration or the layout manifest, or is "

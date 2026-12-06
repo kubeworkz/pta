@@ -138,6 +138,7 @@ counterpart in the tree.
 | Parameter | Value | Where |
 |---|---|---|
 | Optical ports | 8: `PD_POS_{i}` and `PD_NEG_{i}`, `i = 0..N−1`, 12 µm pitch | §2, §5.4 |
+| Detector pads | **None drawn** — `PD_POS_{i}`/`PD_NEG_{i}` are reserved names (`planned_terminals`, `drawn: false`) until a photodiode exists; reserve the die area on `(12,0)` below each hybrid | §6 |
 | Pairs | 4, one per lane, read differentially | §4 |
 | Photocurrent | `y = R(\|E_pos\|² − \|E_neg\|²) = 2R·Re(E_sig·E_LO*)` | §4 |
 | Responsivity | 0.85 A/W | `configs/pta.yaml` |
@@ -456,7 +457,7 @@ The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR
 
 ---
 
-## 6. Electrical and thermal terminals — **pads drawn, no netlist**
+## 6. Electrical and thermal terminals — **pads and nets drawn, no circuit**
 
 The pads exist; the electrical model does not. `layout.build_chip` draws one pad per channel
 on the layer its device already uses — RF metal `(12,0)` for the MZM electrodes, TiN
@@ -487,6 +488,16 @@ The list is where a shared net belongs: a common ground tying several `rf_return
 a daisy-chained heater bus, would be one net with several `pads`, which is why the field is
 a list and not a single name. Nothing merges today, because the build draws one pad per
 channel.
+
+**Detector pads — reserved, not drawn.** The balanced pair's pads are the one terminal the
+GDS does not carry. The hybrid's `PD_POS`/`PD_NEG` are optical ports and no photodiode is
+drawn, so there is no device metal for a lead to start in; a pad there would be a bond
+target with nothing under it, on a die whose detector would still be the host's. So
+`pta host-interface` reserves the names instead: each `detection.channels` entry lists
+`planned_terminals` with `drawn: false`, which says a `PD_POS_{i}`/`PD_NEG_{i}` pad is
+expected on `(12,0)` and does not exist yet. Drawing bare metal now would spend eight
+openings on a placeholder; it arrives with the diode, and with it the `photocurrent` net
+kind the netlist would then carry.
 
 What is still missing: no S-parameter or impedance for any pad, no drive or thermal model,
 and no bond pattern. `pta host-interface` reads the pads and the nets and writes the

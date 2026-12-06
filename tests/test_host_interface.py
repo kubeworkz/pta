@@ -54,12 +54,17 @@ def test_every_channel_names_a_pad_or_port_the_layout_has(small_cfg, pipeline_re
         assert pair["center_um"] == pytest.approx(pads[f"RF_P_{name}"]["center_um"])
         assert pair["wavelength_nm"] == pytest.approx(small_cfg.wavelengths_um[pair["line"]] * 1000)
 
-    # Photodiodes are read optically: §6 proposes no pad for them, so they stay ports.
+    # Photodiodes are read optically and no diode is drawn, so the channel is the port and
+    # its pad is reserved by name only: drawn:false means there is no metal to bind to.
     detectors = payload["detection"]["channels"]
     assert len(detectors) == 2 * small_cfg.N
     for detector in detectors:
         assert detector["optical_port"] == detector["name"]
         assert detector["center_um"] == pytest.approx(manifest["ports"][detector["name"]]["center"])
+        assert detector["planned_terminals"] == [
+            {"name": detector["name"], "layer": "rf_metal", "drawn": False}
+        ]
+        assert detector["name"] not in pads, "a reserved pad must not be in the manifest"
 
     for channel in payload["heater_control"]["list"]:
         assert channel["name"] in pads, "every heater channel must name a drawn pad"
