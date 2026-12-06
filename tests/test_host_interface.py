@@ -263,6 +263,93 @@ def test_section_2_1_2_asks_the_detector_rows_the_file_emits(small_cfg, pipeline
     assert "None drawn" in section and "drawn: false" in section
 
 
+#: Affirmative claims about a detector — a subject and the verb that would put it on the die.
+#: The guard flags these; it never requires a reason to contain any particular word, so
+#: "nothing on the die provides it" and "no diode geometry" both pass.
+_AFFIRMATIVE_DETECTOR_CLAIMS = (
+    re.compile(
+        r"\b(?:diode|photodiode|absorber|detector pad|detector device)\b[^.;]{0,40}?"
+        r"\b(?:is|are|was|were)?\s*(?:drawn|present|fabricated|exists?|laid out|built)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:drawn|present|fabricated|laid out|built)\b\s+(?:\w+\s+){0,2}?"
+        r"(?:diode|photodiode|absorber|detector pad)\b",
+        re.I,
+    ),
+    re.compile(r"\b(?:reverse|dc)\s+bias\b[^.;]{0,30}?\b(?:applied|set|held|swept)\b", re.I),
+)
+
+#: The mirror for the heater rows: the pads are drawn, so a reason may not report them absent.
+_MISSING_PAD_CLAIMS = (
+    re.compile(r"\bpads?\b[^.;]{0,25}?\b(?:missing|absent|not drawn)\b", re.I),
+    re.compile(r"\b(?:no|without)\s+pads?\b", re.I),
+)
+
+#: A claim only counts when its clause asserts it. "The absorber is not drawn" is what the
+#: file says; without this the subject-verb matcher would read it as the opposite.
+_NEGATORS = re.compile(r"\b(?:no|not|never|none|nothing|without|nor|cannot)\b|\w+n't\b", re.I)
+
+
+def _contradicted_claims(reason: str, patterns: tuple[re.Pattern[str], ...]) -> list[str]:
+    """The claims in ``reason`` that are asserted rather than denied."""
+    found = []
+    for pattern in patterns:
+        for match in pattern.finditer(reason):
+            clause_start = max(
+                reason.rfind(";", 0, match.start()), reason.rfind(". ", 0, match.start())
+            )
+            if _NEGATORS.search(reason[clause_start + 1 : match.end()]):
+                continue
+            found.append(match.group(0))
+    return found
+
+
+def test_every_tbd_reason_still_describes_this_file(small_cfg, pipeline_result):
+    """A reason is a claim about the build, so only the claims the build contradicts are flagged.
+
+    The wording is the reason's own business — "no diode geometry" and "nothing on the die
+    provides it" are equally true. What is checked is that no reason asserts what the payload
+    denies: a drawn diode for a channel whose pad is a name only, or missing pads where the
+    layout draws them. A quoted number is compared with the value the file carries.
+    """
+    manifest = _manifest(small_cfg)
+    payload = host_interface.build(small_cfg, manifest)
+    rows = {row["parameter"]: row["reason"] for row in payload["tbd"]}
+    detection = payload["detection"]
+
+    # The facts the reasons have to agree with: no diode, and drawn heater pads.
+    assert not [
+        terminal["name"] for terminal in manifest["terminals"] if terminal["name"].startswith("PD_")
+    ]
+    drawn = [
+        terminal["drawn"]
+        for channel in detection["channels"]
+        for terminal in channel["planned_terminals"]
+    ]
+    assert drawn and not any(drawn)
+    assert payload["heater_control"]["channels"] == payload["counts"]["heater_channels"] > 0
+
+    for name in _DETECTOR_ROWS:
+        claims = _contradicted_claims(rows[name], _AFFIRMATIVE_DETECTOR_CLAIMS)
+        assert not claims, f"{name} asserts {claims} but no detector is drawn: {rows[name]!r}"
+
+    for name in ("heater_settling", "heater_drive", "heater_bus"):
+        claims = _contradicted_claims(rows[name], _MISSING_PAD_CLAIMS)
+        assert not claims, f"{name} reports drawn pads as missing {claims}: {rows[name]!r}"
+
+    # A quoted number is a claim about the file: compare it with the value the file carries.
+    quoted = re.search(r"([\d.]+) A/W", rows["responsivity_source"])
+    assert quoted, f"responsivity_source no longer quotes a responsivity: {rows['responsivity_source']!r}"
+    assert float(quoted[1]) == pytest.approx(detection["responsivity_a_per_w"])
+
+    factor = re.search(r"([\d.]+)·symbol_rate", rows["junction_capacitance"])
+    assert factor, "junction_capacitance no longer names the factor of symbol_rate it assumes"
+    assert float(factor[1]) * detection["adc_rate_gs_s"] == pytest.approx(
+        detection["detector_bandwidth_ghz"]
+    )
+
+
 def test_export_writes_the_file_and_the_cli_reads_it_back(small_cfg, pipeline_result, capsys):
     path = host_interface.export(small_cfg)
     assert path == small_cfg.path("host_interface")
