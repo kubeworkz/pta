@@ -996,7 +996,7 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
 _SECTION_10 = "## 10. Change rules"
 _SECTION_5 = "## 5. Per-block parameter set and evaluation points"
 
-#: §5 names five things that are not `AcceleratorConfig` fields, and nine words that are not
+#: §5 names some things that are not `AcceleratorConfig` fields, and some words that are not
 #: parameters at all. Both lists are asserted to still be in §5, so a name cannot quietly move
 #: from one bucket to the other; a parameter renamed in the config fails here and in the two
 #: tests below. Declared rather than derived, because nothing in the config records that
@@ -1159,7 +1159,7 @@ def test_the_change_rules_parameter_rule_is_the_config_and_section_5(cfg):
 
     Checked here: `configs/pta.yaml` and the dataclass have the same keys, so a field added
     with a default and no YAML line (or a YAML key with no field) fails; every parameter §5
-    names is a field of `AcceleratorConfig`, with the five names that are not declared; and
+    names is a field of `AcceleratorConfig`, with the non-config names declared; and
     every §5 row whose field carries its unit in its name reports that unit, which is how the
     table's `Unit` column is held to the field it documents rather than to itself.
 
@@ -1169,8 +1169,8 @@ def test_the_change_rules_parameter_rule_is_the_config_and_section_5(cfg):
     unit-in-name half of the rule is only partly true of the shipped config — `wg_width`,
     `v_pi_l`, `port_pitch`, `laser_mw_per_line`, `responsivity`, `ring_q`, `alpha_scale` and
     `laser_wpe` state their unit in §5's `Unit` column without one in the name. Those rows are
-    skipped rather than asserted, so the guard covers the fifteen parameters that do follow
-    the convention.
+    skipped rather than asserted, so the guard covers the parameters that do follow the
+    convention and is silent on the ones that do not.
     """
     fields_ = {field.name for field in dataclasses.fields(AcceleratorConfig)}
     yaml_keys = set(yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {})
