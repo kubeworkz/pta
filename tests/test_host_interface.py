@@ -10,7 +10,7 @@ import re
 import pytest
 
 from conftest import backticked_identifiers, doc_section
-from pta import host_interface, metrics
+from pta import host_interface, metrics, variation
 from pta.cli import main
 
 #: The checklist that closes the contract. Its `Row` column is what ties a question to the
@@ -437,6 +437,144 @@ def test_the_absences_the_reasons_lean_on_are_still_absences(small_cfg, pipeline
     assert "electrical_pj_per_symbol" in section_7, (
         "§7 no longer names the combined term the charge is applied to"
     )
+
+
+#: The subsections whose prose quotes the build's figures next to the JSON rows that carry
+#: them. §2.1.5 quotes no figure today — its prose is all section pointers — but it is where
+#: a host-side number would be added, so it is guarded before one appears.
+_FIGURE_SECTIONS = (
+    "### 2.1.2 Detection",
+    "### 2.1.3 Trimmer control",
+    "### 2.1.5 What this section deliberately leaves open",
+)
+
+_FIGURE = re.compile(r"(?<![\w.])[-−+]?\d+(?:\.\d+)?(?![\w.])")
+#: The unit a figure is quoted in, keyed by the token that follows it. A unit not listed
+#: leaves the number bare (a count or a factor), and is checked against the payload's fields.
+_FIGURE_UNITS = {
+    "a/w": "A/W",
+    "db": "dB",
+    "db/hz": "dB/Hz",
+    "ghz": "GHz",
+    "gs/s": "GS/s",
+    "pa/√hz": "pA/√Hz",
+    "pj/symbol": "pJ/symbol",
+    "mw": "mW",
+    "w": "W",
+    "%": "%",
+    "bit": "bit",
+    "µm": "µm",
+}
+
+
+def _numbers(value: object) -> set[float]:
+    """Every number a JSON-shaped value carries, plus the length of every list in it."""
+    if value is None or isinstance(value, bool):
+        return set()
+    if isinstance(value, (int, float)):
+        return {float(value)}
+    if isinstance(value, dict):
+        found: set[float] = set()
+        for item in value.values():
+            found |= _numbers(item)
+        return found
+    if isinstance(value, (list, tuple)):
+        found = {float(len(value))}
+        for item in value:
+            found |= _numbers(item)
+        return found
+    return set()
+
+
+def _quoted_figures(section: str) -> list[tuple[str, float, str | None]]:
+    """Every number the section quotes, with the unit it is quoted in (``None`` if bare).
+
+    Section pointers are dropped first: ``§2.1.2`` is a reference, not a figure. The unit is
+    the token after the number, so ``18.75 GHz`` is a GHz figure and ``0.75·symbol_rate`` is
+    a bare factor.
+    """
+    text = re.sub(r"§[\d.]+", " ", section)
+    figures = []
+    for match in _FIGURE.finditer(text):
+        token = match.group(0).replace("−", "-").replace("+", "")
+        rest = text[match.end() : match.end() + 12].lstrip()
+        word = re.split(r"[\s|,;)]", rest, maxsplit=1)[0] if rest else ""
+        figures.append((token, abs(float(token)), _FIGURE_UNITS.get(word.lower().lstrip("-"))))
+    return figures
+
+
+def test_the_figures_section_2_1_quotes_are_the_builds(small_cfg, cfg, pipeline_result):
+    """Every figure §2.1.2, §2.1.3 and §2.1.5 quote has to come from the build.
+
+    A figure is not checked by its row agreeing with itself: the payload, the config and the
+    power table are read for the numbers they hold in the unit the prose quotes, so an edit
+    that turns 18.75 GHz into 19.75 GHz, or 90 mW into 95 mW, fails here rather than reading
+    as plausible. Counts are the golden build's, taken from ``cfg``'s dimensions, because the
+    sections describe the 4x3 chip while the test build is 2x2.
+    """
+    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    detection = payload["detection"]
+    report = metrics.evaluate(cfg, variation=False)
+    process = variation.load_process()
+
+    # The conversion charge is one term in the payload but two shares in the prose. §7 makes
+    # the split, so it is read there and the split has to add up to the charge the model applies.
+    section_7 = doc_section("## 7. What is deliberately absent", one_line=True)
+    shares = [float(value) for value in re.findall(r"([\d.]+)\s+(?:DAC|ADC)\b", section_7)]
+    assert len(shares) == 2, f"§7 no longer prices the DAC and ADC shares separately: {shares}"
+    assert sum(shares) == pytest.approx(detection["conversion_pj_per_symbol"]), (
+        f"§7's shares {shares} do not add up to the conversion charge"
+    )
+
+    heaters = 2 * cfg.N * cfg.K + 3 * cfg.N
+    known = {
+        "A/W": [detection["responsivity_a_per_w"]],
+        "dB": [detection["cmrr_db"], detection["lo_boost_db"]],
+        "dB/Hz": [detection["rin_db_hz"]],
+        "GHz": [detection["detector_bandwidth_ghz"]],
+        "GS/s": [detection["adc_rate_gs_s"]],
+        "pA/√Hz": [detection["tia_noise_pa_sqrt_hz"]],
+        "mW": [
+            payload["heater_control"]["budget_mw"],
+            report["power_w"]["thermal_tuning"] * 1e3,
+            cfg.trim_budget_mw * heaters,
+        ],
+        "W": [report["power_w"]["thermal_tuning"]],
+        "%": [100.0 * process.tolerance.heater_efficiency],
+        "bit": [round(report["enob_bits"], 2)],
+        "µm": [cfg.ring_radius_um, cfg.mod_length_um, cfg.fiber_pitch, cfg.port_pitch],
+        "pJ/symbol": shares,
+    }
+
+    # Dimensions the prose counts with, and the bare figures a payload or the power table holds.
+    bare = (
+        _numbers(payload)
+        | _numbers(report)
+        | {
+            float(cfg.N),
+            float(cfg.K),
+            float(2 * cfg.N),
+            float(cfg.N * cfg.K),
+            float(cfg.N * (cfg.K + 2)),
+            float(heaters),
+            detection["detector_bandwidth_ghz"] / detection["adc_rate_gs_s"],  # the 0.75 factor
+            0.0,
+            1.0,  # index ranges (`i = 0..N−1`) and layer coordinates
+        }
+    )
+
+    quoted = 0
+    for heading in _FIGURE_SECTIONS:
+        for token, value, unit in _quoted_figures(doc_section(heading)):
+            quoted += 1
+            if unit is None:
+                assert value in bare, f"{heading} quotes {token!r}, which no field carries"
+                continue
+            candidates = [abs(candidate) for candidate in known[unit]]
+            assert any(abs(value - candidate) < 1e-9 for candidate in candidates), (
+                f"{heading} quotes {token} {unit}; the build's {unit} values are {candidates}"
+            )
+    assert quoted >= 20, f"the scanner found only {quoted} figures; the sections moved"
 
 
 @pytest.mark.parametrize(
