@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from conftest import DOCS
 from pta import io, layout
 from pta.cli import main
 from pta.config import load_config
@@ -59,6 +61,95 @@ def test_heater_count_matches_the_drawn_heaters(pipeline_result, small_cfg):
     routes = small_cfg.N * (small_cfg.K + 2)
     assert pipeline_result.metrics["heater_count"] == rings + lo_arms + routes
     assert len(merged) == rings + lo_arms + routes
+
+
+#: §6's pad table — the pad patterns in the first cell and the count in the second — and the
+#: two prose figures around it: the merged layer-(10,0) components and the nets per kind.
+_TERMINALS = "## 6. Electrical and thermal terminals"
+_PAD_ROW = re.compile(r"^\|\s*(?P<names>[^|]+?)\s*\|\s*(?P<count>\d+)[^|]*\|")
+_PAD_NAME = re.compile(r"`([^`]+)`")
+_MERGED = re.compile(r"\((\d+) merged layer-")
+_NET_COUNT = re.compile(r"(?P<count>\d+)\s+`(?P<kind>rf_signal|rf_return|thermal)`")
+
+
+def _section(heading: str) -> str:
+    """The body of one `##` section of the compact model, without the next section."""
+    text = (DOCS / "compact-model.md").read_text(encoding="utf-8")
+    start = text.index(heading)
+    end = text.find("\n## ", start)
+    return text[start:] if end < 0 else text[start:end]
+
+
+#: The pad families §6's table names, and the count each must hold for a build of that
+#: configuration. The formula is checked against a real manifest before it is applied to the
+#: table, so a count here cannot be a number the build would not produce.
+_PAD_FAMILIES: dict[str, tuple[str, object]] = {
+    "RF_": ("RF_", lambda c: 2 * c.N * c.K),
+    "HEAT_RING_": ("HEAT_RING_", lambda c: c.N * c.K),
+    "HEAT_LO_": ("HEAT_LO_", lambda c: c.N),
+    "HEAT_ROUTE_": ("HEAT_ROUTE_", lambda c: c.N * (c.K + 2)),
+}
+
+
+def _family(patterns: list[str]) -> tuple[str, object]:
+    """Which family a §6 row describes, from the pad names in its first column."""
+    for pattern in patterns:
+        for prefix, family in _PAD_FAMILIES.items():
+            if pattern.startswith(prefix):
+                return family
+    raise AssertionError(f"§6 names pads of no known family: {patterns}")
+
+
+def test_section_6_counts_the_pads_and_nets_the_build_produces(cfg, small_cfg, pipeline_result):
+    """§6 is where the pad and net counts are written; they have to be the build's counts.
+
+    The counts are tied to the build twice. The formula for each pad family is first checked
+    against the small fixture's manifest, by counting the names that carry its prefix — so it
+    is the layout's own rule rather than one written here. The number §6 quotes is then that
+    formula applied to the shipped configuration, which is the build the table describes; and
+    the rows must still sum to the terminals that build would have.
+    """
+    manifest = json.loads(pipeline_result.artifacts["layout"].read_text())
+    names = [terminal["name"] for terminal in manifest["terminals"]]
+    kinds = [net["kind"] for net in manifest["nets"]]
+    assert len(names) == len(kinds), "the build draws one net per pad"
+    section = _section(_TERMINALS)
+
+    rows = [match for line in section.splitlines() if (match := _PAD_ROW.match(line))]
+    assert rows, "§6 no longer has a pad table with a count column"
+    quoted_total = 0
+    for row in rows:
+        patterns = _PAD_NAME.findall(row.group("names"))
+        assert patterns, f"§6 row names no pad: {row.group(0)!r}"
+        quoted = int(row.group("count"))
+        prefix, formula = _family(patterns)
+        # The build's own count of that family, on the fixture's configuration.
+        assert sum(name.startswith(prefix) for name in names) == formula(small_cfg), (
+            f"the manifest does not draw {prefix} as {formula(small_cfg)}"
+        )
+        # The number §6 quotes, on the configuration the table describes.
+        assert quoted == formula(cfg), f"§6 says {quoted} {prefix} pads, not {formula(cfg)}"
+        quoted_total += quoted
+    expected_total = sum(formula(cfg) for _, formula in _PAD_FAMILIES.values())
+    assert quoted_total == expected_total, f"§6's rows sum to {quoted_total}, not {expected_total}"
+
+    assert kinds.count("rf_signal") == small_cfg.N * small_cfg.K
+    assert kinds.count("rf_return") == small_cfg.N * small_cfg.K
+    assert kinds.count("thermal") == 2 * small_cfg.N * small_cfg.K + 3 * small_cfg.N
+    assert len(kinds) == len(set(names)), "a pad must not carry two nets"
+    quoted_kinds = {match["kind"]: int(match["count"]) for match in _NET_COUNT.finditer(section)}
+    assert quoted_kinds, "§6 no longer quotes the nets per kind"
+    assert quoted_kinds == {
+        "rf_signal": cfg.N * cfg.K,
+        "rf_return": cfg.N * cfg.K,
+        "thermal": 2 * cfg.N * cfg.K + 3 * cfg.N,
+    }, f"§6 quotes {quoted_kinds} nets"
+
+    merged = _MERGED.search(section)
+    assert merged is not None, "§6 no longer quotes the merged layer-(10,0) component count"
+    assert int(merged.group(1)) == quoted_kinds["thermal"], (
+        "the merged count must be the heater pads"
+    )
 
 
 def test_chip_smatrix_is_reciprocal(pipeline_result, small_cfg):
