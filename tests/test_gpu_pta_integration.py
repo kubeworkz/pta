@@ -49,6 +49,10 @@ _SECTION_5 = "## 5. What to change in the repo next"
 #: and the CMOS-swingable end.
 _LENGTHS_MM = (5.0, 10.0, 20.0)
 
+#: §4's tail case: a hot GPU, a scenario rather than a model field, so the rise is measured
+#: from the same nominal the table uses instead of a second reference temperature.
+_GPU_TAIL_C = 90.0
+
 _ROW = re.compile(r"^\|(?P<cells>.*)\|\s*$")
 
 
@@ -392,9 +396,18 @@ def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
     thermal = cpo.build(cfg)["thermal"]
     m = metrics.evaluate(cfg, variation=False)
 
-    # The shift at the operating point, and the walk of a 65 K GPU against a 25 °C reference.
+    # The shift at the operating point, and the walk of a 65 K excursion across the comb.
     assert f"{thermal['shift_at_operating_nm']:.3f} nm" in prose
     assert f"{65.0 * thermal['shift_pm_per_k'] / 1e3:.2f} nm" in prose
+
+    # The 90 °C tail case, measured from the model's nominal: the same datum as the table's
+    # 38.1 K, so the section no longer quotes a colder reference the model does not use.
+    tail_rise_k = _GPU_TAIL_C - thermal["nominal_temperature_c"]
+    assert (
+        f"A GPU at {_GPU_TAIL_C:.0f} °C against the model's "
+        f"{thermal['nominal_temperature_c']:.2f} °C nominal is a {tail_rise_k:.0f} K rise"
+        in prose
+    )
 
     # The reach against one FSR, which is what keeps the trim single-valued.
     assert f"{thermal['ring_fsr_nm']:.1f} nm FSR" in prose

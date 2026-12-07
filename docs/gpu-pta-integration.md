@@ -119,7 +119,7 @@ the repo now carries that as a named divisor rather than a range:
 rosy one so the ceiling cannot be quoted alone. At the 65 °C operating point — 38.1 K over
 the 26.85 °C nominal — the shift is 0.406 nm, the trim 0.139 mW per mux ring, the reach
 68.5 K and the headroom 1.80×, against 685 K and 18× at the assumed heater. A GPU at 90 °C
-against a 25 °C optics reference is a ~65 K rise: inside 68.5 K, but only just, and the
+against the model's 26.85 °C nominal is a 63 K rise: inside 68.5 K, but only just, and the
 margin is entirely an unmeasured heater efficiency. The route-trimmer arithmetic in §2.1.3
 (36 trimmers × 2.5 mW) would also have to be rescaled by the same factor, which changes the
 90 mW thermal line in the power table.
