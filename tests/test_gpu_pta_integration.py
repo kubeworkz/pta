@@ -850,16 +850,19 @@ def test_the_block_statuses_section_11_quotes_are_the_manifests(small_cfg, pipel
     )
 
 
-#: The defect entries `drc.check_gds` returns, and the words the two rows may use for one.
+#: The defect entries `drc.check_gds` returns, and the regex a row has to name one with.
 #: The rows are prose, so the vocabulary is declared: a key renamed in `drc.py` fails here
-#: rather than leaving both rows describing a report that no longer has that entry.
+#: rather than leaving both rows describing a report that no longer has that entry. Matched
+#: on word boundaries, so a compound that merely contains an entry's word is not that entry:
+#: §11's "declared-joint spacing" describes the joint rule without naming the spacing check,
+#: and a row has to say `cross-reference spacing`, as the report and `drc.py` do, to list it.
 _REPORT_ENTRIES = {
-    "width": ("width",),
-    "gap": ("gap",),
-    "spacing": ("cross-reference spacing", "spacing"),
-    "opening": ("opening",),
-    "shorts": ("shorts",),
-    "connectivity": ("connectivity",),
+    "width": r"\bwidth\b",
+    "gap": r"\bgap\b",
+    "spacing": r"\bcross-reference\s+spacing\b",
+    "opening": r"\bopening\b",
+    "shorts": r"\bshorts\b",
+    "connectivity": r"\bconnectivity\b",
 }
 
 #: The two rows that say what the DRC reports contain: README's artifact table (every entry)
@@ -896,13 +899,16 @@ def test_the_drc_report_rows_name_entries_the_report_returns(small_cfg, pipeline
 
     A row is prose, so nothing tied its words to `drc.check_gds`'s return value: a check could
     stop being mentioned while the report still carried it, which is how `shorts` — the entry
-    the crossing verdict rests on — went unlisted in both rows. Each cell is read and every
-    entry it names has to be one of the report's own keys, and each row has to keep naming the
-    entries it promises today, `shorts` included.
+    the crossing verdict rests on — went unlisted in both rows. Each cell is read and has to
+    keep naming the entries it promises today, `shorts` included, each in the report's own
+    words: `cross-reference spacing`, not a compound such as "declared-joint spacing" that
+    mentions the joint rule without naming the spacing entry the report carries.
 
     The report is the freeform one, which runs every rule and so returns all six entries; the
     chip report adds none the core report lacks. A row that invents a seventh check is not
-    caught here — only a row that drops an entry, or names one the check no longer returns.
+    caught here — only a row that drops an entry: an entry `check_gds` no longer returns is
+    caught one assert above, on the keys, before either row is read, so the loop below reads
+    the cells against a report already known to carry every entry it asks a row to name.
     """
     report = drc.check_gds(
         Path(small_cfg.artifacts_dir) / ARTIFACTS["core_gds"],
@@ -922,16 +928,12 @@ def test_the_drc_report_rows_name_entries_the_report_returns(small_cfg, pipeline
         cell = cells[where]
         named = {
             entry
-            for entry, words in _REPORT_ENTRIES.items()
-            if any(word in cell.lower() for word in words)
+            for entry, pattern in _REPORT_ENTRIES.items()
+            if re.search(pattern, cell, flags=re.IGNORECASE)
         }
         unnamed = sorted(required - named)
         assert not unnamed, (
-            f"{where} describes the DRC reports without naming {unnamed}: it lists what "
-            f"`drc.check_gds` returns, and a reader trusting the row would not know it does"
-        )
-        missing = sorted(named - set(report))
-        assert not missing, (
-            f"{where} names {missing}, which `drc.check_gds` does not return; its keys are "
-            f"{sorted(report)}"
+            f"{where} describes the DRC reports without naming {unnamed}, in the words the "
+            f"report uses: it lists what `drc.check_gds` returns, and a reader trusting the "
+            f"row would not know it does"
         )
