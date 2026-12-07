@@ -7,10 +7,12 @@
 > the next time it is regenerated.
 
 Three questions: which chip is the chiplet, what is the cheapest way to hook the two
-together, and can the PTA sit on a hot GPU. Every number below is computed from the repo at
-`b6ef1a2` (`configs/pta.yaml`, `variation.py`, `metrics.py`, `cpo.py`, `layout.py`): the
-per-point area and die counts come from `layout.die_envelope_um` and
-`layout.dies_per_wafer`, the thermal figures from `cpo_link.json`'s `thermal` block.
+together, and can the PTA sit on a hot GPU. Every number below is computed from
+`configs/pta.yaml` through the modules that read it (`variation.py`, `metrics.py`, `cpo.py`,
+`layout.py`), and `tests/test_gpu_pta_integration.py` rebuilds each figure from those
+payloads on every run: the per-point area and die counts come from
+`layout.die_envelope_um` and `layout.dies_per_wafer`, the thermal figures from
+`cpo_link.json`'s `thermal` block.
 Assumptions are marked, and nothing here is a measured part.
 
 ## 1. Which chip is the chiplet

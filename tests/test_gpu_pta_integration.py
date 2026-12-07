@@ -28,7 +28,7 @@ import re
 
 import pytest
 
-from conftest import DOCS, doc_section
+from conftest import DOCS, ROOT, doc_section
 from pta import cpo, layout, metrics, variation
 
 DOC = DOCS / "gpu-pta-integration.md"
@@ -441,3 +441,42 @@ def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
     # The verdict's bracket, and the ring whose circumference the heater sits on.
     assert f"{thermal['reach_k_derated']:.1f}–{thermal['reach_k']:.0f} K" in prose
     assert f"{2.0 * math.pi * cfg.ring_radius_um:.0f} µm ring" in prose
+
+
+def _preamble() -> str:
+    """The unheaded paragraph at the top of the doc, where its provenance is stated."""
+    text = DOC.read_text(encoding="utf-8")
+    start = text.index("Three questions")
+    return text[start : text.index("## 1.", start)]
+
+
+def test_the_provenance_sentence_names_no_revision():
+    """§1 says what computes the figures, not which commit they were read at.
+
+    The paragraph used to pin `b6ef1a2` and a later model change made it untrue without
+    touching the doc: the §4 FSR row cites `variation.fsr_nm`, which did not exist at the
+    revision the paragraph named. A revision only ages, so the sentence now names the
+    config, the modules that read it and this file, and this guard keeps a hash from
+    creeping back in as a provenance claim.
+    """
+    preamble = _preamble()
+
+    assert "configs/pta.yaml" in preamble
+    assert "tests/test_gpu_pta_integration.py" in preamble
+    assert re.search(r"(?<![0-9a-z])[0-9a-f]{7}(?![0-9a-z])", preamble) is None, (
+        "§1 states a revision again: a commit only ages, so the figures would go stale "
+        "without the doc changing"
+    )
+
+
+def test_the_provenance_sentence_names_modules_that_exist():
+    """Every `*.py` the paragraph names is a module in `src/pta`, not a remembered path.
+
+    The sentence is the map from a figure to the code that produces it, so a renamed or
+    deleted module has to fail here rather than leave a reader following a dead name.
+    """
+    named = re.findall(r"`([a-z_]+\.py)`", _preamble())
+
+    assert named
+    for name in named:
+        assert (ROOT / "src" / "pta" / name).is_file(), f"§1 names {name}, which is not in src/pta"
