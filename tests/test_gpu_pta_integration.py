@@ -1,8 +1,9 @@
 """Hold the GPU–PTA integration writeup to the model that produced it.
 
-``docs/gpu-pta-integration.md`` is the repo's copy of the integration artifact, exported
-verbatim so its prose is parseable: nothing can reparse a Freebuff artifact, so the export is
-the copy a test can read. Its §2 and §3 tables are one ``metrics.pareto_sweep`` run away from
+``docs/gpu-pta-integration.md`` is the canonical copy of the writeup, and the Freebuff
+artifact of the same title is regenerated from it block for block: nothing can reparse an
+artifact, so the file is both the copy a test can read and the copy to edit. Its §2 and §3
+tables are one ``metrics.pareto_sweep`` run away from
 the numbers, its §4 table is ``cpo.build()["thermal"]``, and the prose around them quotes the
 same figures again, so each table row and each quoted prose figure is rebuilt here from the
 model and compared with the document's own cell.
@@ -28,6 +29,8 @@ from conftest import DOCS, doc_section
 from pta import cpo, layout, metrics, variation
 
 DOC = DOCS / "gpu-pta-integration.md"
+#: The Freebuff artifact this file is the canonical copy of; regenerating it needs the id.
+_ARTIFACT_ID = "01a24d34-58dc-786e-acbd-1fe27943bbc5"
 
 _SECTION_2 = "## 2. What the two interfaces currently cost"
 _SECTION_3 = "## 3. Three ways to hook them up"
@@ -78,6 +81,21 @@ def _sweep(cfg):
     )
     assert [point["mod_length_mm"] for point in points] == list(_LENGTHS_MM)
     return points
+
+
+def test_the_export_declares_itself_the_canonical_copy():
+    """The file is the source of truth, and it says so above §1, naming the artifact.
+
+    The artifact is regenerated from this file, and no test can read an artifact, so the
+    one machine-checkable part of that arrangement is the declaration itself: without it a
+    reader, or the next edit, has no way to tell which copy wins.
+    """
+    text = DOC.read_text(encoding="utf-8")
+    head = text[: text.index("## 1.")]
+
+    assert "canonical" in head.lower()
+    assert _ARTIFACT_ID in head
+    assert "regenerated from it" in head
 
 
 def test_the_interface_table_is_the_model_it_was_read_from(cfg):

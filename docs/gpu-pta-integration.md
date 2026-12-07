@@ -1,5 +1,11 @@
 # GPU–PTA integration: chiplet roles, link choice and thermal budget
 
+> **Canonical copy.** `docs/gpu-pta-integration.md` is the source of truth for this writeup.
+> The Freebuff artifact of the same title (id `01a24d34-58dc-786e-acbd-1fe27943bbc5`) is
+> regenerated from it block for block, and `tests/test_gpu_pta_integration.py` holds its
+> figures to the model. Edit the file and re-export; an edit made in the artifact is lost
+> the next time it is regenerated.
+
 Three questions: which chip is the chiplet, what is the cheapest way to hook the two
 together, and can the PTA sit on a hot GPU. Every number below is computed from the repo at
 `b6ef1a2` (`configs/pta.yaml`, `variation.py`, `metrics.py`, `cpo.py`, `layout.py`): the
