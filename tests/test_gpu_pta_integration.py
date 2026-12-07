@@ -409,6 +409,10 @@ def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
         in prose
     )
 
+    # The verdict names the same case again, so it reads the same payload: this section
+    # used to quote 65 K here and 63 K three sentences above.
+    assert f"treat {tail_rise_k:.0f} K as the design point to prove" in prose
+
     # The reach against one FSR, which is what keeps the trim single-valued.
     assert f"{thermal['ring_fsr_nm']:.1f} nm FSR" in prose
     assert f"= {thermal['reach_fraction_of_fsr']:.2f})" in prose

@@ -149,7 +149,7 @@ What is genuinely open, and outside every model in the repo:
 **Verdict:** mechanically "PTA on top of the GPU" is a thermal-barrier problem, not a
 photonic one, *provided* the mux rings keep a trim path and the calibration runs hot. In this
 model it works with 68.5–685 K of trim reach depending on a heater number nobody has
-measured; treat 65 K as the design point to prove, not a solved case. A thermal stand-off
+measured; treat 63 K as the design point to prove, not a solved case. A thermal stand-off
 that holds the photonics nearer 40–50 °C buys the margin more cheaply than better heaters,
 because it also protects Q, loss and the TFLN bond.
 
