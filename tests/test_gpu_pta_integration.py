@@ -536,6 +536,10 @@ def test_the_checks_the_crossing_claim_credits_exist_in_the_drc():
     check — and each is resolved in `drc.py`: a `def` of that name, a docstring still saying
     what the claim says it does, and a call site, so the function is wired into the report
     rather than left behind as dead code.
+
+    Each line is held on its own, not the two together: a table reworded to stop naming a
+    check while the other still names it is a table that now credits an unnamed verdict, and
+    a reader of that table alone has nothing to follow.
     """
     claims = [line for line in _crossing_claims() if "drc.py" in line]
 
@@ -546,13 +550,12 @@ def test_the_checks_the_crossing_claim_credits_exist_in_the_drc():
 
     source = (ROOT / "src" / "pta" / "drc.py").read_text(encoding="utf-8")
 
-    unnamed = [
-        check for check in _DRC_CHECKS if not any(check in line for line in claims)
-    ]
-    assert not unnamed, (
-        f"the crossing claim credits {sorted(unnamed)}, which it no longer names: "
-        + "; ".join(line.strip()[:90] for line in claims)
-    )
+    for line in claims:
+        unnamed = [check for check in _DRC_CHECKS if check not in line]
+        assert not unnamed, (
+            f"the crossing claim credits {sorted(unnamed)}, which it no longer names: "
+            + line.strip()[:90]
+        )
 
     for check, (function, sense) in _DRC_CHECKS.items():
         assert re.search(rf"^def {function}\(", source, re.M), (
