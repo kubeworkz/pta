@@ -848,3 +848,90 @@ def test_the_block_statuses_section_11_quotes_are_the_manifests(small_cfg, pipel
         f"§11 calls the core reciprocal; its S-matrix differs from its transpose by "
         f"{asymmetry:.3e}"
     )
+
+
+#: The defect entries `drc.check_gds` returns, and the words the two rows may use for one.
+#: The rows are prose, so the vocabulary is declared: a key renamed in `drc.py` fails here
+#: rather than leaving both rows describing a report that no longer has that entry.
+_REPORT_ENTRIES = {
+    "width": ("width",),
+    "gap": ("gap",),
+    "spacing": ("cross-reference spacing", "spacing"),
+    "opening": ("opening",),
+    "shorts": ("shorts",),
+    "connectivity": ("connectivity",),
+}
+
+#: The two rows that say what the DRC reports contain: README's artifact table (every entry)
+#: and §11's foundry-deck row (the same list without connectivity, which is not a deck rule).
+_ARTIFACTS = "## Artifacts (`artifacts/`, zipped into `dist/pta_portal_bundle.zip`)"
+_DRC_ROWS = {
+    "README.md": set(_REPORT_ENTRIES),
+    "docs/compact-model.md §11": {"width", "gap", "opening", "spacing", "shorts"},
+}
+
+
+def _drc_row_cells() -> dict[str, str]:
+    """The description cell of each row that says what the DRC reports contain."""
+    artifacts = doc_section(_ARTIFACTS, README)
+    row = next(
+        (line for line in artifacts.splitlines() if line.startswith("| `drc_core.json`")),
+        None,
+    )
+    assert row is not None, "README's artifact table no longer has a DRC reports row"
+    deck = next(
+        (
+            line
+            for line in doc_section(_SUBMISSION).splitlines()
+            if line.startswith("| Foundry DRC deck")
+        ),
+        None,
+    )
+    assert deck is not None, "§11 no longer has a Foundry DRC deck row"
+    return {"README.md": row.split("|")[3], "docs/compact-model.md §11": deck.split("|")[2]}
+
+
+def test_the_drc_report_rows_name_entries_the_report_returns(small_cfg, pipeline_result):
+    """Both rows describe what `drc_core.json` and `drc_chip.json` hold; the keys are the keys.
+
+    A row is prose, so nothing tied its words to `drc.check_gds`'s return value: a check could
+    stop being mentioned while the report still carried it, which is how `shorts` — the entry
+    the crossing verdict rests on — went unlisted in both rows. Each cell is read and every
+    entry it names has to be one of the report's own keys, and each row has to keep naming the
+    entries it promises today, `shorts` included.
+
+    The report is the freeform one, which runs every rule and so returns all six entries; the
+    chip report adds none the core report lacks. A row that invents a seventh check is not
+    caught here — only a row that drops an entry, or names one the check no longer returns.
+    """
+    report = drc.check_gds(
+        Path(small_cfg.artifacts_dir) / ARTIFACTS["core_gds"],
+        small_cfg,
+        rules="freeform",
+        min_width=small_cfg.drc_freeform_um,
+        min_gap=small_cfg.drc_freeform_um,
+        width_method="erosion",
+    )
+    assert set(_REPORT_ENTRIES) <= set(report), (
+        f"`drc.check_gds` no longer returns {sorted(set(_REPORT_ENTRIES) - set(report))}; "
+        f"its keys are {sorted(report)}"
+    )
+
+    cells = _drc_row_cells()
+    for where, required in _DRC_ROWS.items():
+        cell = cells[where]
+        named = {
+            entry
+            for entry, words in _REPORT_ENTRIES.items()
+            if any(word in cell.lower() for word in words)
+        }
+        unnamed = sorted(required - named)
+        assert not unnamed, (
+            f"{where} describes the DRC reports without naming {unnamed}: it lists what "
+            f"`drc.check_gds` returns, and a reader trusting the row would not know it does"
+        )
+        missing = sorted(named - set(report))
+        assert not missing, (
+            f"{where} names {missing}, which `drc.check_gds` does not return; its keys are "
+            f"{sorted(report)}"
+        )
