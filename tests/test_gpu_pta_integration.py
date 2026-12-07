@@ -1,0 +1,297 @@
+"""Hold the GPU–PTA integration writeup to the model that produced it.
+
+``docs/gpu-pta-integration.md`` is the repo's copy of the integration artifact, exported
+verbatim so its prose is parseable: nothing can reparse a Freebuff artifact, so the export is
+the copy a test can read. Its §2 and §3 tables are one ``metrics.pareto_sweep`` run away from
+the numbers, its §4 table is ``cpo.build()["thermal"]``, and the prose around them quotes the
+same figures again, so each table row and each quoted prose figure is rebuilt here from the
+model and compared with the document's own cell.
+
+The 10 mm row of §3's electrode table is the point of that table that nothing asserted
+before: the 5 mm row is the golden build and the 20 mm row is pinned by the artifact tests in
+``test_metrics.py``, so the middle length could drift without any test noticing.
+
+Only formatting is trusted: each assertion compares the document's cell text with a string
+formatted from the model, so a doc that rounds a figure differently is a failure rather than
+a near-enough match. Nothing here changes a number; a figure the model no longer gives fails,
+and the fix is in one of the two, decided by which is wrong.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+import pytest
+
+from conftest import DOCS, doc_section
+from pta import cpo, layout, metrics, variation
+
+DOC = DOCS / "gpu-pta-integration.md"
+
+_SECTION_2 = "## 2. What the two interfaces currently cost"
+_SECTION_3 = "## 3. Three ways to hook them up"
+_SECTION_4 = "## 4. Can the PTA sit on top of a hot GPU"
+
+#: §3's length axis, in the order the table lists it: the golden build, the untested middle,
+#: and the CMOS-swingable end.
+_LENGTHS_MM = (5.0, 10.0, 20.0)
+
+_ROW = re.compile(r"^\|(?P<cells>.*)\|\s*$")
+
+
+def _cells(line: str) -> list[str] | None:
+    """The cells of one markdown table line, or ``None`` for a line that is not one."""
+    match = _ROW.match(line.strip())
+    if match is None:
+        return None
+    return [cell.strip() for cell in match.group("cells").split("|")]
+
+
+def _table(section: str, first_header: str) -> list[list[str]]:
+    """The data rows of the section's table whose first header cell is ``first_header``.
+
+    Rows run from after the header and its dash line to the first line that is not a table
+    row, so a table followed by prose stops where the prose starts.
+    """
+    lines = section.splitlines()
+    header = next(
+        (index for index, line in enumerate(lines) if (_cells(line) or [None])[0] == first_header),
+        None,
+    )
+    assert header is not None, f"§ has no table headed {first_header!r}"
+
+    rows: list[list[str]] = []
+    for line in lines[header + 2 :]:
+        cells = _cells(line)
+        if cells is None:
+            break
+        rows.append(cells)
+    assert rows, f"the table headed {first_header!r} has no rows"
+    return rows
+
+
+def _sweep(cfg):
+    """The sweep §3's table was read from: the golden core, at the three electrode lengths."""
+    points = metrics.pareto_sweep(
+        cfg, sizes=(4,), channels=(3,), laser_mw=(4.0,), lengths_mm=_LENGTHS_MM
+    )
+    assert [point["mod_length_mm"] for point in points] == list(_LENGTHS_MM)
+    return points
+
+
+def test_the_interface_table_is_the_model_it_was_read_from(cfg):
+    """§2's three paths: the electrical cost, the optical dB and where detection sits."""
+    rows = _table(doc_section(_SECTION_2, DOC), "Path")
+    payload = cpo.build(cfg)
+    m = metrics.evaluate(cfg, variation=False)
+    rf, dac, total = (
+        m["power_w"]["rf_drive"],
+        m["power_w"]["dac_adc"],
+        m["power_w"]["total"],
+    )
+
+    assert [row[0] for row in rows] == [
+        "Electrical drive (§2.1.1)",
+        "Optical, per path (§2.2)",
+        "Detection (§2.1.2)",
+    ]
+    electrical, optical, detection = rows
+
+    # The operand's path: one differential pair per (lane, line) at the golden baud rate.
+    assert electrical[1] == f"{cfg.N * cfg.K} differential pairs, {cfg.baud_ghz:g} GBd each"
+    assert electrical[2] == (
+        f"{rf:.3f} W RF + {dac:.3f} W DAC/ADC = **{rf + dac:.3f} W** of the {total:.2f} W total"
+    )
+
+    # Only light crosses the optical path, and each signal and LO port is one path.
+    assert optical[1] == (
+        "CW signal comb + CW LO comb, "
+        f"{payload['counts']['tx_lanes'] + payload['counts']['lo_lanes']} paths in"
+    )
+    assert optical[2] == (
+        f"**{payload['budget']['one_way_loss_db']:.1f} dB** one-way (assumed package)"
+    )
+
+    # Detection is on-die, so the 8 PD ports are electrical afterwards.
+    assert detection[1] == (
+        f"{2 * payload['counts']['rx_pairs']} optical ports → "
+        f"{payload['counts']['rx_pairs']} balanced pairs"
+    )
+    assert detection[2] == "on-die, no package path"
+
+
+def test_the_interface_prose_figures_are_the_same_two_payloads(cfg):
+    """The share of wall-plug, the energy per driven bit and the swing §2 argues from."""
+    prose = doc_section(_SECTION_2, DOC, one_line=True)
+    m = metrics.evaluate(cfg, variation=False)
+    interface = m["power_w"]["rf_drive"] + m["power_w"]["dac_adc"]
+    driven_bits_gb_s = cfg.N * cfg.K * cfg.baud_ghz
+
+    assert f"{100.0 * interface / m['power_w']['total']:.0f} % of the wall-plug" in prose
+    assert (
+        f"{interface / (driven_bits_gb_s * 1e9) * 1e12:.2f} pJ per driven bit" in prose
+    )
+    # V_pi is the config's, and the host swings twice it in a differential pair.
+    assert (
+        f"V_π = {cfg.v_pi:.0f} V, so the host must swing {2.0 * cfg.v_pi:.0f} V peak-to-peak"
+        in prose
+    )
+
+
+def test_the_electrode_table_is_the_sweep_row_for_row(cfg):
+    """§3's table, including the 10 mm row that no other test asserts.
+
+    Each row is rebuilt from its sweep point, so the middle length cannot keep a stale V_pi,
+    RF power or total while the two ends stay right.
+    """
+    rows = _table(doc_section(_SECTION_3, DOC), "`mod_length_mm`")
+
+    assert [row[0] for row in rows] == ["5 (today)", "10", "20"]
+
+    for row, point in zip(rows, _sweep(cfg)):
+        length = point["mod_length_mm"]
+        # The table marks the two hypothetical lengths with a tilde and leaves the build bare.
+        tilde = "" if length == _LENGTHS_MM[0] else "~"
+
+        assert row[0] == ("5 (today)" if tilde == "" else f"{length:g}")
+        assert row[1] == f"{point['v_pi_v']:.2f} V"
+        # A push-pull pair swings twice V_pi differentially, which is the driver's problem.
+        assert row[2] == f"{2.0 * point['v_pi_v']:.1f} V"
+        assert row[3] == f"{point['rf_drive_w']:.3f} W"
+        assert row[4] == (
+            f"{tilde}{point['power_w']:.2f} W → {tilde}{point['tops_per_w']:.2f}"
+        )
+
+
+def test_the_area_trade_prose_is_the_sweep_and_the_wafer_placement(cfg):
+    """§3's price of the longer electrode: area, dies, efficiency and the grid it replaced."""
+    prose = doc_section(_SECTION_3, DOC, one_line=True)
+    short, _, long_ = _sweep(cfg)
+
+    assert f"{long_['die_width_mm'] / short['die_width_mm']:.2f}× wider" in prose
+    assert (
+        f"({long_['die_area_mm2']:.1f} mm² against {short['die_area_mm2']:.1f} mm²)" in prose
+    )
+    assert f"{short['die_width_mm']:.1f} mm die" in prose
+    assert (
+        f"**{long_['dies_per_200mm_wafer']} dies on a 200 mm wafer against "
+        f"{short['dies_per_200mm_wafer']}**" in prose
+    )
+    assert (
+        f"{100.0 * long_['dies_per_200mm_wafer'] / short['dies_per_200mm_wafer']:.0f} %"
+        in prose
+    )
+    assert (
+        f"from {short['tops_per_w_per_mm2']:.4f} to {long_['tops_per_w_per_mm2']:.4f} "
+        "TOPS/W/mm²" in prose
+    )
+
+    # The saving the longer electrode buys, as a share of the build's wall-plug.
+    assert f"~{100.0 * (1.0 - long_['power_w'] / short['power_w']):.0f} %" in prose
+
+    # The grid the placement replaced, recomputed: it does not fit on the wafer at all.
+    radius = layout.WAFER_DIAMETER_MM / 2.0 - layout.WAFER_EDGE_EXCLUSION_MM
+    grid = int(2.0 * radius // short["die_width_mm"]) * int(
+        2.0 * radius // short["die_height_mm"]
+    )
+    assert f"that grid claimed {grid} dies" in prose
+    assert grid == 1408
+    assert grid > short["dies_per_200mm_wafer"]
+    assert grid > math.pi * radius**2 / short["die_area_mm2"]
+
+
+def test_the_heat_table_is_the_thermal_budget_row_for_row(cfg):
+    """§4's ten rows, each rebuilt from `cpo.build()['thermal']` and the FSR arithmetic."""
+    rows = _table(doc_section(_SECTION_4, DOC), "Quantity")
+    thermal = cpo.build(cfg)["thermal"]
+
+    assert [row[0] for row in rows] == [
+        "Mux channel FWHM",
+        "Resonance shift",
+        "Trim power to track temperature",
+        "Trim reach at the 2.5 mW budget",
+        "Trim reach if the heater needs 10× the modelled power",
+        "Rise at the 65 °C operating point",
+        "Trim per mux ring at that point",
+        "Headroom at the operating point",
+        "Comb channel spacing",
+        "Ring FSR",
+    ]
+
+    fwhm, shift = thermal["fwhm_pm"], thermal["shift_pm_per_k"]
+    assert rows[0][1] == f"{fwhm:.1f} pm"
+    assert rows[1][1] == (
+        f"{shift:.1f} pm/K = **{thermal['linewidths_per_k']:.3f} linewidth/K**"
+    )
+    # mW/nm times pm/K is the power to follow one kelvin, which the table quotes in µW.
+    assert rows[2][1] == f"**{thermal['mw_per_nm'] * shift / 1e3 * 1e3:.2f} µW/K** per ring"
+    assert rows[3][1] == f"{thermal['reach_nm']:.2f} nm ≈ **{thermal['reach_k']:.0f} K**"
+    assert rows[4][1] == f"**{thermal['reach_k_derated']:.1f} K**"
+    assert rows[5][1] == (
+        f"**{thermal['rise_over_nominal_k']:.1f} K** over the "
+        f"{thermal['nominal_temperature_c']:.2f} °C nominal"
+    )
+    assert rows[6][1] == f"**{thermal['trim_mw_at_operating']:.3f} mW**"
+    assert rows[7][1] == (
+        f"**{thermal['headroom_derated']:.2f}×** derated, "
+        f"{thermal['headroom']:.1f}× at the assumed heater"
+    )
+
+    spacing_nm = (max(cfg.wavelengths_um) - min(cfg.wavelengths_um)) / (cfg.K - 1) * 1e3
+    assert rows[8][1] == f"{spacing_nm:.0f} nm"
+    assert rows[9][1] == f"**{thermal['ring_fsr_nm']:.1f} nm**"
+
+    # The FSR row is the one figure the artifact could only cite from `variation`.
+    assert thermal["ring_fsr_nm"] == pytest.approx(variation.fsr_nm(cfg))
+
+
+def test_the_heat_table_sources_name_keys_the_payload_has(cfg):
+    """Every `thermal.<field>` in the Source column is a real field with a value.
+
+    The table's third column is how a reader gets from a figure to the JSON that produced it,
+    so a renamed or dropped field must fail here rather than leave a dangling pointer.
+    """
+    section = doc_section(_SECTION_4, DOC)
+    thermal = cpo.build(cfg)["thermal"]
+
+    cited = set(re.findall(r"`thermal\.([a-z_]+)`", section))
+    assert cited
+    assert cited <= set(thermal)
+    for name in cited:
+        assert thermal[name] is not None, (
+            f"§4 cites thermal.{name}, which the model leaves null at this operating point"
+        )
+
+    rows = _table(section, "Quantity")
+    # The FWHM row names the ring Q it divides by, and the shift row names the group index.
+    assert f"Q = {cfg.ring_q:,.0f}".replace(",", " ") in rows[0][2]
+    assert f"n_g {variation.N_GROUP}" in rows[1][2]
+    # The FSR row names the radius the floorplan draws and the wavelength it is taken at.
+    assert f"R = {cfg.ring_radius_um:g} µm" in rows[9][2]
+    assert f"at {cfg.wavelengths_um[len(cfg.wavelengths_um) // 2]:.2f} µm" in rows[9][2]
+
+
+def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
+    """The rise's shift, the walk across the comb, the fraction of FSR and the thermal line."""
+    prose = doc_section(_SECTION_4, DOC, one_line=True)
+    thermal = cpo.build(cfg)["thermal"]
+    m = metrics.evaluate(cfg, variation=False)
+
+    # The shift at the operating point, and the walk of a 65 K GPU against a 25 °C reference.
+    assert f"{thermal['shift_at_operating_nm']:.3f} nm" in prose
+    assert f"{65.0 * thermal['shift_pm_per_k'] / 1e3:.2f} nm" in prose
+
+    # The reach against one FSR, which is what keeps the trim single-valued.
+    assert f"{thermal['ring_fsr_nm']:.1f} nm FSR" in prose
+    assert f"= {thermal['reach_fraction_of_fsr']:.2f})" in prose
+
+    # The heater arithmetic the section rescales: one trimmer per ring, arm and lead-in.
+    assert f"{m['heater_count']} trimmers × {variation.HEATER_MW_PER_PI:g} mW" in prose
+    assert f"{m['power_w']['thermal_tuning'] * 1e3:.0f} mW thermal line" in prose
+    assert f"{cfg.heater_mw_per_pi_design:g} mW/π" in prose
+    assert f"{thermal['heater_efficiency_divisor']:.0f}× the nominal" in prose
+
+    # The verdict's bracket, and the ring whose circumference the heater sits on.
+    assert f"{thermal['reach_k_derated']:.1f}–{thermal['reach_k']:.0f} K" in prose
+    assert f"{2.0 * math.pi * cfg.ring_radius_um:.0f} µm ring" in prose

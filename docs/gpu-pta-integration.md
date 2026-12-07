@@ -1,0 +1,154 @@
+# GPU–PTA integration: chiplet roles, link choice and thermal budget
+
+Three questions: which chip is the chiplet, what is the cheapest way to hook the two
+together, and can the PTA sit on a hot GPU. Every number below is computed from the repo at
+`b6ef1a2` (`configs/pta.yaml`, `variation.py`, `metrics.py`, `cpo.py`, `layout.py`): the
+per-point area and die counts come from `layout.die_envelope_um` and
+`layout.dies_per_wafer`, the thermal figures from `cpo_link.json`'s `thermal` block.
+Assumptions are marked, and nothing here is a measured part.
+
+## 1. Which chip is the chiplet
+
+**The PTA is the chiplet.** It is an 11.8 × 2.2 mm photonic tile with 24 optical ports on
+its edge and 36 heater + 12 differential drive pairs (24 pads) + 8 detector terminals on top —
+a chiplet in the ordinary sense: a die that goes on a package next to a host die and talks to
+it over a defined interface.
+
+But my §2.2 wording ("GPU optical chiplet (Tx)") implied the *GPU* carries an optical
+transmitter and that **data** crosses the optical link. For this design that is wrong, and
+the port table says so:
+
+- `COMB_SIG_IN_{i}_{k}` → `MZM_L{i}_C{k}.OPT_IN`: the light enters the **modulator's**
+  optical input. It is CW comb, not modulated data.
+- The operand arrives **electrically**, on the 12 differential pairs of §2.1.1.
+- `PD_POS/NEG` are optical *outputs* that end in on-die balanced detectors: light in,
+  electrical out.
+
+So in the build as it stands the optical path into the chip carries **light, not data**. The
+"optical chiplet" on the GPU side is a laser/comb-delivery tile plus (if we move detection
+off-die) a receiver — and the data interface between the chips is the electrical one in
+`host_interface.json`. The CPO budget is still the right arithmetic; the label was wrong.
+
+The optical-chiplet-for-data architecture is a *different chip*: it replaces the input MZM
+bank with photodiodes and puts WDM transmitters on the GPU. That is a redesign of the
+input encoder, not a package choice. Worth naming explicitly, because it is the fork in the
+road (see §3).
+
+## 2. What the two interfaces currently cost
+
+| Path | What crosses | Model number |
+|---|---|---|
+| Electrical drive (§2.1.1) | 12 differential pairs, 25 GBd each | 0.735 W RF + 0.600 W DAC/ADC = **1.335 W** of the 2.62 W total |
+| Optical, per path (§2.2) | CW signal comb + CW LO comb, 16 paths in | **3.3 dB** one-way (assumed package) |
+| Detection (§2.1.2) | 8 optical ports → 4 balanced pairs | on-die, no package path |
+
+The electrical side is 51 % of the wall-plug power and 4.45 pJ per driven bit. That number is
+dominated by one thing: **V_π = 5 V, so the host must swing 10 V peak-to-peak**. No CMOS
+driver does that at 25 GBd; §7 already says a driver ASIC is required and none exists here.
+
+## 3. Three ways to hook them up
+
+**A. Electrical die-to-die (recommended for this chip).** Keep `host_interface.json` as the
+contract: drivers and TIAs on the GPU package (or an interposer bridge), lasers and the comb
+delivered from off-package. Costs: the 1.335 W above, and a driver ASIC that can swing 5 V
+single-ended. No change to the PTA mask.
+
+The cheapest fix is in the mask, not the package: V_π scales as 1/L, so lengthening the
+modulator cuts both the driver swing and the RF power quadratically.
+
+| `mod_length_mm` | V_π | peak differential | RF power (12 pairs) | total power → TOPS/W |
+|---|---|---|---|---|
+| 5 (today) | 5.00 V | 10.0 V | 0.735 W | 2.62 W → 0.92 |
+| 10 | 2.50 V | 5.0 V | 0.184 W | ~2.07 W → ~1.16 |
+| 20 | 1.25 V | 2.5 V | 0.046 W | ~1.93 W → ~1.24 |
+
+At 20 mm the drive is CMOS-swingable without a dedicated ASIC, and the saving is ~26 % of
+wall-plug. The price is area: 20 mm of electrode alongside a 11.8 mm die means a die 2.27×
+wider (58.9 mm² against 25.9 mm²), which places **434 dies on a 200 mm wafer against 1059**
+for the 5 mm build — 41 %, not half — and drops silicon efficiency from 0.0353 to 0.0211
+TOPS/W/mm². The count is a placement (`layout.dies_per_wafer`: rows along the wafer edge in
+both orientations, a die counted only when all four corners are inside the usable radius),
+not a square grid drawn around the wafer — that grid claimed 1408 dies, which is more silicon
+than a 200 mm wafer holds. Since the chip is not fabricated yet, that is a tapeout trade, not
+a respin.
+
+**B. Optical chiplet for data (a new chip).** GPU WDM transmitter → PTA photodiode front end.
+Removes the DAC/driver from the PTA side but requires replacing the MZM input encoder,
+re-deriving the operand map (`weights.drive_voltages` is a voltage map today), and a new
+receiver design on the PTA. This is the only option that makes "optical chiplet" mean what
+the phrase usually means — and it is months, not a package decision.
+
+**C. Put the PTA's own light on the package (CPO, as modelled).** Laser/comb tile and fibre
+feedthrough on-package, everything else unchanged. That is exactly what `cpo_link.json`
+budgets: 3.3 dB assumed, 2.80 dB of SNR at 4 mW/line, recoverable with 8.55 mW/line for
++1.3 W. This is compatible with A — it only changes where the laser sits, not how data
+enters.
+
+**Recommendation:** A + C. A lower-V_π modulator and an in-package laser tile; keep the data
+path electrical until there is a reason to rebuild the input encoder.
+
+## 4. Can the PTA sit on top of a hot GPU?
+
+The channel that cares is the **mux ring**, not the modulator: TFLN's Pockels effect is not
+thermally sensitive, but a SiN ring at Q = 20 000 has a 77.5 pm channel.
+
+| Quantity | Value | Source |
+|---|---|---|
+| Mux channel FWHM | 77.5 pm | λ/Q at Q = 20 000 |
+| Resonance shift | 10.6 pm/K = **0.137 linewidth/K** | `dn_eff_per_k` 1.5e-5, n_g 2.186 |
+| Trim power to track temperature | **3.65 µW/K** per ring | `tuning_power_mw`, π per 2.5 mW |
+| Trim reach at the 2.5 mW budget | 7.29 nm ≈ **685 K** | same, `thermal.reach_k` |
+| Trim reach if the heater needs 10× the modelled power | **68.5 K** | `heater_mw_per_pi_design` 25 mW/π, `thermal.reach_k_derated` |
+| Rise at the 65 °C operating point | **38.1 K** over the 26.85 °C nominal | `thermal.rise_over_nominal_k` |
+| Trim per mux ring at that point | **0.139 mW** | `thermal.trim_mw_at_operating` |
+| Headroom at the operating point | **1.80×** derated, 18.0× at the assumed heater | `thermal.headroom_derated` / `headroom` |
+| Comb channel spacing | 5 nm | config |
+| Ring FSR | **14.6 nm** | `variation.fsr_nm`, reported as `thermal.ring_fsr_nm`: λ²/(n_g·2πR) at 1.55 µm, R = 12 µm, n_g = 2.186 |
+
+Read that carefully, because it is reassuring for the wrong reason: the trim range is huge
+only because the model's heater is assumed to give π of phase per **2.5 mW**
+(`variation.HEATER_MW_PER_PI`). A real TiN heater on a 75 µm ring is nearer 20–30 mW/π, and
+the repo now carries that as a named divisor rather than a range:
+`heater_mw_per_pi_design = 25 mW/π`, 10× the nominal, reported as its own figure beside the
+rosy one so the ceiling cannot be quoted alone. At the 65 °C operating point — 38.1 K over
+the 26.85 °C nominal — the shift is 0.406 nm, the trim 0.139 mW per mux ring, the reach
+68.5 K and the headroom 1.80×, against 685 K and 18× at the assumed heater. A GPU at 90 °C
+against a 25 °C optics reference is a ~65 K rise: inside 68.5 K, but only just, and the
+margin is entirely an unmeasured heater efficiency. The route-trimmer arithmetic in §2.1.3
+(36 trimmers × 2.5 mW) would also have to be rescaled by the same factor, which changes the
+90 mW thermal line in the power table.
+
+What is *not* a problem, in-model:
+
+- **Wavelength collisions.** 65 K × 10.6 pm/K = 0.69 nm, far below the 5 nm comb spacing, so
+  the three channels do not walk into each other; and 7.29 nm of reach is half the 14.6 nm
+  FSR (`thermal.reach_fraction_of_fsr` = 0.50), so the trim stays single-valued rather than
+  wrapping onto the next resonance.
+- **Uniform temperature.** Every ring shifts together, so a common correction handles it; the
+  per-ring heaters handle the gradient across the 1.9 mm mux bank.
+- **Dark current.** The receiver is LO-shot-limited, so a hotter diode raises the shot term
+  but not the SNR's dominant scale.
+
+What is genuinely open, and outside every model in the repo:
+
+1. **Heater efficiency at temperature** — the whole margin rests on π per 2.5 mW, which §6
+   calls a nominal. This is the first thing to measure.
+2. **CTE.** SiN/SiO2/TFLN bonded stack on a package that cycles 25–90 °C; no stress or
+   delamination model exists here.
+3. **Calibration at temperature.** `verify.lane_trim` assumes a startup scan; it must run at
+   operating temperature, and the 4 PD pairs are the only observables.
+4. **Fibre feedthrough.** 24 ports must leave a hot package; nothing in the tree models the
+   connector's thermal isolation, and §2.2's coupling losses are guesses.
+
+**Verdict:** mechanically "PTA on top of the GPU" is a thermal-barrier problem, not a
+photonic one, *provided* the mux rings keep a trim path and the calibration runs hot. In this
+model it works with 68.5–685 K of trim reach depending on a heater number nobody has
+measured; treat 65 K as the design point to prove, not a solved case. A thermal stand-off
+that holds the photonics nearer 40–50 °C buys the margin more cheaply than better heaters,
+because it also protects Q, loss and the TFLN bond.
+
+## 5. What to change in the repo next
+
+1. §2.2's wording and `cpo_link.json`'s `partition` strings now say explicitly that only light crosses the optical path — `COMB_SIG_IN` feeds the MZM's optical input — and that the operand crosses on the twelve differential pairs. `gpu_chiplet_tx` became `host_light_source`, since no transmitter is part of this budget. Done (`f237238`); the numbers above are unchanged by it.
+2. The temperature operating point is now a config field — `optics_temperature_c` = 65 °C, with `heater_mw_per_pi_design` = 25 mW/π as the named divisor — and `pta cpo` reports the reach, headroom and trim power at it, so "can it sit on the GPU" is a number the pipeline prints rather than an argument. Done (`1fc8918`).
+3. `pareto_sweep` now takes a `lengths_mm` axis — modulator length is the knob that buys back 26 % of wall-plug — and each point carries the die it costs: area, dies per 200 mm wafer and TOPS/W/mm², with the wafer count a corner-inclusive placement rather than a grid. Done (`4f6e54e`, `b6ef1a2`).
