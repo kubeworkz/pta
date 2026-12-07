@@ -808,7 +808,7 @@ distance between a simulated design and a fabbed one.
 
 | Submission item | This build has | The gap |
 |---|---|---|
-| Foundry DRC deck | `drc_core.json`, `drc_chip.json` from homegrown rules: 140 nm core width/gap/opening, 800/250 nm routing, declared-joint spacing | not the foundry deck, and not curve-aware at every rule; a fab run can still fail on shapes these rules pass |
+| Foundry DRC deck | `drc_core.json`, `drc_chip.json` from homegrown rules: 140 nm core width/gap/opening, 800/250 nm routing, declared-joint spacing, shorts | not the foundry deck, and not curve-aware at every rule; a fab run can still fail on shapes these rules pass |
 | Photonic connectivity and device recognition | `layout_manifest.json` carries every block's ports, centres, directions and connections from the PhotonForge circuit solve; the crossing verdict is the shorts check, which sees a positive-area overlap, and the joint-width clearance verdict is cross-reference spacing, which skips one, both in `src/pta/drc.py`, not the solve | no foundry connectivity deck and no device-recognition layer; there is no LVS here — nothing compares a netlist to the artwork, because optical connectivity has no netlist equivalent in the electrical sense |
 | PDK cells and layer map | `pta_chip.gds` is drawn by `layout.py`: SiN core, TFLN slab, heaters, RF pads, device marker | no PDK library cells, no foundry `map` file, no DRC-clean library instances; every device is this repo's own drawing |
 | EM-verified blocks | the freeform core is a reciprocal surrogate and the mux, MZM, hybrid and splitter are `analytic` (§5, §7) | an FDTD/EM solve has to replace each before the numbers mean a mask; `core_smatrix.npz` is the one already wired for a Tidy3D extraction |
