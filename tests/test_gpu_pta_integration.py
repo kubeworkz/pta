@@ -1211,6 +1211,99 @@ def test_the_writeup_says_what_the_bench_has_to_measure():
         "figures above"
     )
 
+#: A backticked span that names a payload field rather than a word: a lower-case identifier, or
+#: a dotted path into a block (``thermal.headroom_derated``). An instrument's ``S21`` does not
+#: match, so the check reads the model fields the section names and not its prose.
+_BENCH_FIELD = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?$")
+
+#: The two fields the section must keep naming: the derated headroom row 1 accepts on, and the
+#: rate every row is specified at, named in the sentence that hands the measurement into the
+#: model. Lost backticks would otherwise let a renamed field go unnoticed.
+_BENCH_FIELDS = ("thermal.headroom_derated", "baud_ghz")
+
+
+def _bench_field_refs() -> list[tuple[str, str]]:
+    """Every field the bench section names, with where it names it.
+
+    The scope is the table's rows plus the sentence directly above the heading. That sentence
+    is the hand-off -- the measured rate goes into the model's own product in place of
+    ``baud_ghz`` -- and every row is specified at that rate, so the two are one claim. Taking
+    it from the blank line before the heading keeps the scope a fixed slice of the file rather
+    than "everything about the bench".
+    """
+    text = DOC.read_text(encoding="utf-8")
+    handoff = text[: text.index(_BENCH_SECTION)].rstrip().split("\n\n")[-1]
+    refs = [
+        (span, "the sentence above the table")
+        for span in backticked(handoff)
+        if _BENCH_FIELD.match(span)
+    ]
+    for cells in _bench_rows():
+        refs += [
+            (span, f"the {cells[1]!r} row")
+            for span in backticked(" ".join(cells))
+            if _BENCH_FIELD.match(span)
+        ]
+    return refs
+
+
+def _printed_payloads(cfg) -> dict[str, dict]:
+    """The objects those commands serialize, keyed by the command that prints each one.
+
+    ``pta metrics`` prints a block of ``metrics.json``'s object, and ``pta cpo`` prints the
+    thermal block of ``cpo_link.json``'s, so those two are the payloads a reader can look a
+    field name up in.
+    """
+    return {
+        "pta metrics": metrics.evaluate(cfg, variation=False),
+        "pta cpo": cpo.build(cfg),
+    }
+
+
+def _unresolved(payload: dict, path: str) -> str | None:
+    """``None`` if ``path`` resolves, else where the lookup stops and what is there."""
+    node: object = payload
+    for depth, key in enumerate(path.split(".")):
+        if not isinstance(node, dict) or key not in node:
+            where = ".".join(path.split(".")[:depth]) or "the top level"
+            present = ", ".join(sorted(node)) if isinstance(node, dict) else type(node).__name__
+            return f"{where} has no {key!r}, only {present}"
+        node = node[key]
+    return None
+
+
+def test_the_bench_table_cites_only_fields_the_model_prints(cfg):
+    """Row 1 accepts on ``thermal.headroom_derated``, and every row is specified at ``baud_ghz``.
+
+    A field name in the writeup is a promise that the pipeline emits it: a bench engineer takes
+    the name from the table and looks it up in ``cpo_link.json`` or the block ``pta metrics``
+    prints. Renaming that key in ``cpo.build``'s thermal budget would leave the table citing a
+    field nothing prints, and no test sits between the two.
+
+    Checked here: the section still names both of its fields; and every backticked field it
+    names -- in the table's rows or in the sentence above it that hands the measured rate into
+    the model -- is a key of at least one payload the pipeline prints.
+
+    Not checked here: the values, or whether a name still means what it did -- a rename that
+    kept the old name is invisible to a lookup.
+    """
+    refs = _bench_field_refs()
+    cited = {field for field, _ in refs}
+    for field in _BENCH_FIELDS:
+        assert field in cited, (
+            f"the bench section no longer names `{field}` in backticks; the rows accept on the "
+            "model's own fields, and a citation that lost its backticks is a claim this guard "
+            "would stop checking"
+        )
+
+    payloads = _printed_payloads(cfg)
+    for field, where in refs:
+        problems = {name: _unresolved(payload, field) for name, payload in payloads.items()}
+        assert any(problem is None for problem in problems.values()), (
+            f"{where} cites `{field}`, which neither printed payload has: "
+            + "; ".join(f"{name}: {problem}" for name, problem in problems.items())
+        )
+
 IMPLEMENTATION_PLAN = DOCS / "implementation-plan.md"
 
 #: The two docs that repeat the golden-build throughput away from the writeup's §2: the doc,
