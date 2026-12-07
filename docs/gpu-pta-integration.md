@@ -54,6 +54,13 @@ The electrical side is 51 % of the wall-plug power and 4.45 pJ per driven bit. T
 dominated by one thing: **V_π = 5 V, so the host must swing 10 V peak-to-peak**. No CMOS
 driver does that at 25 GBd; §7 already says a driver ASIC is required and none exists here.
 
+**The baud rate is an input, not a result.** Every figure here is the model evaluated at
+`baud_ghz`, and nothing in the tree shows the link reaches it: modulator bandwidth and chirp,
+pair-to-pair skew and DAC/ADC resolution are **TBD** in §2.1.1–§2.1.2, and no latency is
+modelled anywhere. Read the electrical line above as what the host must drive *if* the assumed
+symbol rate holds, and the throughput that implies as a model output at that assumption — not
+as this chip's speed.
+
 ## 3. Three ways to hook them up
 
 **A. Electrical die-to-die (recommended for this chip).** Keep `host_interface.json` as the

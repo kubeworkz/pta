@@ -937,3 +937,101 @@ def test_the_drc_report_rows_name_entries_the_report_returns(small_cfg, pipeline
             f"report uses: it lists what `drc.check_gds` returns, and a reader trusting the "
             f"row would not know it does"
         )
+
+
+#: The writeup's caveat on the baud rate, the section that makes the rate claim, and the §2.1
+#: rows the caveat says are still open: subsection, row label, and the words the caveat has to
+#: keep using for it. A row that gets answered has to take the caveat with it.
+_BAUD_CAVEAT = "**The baud rate is an input, not a result.**"
+_BAUD_SECTION = "## 2. What the two interfaces currently cost"
+_BAUD_TBD_ROWS = (
+    ("2.1.1", "Modulator bandwidth, chirp", "modulator bandwidth"),
+    ("2.1.1", "Skew between pairs", "skew"),
+    ("2.1.1", "DAC resolution", "DAC"),
+    ("2.1.2", "ADC resolution", "ADC"),
+)
+
+
+def _writeup_caveat() -> str:
+    """The writeup's baud-rate caveat as one line, its wrapped lines joined."""
+    text = DOC.read_text(encoding="utf-8")
+    blocks = [re.sub(r"\s+", " ", block).strip() for block in re.split(r"\n\s*\n", text)]
+    found = [block for block in blocks if block.startswith(_BAUD_CAVEAT)]
+    assert len(found) == 1, (
+        f"the writeup has {len(found)} paragraphs opening {_BAUD_CAVEAT!r}; the 25 GBd is an "
+        "assumed config field, and exactly one paragraph has to say so"
+    )
+    return found[0]
+
+
+def _latency_mentions() -> list[str]:
+    """Every shipped module line that mentions latency, as ``module.py:line``."""
+    mentions = []
+    for path in sorted((ROOT / "src" / "pta").glob("*.py")):
+        source = path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(source, 1):
+            if "latency" in line.lower():
+                mentions.append(f"{path.name}:{number}")
+    return mentions
+
+
+def test_the_gpu_writeup_caves_its_baud_rate_to_the_tbd_rows(small_cfg):
+    """The writeup's caveat is prose no other guard reads, so it is held to what it cites.
+
+    The paragraph says the symbol rate is a config input rather than a property of the chip,
+    and rests that on §2.1.1–§2.1.2 of `docs/compact-model.md`. Nothing tied the two together:
+    the paragraph could be deleted, or the modulator-bandwidth, skew, DAC or ADC row could be
+    answered, and both copies would go on telling a reader the rate is unproven.
+
+    Checked here: the paragraph is present and still in §2, where the 25 GBd is first claimed;
+    it still names `baud_ghz`, cites both §2.1 subsections and uses the words of each TBD row
+    it cites; each cited row still exists in that subsection and still reads TBD; and no
+    shipped module mentions latency, which is what "no latency is modelled" claims.
+
+    Not checked here: any other sentence in the writeup, and whether those four rows are true
+    of the hardware — they are the repo's own open items, and the point of the caveat is that
+    nothing has closed them.
+    """
+    caveat = _writeup_caveat()
+    assert caveat in doc_section(_BAUD_SECTION, DOC, one_line=True), (
+        f"the baud-rate caveat is no longer in {_BAUD_SECTION!r}, the section whose GBd figure "
+        "it qualifies"
+    )
+
+    assert "baud_ghz" in backticked(caveat), (
+        "the caveat no longer names the config field the symbol rate comes from"
+    )
+    assert small_cfg.baud_ghz > 0.0, (
+        f"the caveat calls the rate an input; `baud_ghz` is {small_cfg.baud_ghz!r}, not a rate"
+    )
+
+    for subsection in ("2.1.1", "2.1.2"):
+        assert f"§{subsection}" in caveat, (
+            f"the caveat no longer cites §{subsection}; the TBD rows it rests on are there"
+        )
+
+    for subsection, label, word in _BAUD_TBD_ROWS:
+        section = doc_section(f"### {subsection} ", COMPACT_MODEL)
+        row = next(
+            (line for line in section.splitlines() if line.startswith(f"| {label} |")), None
+        )
+        assert row is not None, (
+            f"§{subsection} no longer has a {label!r} row; the caveat still calls it TBD"
+        )
+        value = row.split("|")[2].strip()
+        assert "TBD" in value, (
+            f"§{subsection}'s {label!r} row now reads {value!r}; the caveat claims it is still "
+            "open, so either the model answers it and the caveat says so, or the row is wrong"
+        )
+        assert word.lower() in caveat.lower(), (
+            f"the caveat no longer names {word!r}, the §{subsection} row it rests on"
+        )
+
+    assert "no latency is modelled" in caveat, (
+        "the caveat no longer says latency is unmodelled, which is half of what it claims"
+    )
+    mentions = _latency_mentions()
+    assert not mentions, (
+        f"the caveat says no latency is modelled, but {mentions} mention it; a latency model "
+        "retires that sentence, it does not leave it contradicting the code"
+    )
