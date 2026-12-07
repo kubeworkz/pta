@@ -28,7 +28,7 @@ import re
 
 import pytest
 
-from conftest import DOCS, ROOT, doc_section
+from conftest import COMPACT_MODEL, DOCS, ROOT, doc_section
 from pta import cpo, layout, metrics, variation
 
 DOC = DOCS / "gpu-pta-integration.md"
@@ -38,6 +38,10 @@ _ARTIFACT_ID = "01a24d34-58dc-786e-acbd-1fe27943bbc5"
 #: A line the artifact editor writes for itself: an HTML-comment anchor, or a bare
 #: ``pending:``/``tab:`` marker. None of it is visible to a reader and none of it is prose.
 _BOOKKEEPING = re.compile(r"^\s*(?:\[//\]:\s*#|(?:pending|tab):)", re.IGNORECASE)
+
+#: A numbered heading, in this writeup (``## 3.``) or in the compact model (``## 2.1``,
+#: ``### 2.1.1``), so a cited number and a heading are compared as the same string.
+_HEADING_NUMBER = re.compile(r"^#{2,6} (\d+(?:\.\d+)*)\.? ", re.M)
 
 _SECTION_1 = "## 1. Which chip is the chiplet"
 _SECTION_2 = "## 2. What the two interfaces currently cost"
@@ -441,6 +445,31 @@ def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
     # The verdict's bracket, and the ring whose circumference the heater sits on.
     assert f"{thermal['reach_k_derated']:.1f}–{thermal['reach_k']:.0f} K" in prose
     assert f"{2.0 * math.pi * cfg.ring_radius_um:.0f} µm ring" in prose
+
+
+def test_every_section_reference_resolves_to_a_heading():
+    """Every §x.y the writeup cites is a heading in the compact model or in the writeup.
+
+    A section number is a cross-document link with nothing behind it: renumbering
+    `docs/compact-model.md` leaves "§2.2" pointing at whatever now sits at 2.2, and no
+    other guard notices, because the figures in the sentence can still be right. The
+    writeup's own headings cover §1–§5, so the multi-part references (§2.1.1, §2.1.2,
+    §2.2) can only resolve in the compact model, which is the link this holds.
+    """
+    writeup = DOC.read_text(encoding="utf-8")
+    model = COMPACT_MODEL.read_text(encoding="utf-8")
+
+    own = set(_HEADING_NUMBER.findall(writeup))
+    sections = set(_HEADING_NUMBER.findall(model))
+    cited = set(re.findall(r"§(\d+(?:\.\d+)*)", writeup))
+
+    # The guard is only worth anything while the writeup still cites the model by number.
+    assert {"2.1.1", "2.1.2", "2.2", "6", "7"} <= cited
+
+    dangling = sorted(number for number in cited if number not in sections | own)
+    assert not dangling, "§ references with no heading: " + ", ".join(
+        f"§{number}" for number in dangling
+    )
 
 
 def _preamble() -> str:
