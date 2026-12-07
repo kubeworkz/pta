@@ -2,9 +2,10 @@
 
 ``docs/gpu-pta-integration.md`` is the canonical copy of the writeup, and the Freebuff
 artifact of the same title is regenerated from it block for block: nothing can reparse an
-artifact, so the file is both the copy a test can read and the copy to edit. Its §2 and §3
-tables are one ``metrics.pareto_sweep`` run away from
-the numbers, its §4 table is ``cpo.build()["thermal"]``, and the prose around them quotes the
+artifact, so the file is both the copy a test can read and the copy to edit. That export
+is one-way in structure as well as in figures: the editor's own anchor lines are dropped
+on the way out and must not come back in, which is its own guard below. Its §2 and §3
+tables are one ``metrics.pareto_sweep`` run away from the numbers, its §4 table is ``cpo.build()["thermal"]``, and the prose around them quotes the
 same figures again, so each table row and each quoted prose figure is rebuilt here from the
 model and compared with the document's own cell.
 
@@ -31,6 +32,10 @@ from pta import cpo, layout, metrics, variation
 DOC = DOCS / "gpu-pta-integration.md"
 #: The Freebuff artifact this file is the canonical copy of; regenerating it needs the id.
 _ARTIFACT_ID = "01a24d34-58dc-786e-acbd-1fe27943bbc5"
+
+#: A line the artifact editor writes for itself: an HTML-comment anchor, or a bare
+#: ``pending:``/``tab:`` marker. None of it is visible to a reader and none of it is prose.
+_BOOKKEEPING = re.compile(r"^\s*(?:\[//\]:\s*#|(?:pending|tab):)", re.IGNORECASE)
 
 _SECTION_2 = "## 2. What the two interfaces currently cost"
 _SECTION_3 = "## 3. Three ways to hook them up"
@@ -96,6 +101,25 @@ def test_the_export_declares_itself_the_canonical_copy():
     assert "canonical" in head.lower()
     assert _ARTIFACT_ID in head
     assert "regenerated from it" in head
+
+
+def test_the_export_carries_no_editor_bookkeeping():
+    """The canonical file holds prose and tables, never the artifact editor's anchor lines.
+
+    Regenerating the artifact drops its suggestion and tab anchors, so they can only come
+    back one way: someone pastes the artifact's body into this file to resync the two. That
+    import would add an invisible ``[//]: # "fb-suggestion: …"`` or ``tab:`` line per block,
+    changing no figure and breaking no other test while the two copies stop having the same
+    structure, which is the one thing this arrangement exists to prevent.
+    """
+    lines = DOC.read_text(encoding="utf-8").splitlines()
+    stray = [
+        f"  line {number}: {line!r}"
+        for number, line in enumerate(lines, start=1)
+        if _BOOKKEEPING.match(line)
+    ]
+
+    assert not stray, "editor bookkeeping in the canonical export:\n" + "\n".join(stray)
 
 
 def test_the_interface_table_is_the_model_it_was_read_from(cfg):
