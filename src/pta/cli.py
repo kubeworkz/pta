@@ -104,7 +104,10 @@ def _print_summary(result) -> None:
         for line in core_report:
             print(f"                  {line}")
     print(f"  signed MVM      {summary['mvm_worst_relative_error']*100:.2f} % worst relative error")
-    print(f"  throughput      {m['tops']:.1f} TOPS at {m['baud_ghz']:.0f} GBd")
+    print(
+        f"  throughput      {m['tops']:.1f} TOPS at {m['baud_ghz']:.0f} GBd"
+        "  (model output at the assumed rate, not a measurement)"
+    )
     print(f"  efficiency      {m['tops_per_w']:.2f} TOPS/W  ({m['energy_per_mac_fj']:.1f} fJ/MAC)")
     print(f"  receiver        {m['snr_db']:.1f} dB SNR, {m['enob_bits']:.2f} bits ENOB")
     margin = m.get("variation")
@@ -418,7 +421,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         path = layout_module.save_manifest(system, cfg.path("metrics"))
         # Print the same shape that goes to metrics.json, so the padded-port count is
         # visible from the command itself and not only in the file.
-        print(json.dumps({key: system[key] for key in ("tops", "tops_per_w", "energy_per_mac_fj", "snr_db", "enob_bits", "port_pads")}, indent=2))
+        # ``baud_ghz`` sits beside ``tops`` because the TOPS figure is ``2·N²·K·baud``: without
+        # the rate in view a reader cannot tell an assumption from a result. The line under the
+        # block says the same thing in words, since the JSON alone cannot carry a caveat.
+        print(json.dumps({key: system[key] for key in ("tops", "baud_ghz", "tops_per_w", "energy_per_mac_fj", "snr_db", "enob_bits", "port_pads")}, indent=2))
+        print(
+            f"throughput: {system['tops']:.1f} TOPS at {system['baud_ghz']:.0f} GBd"
+            " is a model output at the assumed rate, not a measurement"
+        )
         print(f"written: {path}")
         # The margin sits beside the nominal point: a fab partner asks about the ring drift
         # before any of the electrical budgets, so it prints where the headline numbers do.

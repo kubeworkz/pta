@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from conftest import backticked, doc_section
+from conftest import CONFIG_PATH, backticked, doc_section
 from pta import io, layout
 from pta.cli import main
 from pta.config import load_config
@@ -199,6 +199,84 @@ def test_cli_reports_ingested_core_without_density(tmp_path, cfg, capsys):
     assert "no density map" in captured.err
     assert "Traceback" not in captured.err
     assert captured.out == ""
+
+
+def _throughput_line(printed: str) -> str:
+    """The one summary line that starts with the throughput label."""
+    lines = [line for line in printed.splitlines() if line.strip().startswith("throughput")]
+    assert len(lines) == 1, f"the summary printed {len(lines)} throughput lines: {lines!r}"
+    return lines[0]
+
+
+def test_the_cli_summary_says_the_throughput_is_a_model_output(
+    pipeline_result, capsys
+):
+    """``pta all`` printed "2.4 TOPS at 25 GBd" as if the rate were a property of the chip.
+
+    The figure is ``2·N²·K·baud`` with ``baud_ghz`` taken from the config, and the rows that
+    decide whether the link reaches that rate are TBD in the compact model. The docs gained a
+    caveat for exactly this; the one line a user actually reads after running the pipeline had
+    none, so it is the last place the number still looked measured.
+
+    Checked here: the summary prints one throughput line, it still carries the model's own
+    TOPS and GBd, and it names the figure a model output at the assumed rate rather than a
+    measurement.
+
+    Not checked here: the rest of the summary, or whether the rate is reachable — that is the
+    TBD rows' question.
+    """
+    from pta.cli import _print_summary
+
+    _print_summary(pipeline_result)
+    line = _throughput_line(capsys.readouterr().out)
+    m = pipeline_result.metrics
+    assert line.startswith(f"  throughput      {m['tops']:.1f} TOPS at {m['baud_ghz']:.0f} GBd"), (
+        f"the summary line no longer leads with the model's figures: {line!r}"
+    )
+    assert "model output at the assumed rate" in line, (
+        f"the summary line no longer says the rate is assumed: {line!r}"
+    )
+    assert "not a measurement" in line, (
+        f"the summary line no longer says it is not a measurement: {line!r}"
+    )
+
+
+def test_the_metrics_command_prints_the_rate_beside_the_throughput(
+    tmp_path, monkeypatch, capsys
+):
+    """``pta metrics`` printed a bare ``"tops": 2.4``: no rate to read it against, no caveat.
+
+    The pipeline summary got a qualifier last time; this command returns before it, so it kept
+    the raw JSON. It now carries ``baud_ghz`` beside ``tops`` and one sentence under the block
+    saying the TOPS figure is a model output at that rate. Both are required here, so dropping
+    either the key or the sentence fails.
+
+    Not checked here: the accuracy of the model or whether the rate is reachable — the TBD
+    rows own that question.
+    """
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["metrics"]) == 0
+
+    out = capsys.readouterr().out
+    # Read the object itself rather than splitting on the sentence under test, so the guard
+    # still parses the JSON when that sentence is the thing that broke.
+    payload, block_end = json.JSONDecoder().raw_decode(out.lstrip())
+    after = out.lstrip()[block_end:]
+    assert "throughput:" in after, f"nothing follows the JSON block: {after!r}"
+    assert payload["baud_ghz"] == pytest.approx(load_config(CONFIG_PATH).baud_ghz), (
+        "the printed JSON no longer carries the rate the TOPS figure is computed at"
+    )
+    line = _throughput_line(out)
+    assert line.startswith(
+        f"throughput: {payload['tops']:.1f} TOPS at {payload['baud_ghz']:.0f} GBd"
+    ), f"the printed line no longer pairs the figure with the rate: {line!r}"
+    assert "model output at the assumed rate" in line, (
+        f"the printed line no longer says the rate is assumed: {line!r}"
+    )
+    assert "not a measurement" in line, (
+        f"the printed line no longer says it is not a measurement: {line!r}"
+    )
 
 
 def test_cli_reports_missing_core_file(tmp_path, capsys):
