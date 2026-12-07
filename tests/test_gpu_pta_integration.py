@@ -508,6 +508,63 @@ def test_crossing_freedom_is_attributed_to_the_drc():
     )
 
 
+#: The checks the crossing sentence credits, the module that must define them, and the
+#: word its docstring has to keep so the name still means the thing being credited.
+_DRC_CHECKS = {
+    "shorts": ("check_shorts", "overlap"),
+    "cross-reference spacing": ("check_spacing", "references"),
+}
+
+
+def test_the_checks_the_crossing_claim_credits_exist_in_the_drc():
+    """The crossing sentence names two checks, so both must still exist and still run.
+
+    The attribution guard only requires that a crossing claim names `src/pta/drc.py`; that
+    passes just as happily on a sentence crediting a check the module no longer has, which
+    is how an attribution goes stale without either document being edited. Here the claim is
+    reread for the two checks it names — the shorts check and the cross-reference spacing
+    check — and each is resolved in `drc.py`: a `def` of that name, a docstring still saying
+    what the claim says it does, and a call site, so the function is wired into the report
+    rather than left behind as dead code.
+    """
+    claims = [
+        line
+        for table in (doc_section(_VERIFIED, README), doc_section(_SUBMISSION))
+        for line in table.splitlines()
+        if "crossing" in line.lower() and "drc.py" in line
+    ]
+
+    assert claims, (
+        "no crossing claim names the DRC any more: the attribution guard should have failed "
+        "first, and this one has nothing left to resolve"
+    )
+
+    source = (ROOT / "src" / "pta" / "drc.py").read_text(encoding="utf-8")
+
+    unnamed = [
+        check for check in _DRC_CHECKS if not any(check in line for line in claims)
+    ]
+    assert not unnamed, (
+        f"the crossing claim credits {sorted(unnamed)}, which it no longer names: "
+        + "; ".join(line.strip()[:90] for line in claims)
+    )
+
+    for check, (function, sense) in _DRC_CHECKS.items():
+        assert re.search(rf"^def {function}\(", source, re.M), (
+            f"the crossing claim credits the {check} check as `{function}`, which "
+            "src/pta/drc.py does not define"
+        )
+        docstring = re.search(rf'^def {function}\(.*?"""(.*?)"""', source, re.S | re.M)
+        assert docstring and re.search(sense, docstring.group(1)), (
+            f"`{function}` still exists but no longer describes {sense!r}, so the {check} "
+            "the crossing claim credits is not what this function does"
+        )
+        assert len(re.findall(rf"\b{function}\(", source)) > 1, (
+            f"`{function}` is defined and never called: the {check} check is dead code, so "
+            "the crossing verdict no longer comes from it"
+        )
+
+
 def _preamble() -> str:
     """The unheaded paragraph at the top of the doc, where its provenance is stated."""
     text = DOC.read_text(encoding="utf-8")
