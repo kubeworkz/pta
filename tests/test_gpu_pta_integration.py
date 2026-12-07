@@ -43,6 +43,7 @@ _SECTION_1 = "## 1. Which chip is the chiplet"
 _SECTION_2 = "## 2. What the two interfaces currently cost"
 _SECTION_3 = "## 3. Three ways to hook them up"
 _SECTION_4 = "## 4. Can the PTA sit on top of a hot GPU"
+_SECTION_5 = "## 5. What to change in the repo next"
 
 #: §3's length axis, in the order the table lists it: the golden build, the untested middle,
 #: and the CMOS-swingable end.
@@ -264,6 +265,18 @@ def test_the_area_trade_prose_is_the_sweep_and_the_wafer_placement(cfg):
     # The saving the longer electrode buys, as a share of the build's wall-plug.
     assert f"~{100.0 * (1.0 - long_['power_w'] / short['power_w']):.0f} %" in prose
 
+    # Option A repeats §2's interface total as the price of keeping the data path electrical.
+    m = metrics.evaluate(cfg, variation=False)
+    interface = m["power_w"]["rf_drive"] + m["power_w"]["dac_adc"]
+    assert f"the {interface:.3f} W above" in prose
+
+    # §5 restates the same saving as the reason to sweep the length, so it is one pin.
+    closing = doc_section(_SECTION_5, DOC, one_line=True)
+    assert (
+        f"buys back {100.0 * (1.0 - long_['power_w'] / short['power_w']):.0f} % of wall-plug"
+        in closing
+    )
+
     # The grid the placement replaced, recomputed: it does not fit on the wafer at all.
     radius = layout.WAFER_DIAMETER_MM / 2.0 - layout.WAFER_EDGE_EXCLUSION_MM
     grid = int(2.0 * radius // short["die_width_mm"]) * int(
@@ -386,6 +399,16 @@ def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
     # The reach against one FSR, which is what keeps the trim single-valued.
     assert f"{thermal['ring_fsr_nm']:.1f} nm FSR" in prose
     assert f"= {thermal['reach_fraction_of_fsr']:.2f})" in prose
+
+    # The ring's own figures, which the table carries and this paragraph repeats. The Q is
+    # matched with the words around it: the table's Source column also says "Q = 20 000",
+    # so the bare figure would pass on the row that this sentence is echoing.
+    assert f"SiN ring at Q = {cfg.ring_q:,.0f}".replace(",", " ") in prose
+    assert f"{thermal['fwhm_pm']:.1f} pm channel" in prose
+    # The trim budget's price, which the section argues from before derating it.
+    assert f"per **{variation.HEATER_MW_PER_PI:g} mW**" in prose
+    # The only observables a hot calibration has: one per balanced pair.
+    assert f"the {cpo.build(cfg)['counts']['rx_pairs']} PD pairs" in prose
 
     # The heater arithmetic the section rescales: one trimmer per ring, arm and lead-in.
     assert f"{m['heater_count']} trimmers × {variation.HEATER_MW_PER_PI:g} mW" in prose
