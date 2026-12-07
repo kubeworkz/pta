@@ -480,6 +480,21 @@ _VERIFIED = "## What is verified vs modelled"
 _SUBMISSION = "## 11. Foundry submission: what a shuttle needs, what this build has"
 
 
+def _crossing_claims() -> list[str]:
+    """Every line of those two tables that makes a crossing claim, drc.py or not.
+
+    Both guards start from the same sentence, so the scan lives here: the README table is
+    sliced at its heading and §11 at its own, and only lines naming a crossing are kept.
+    Whether the claim attributes the verdict is the caller's question, not this one's.
+    """
+    return [
+        line
+        for table in (doc_section(_VERIFIED, README), doc_section(_SUBMISSION))
+        for line in table.splitlines()
+        if "crossing" in line.lower()
+    ]
+
+
 def test_crossing_freedom_is_attributed_to_the_drc():
     """A crossing claim in the README's verified table or §11 must name `src/pta/drc.py`.
 
@@ -492,12 +507,7 @@ def test_crossing_freedom_is_attributed_to_the_drc():
     occurs in senses with no attribution to make ("power crossing the plane", "20 routes,
     none crossing").
     """
-    claims = [
-        line
-        for table in (doc_section(_VERIFIED, README), doc_section(_SUBMISSION))
-        for line in table.splitlines()
-        if "crossing" in line.lower()
-    ]
+    claims = _crossing_claims()
 
     assert claims, "no crossing claim left in either table: this guard now checks nothing"
 
@@ -527,12 +537,7 @@ def test_the_checks_the_crossing_claim_credits_exist_in_the_drc():
     what the claim says it does, and a call site, so the function is wired into the report
     rather than left behind as dead code.
     """
-    claims = [
-        line
-        for table in (doc_section(_VERIFIED, README), doc_section(_SUBMISSION))
-        for line in table.splitlines()
-        if "crossing" in line.lower() and "drc.py" in line
-    ]
+    claims = [line for line in _crossing_claims() if "drc.py" in line]
 
     assert claims, (
         "no crossing claim names the DRC any more: the attribution guard should have failed "
