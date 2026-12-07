@@ -975,6 +975,21 @@ def _latency_mentions() -> list[str]:
     return mentions
 
 
+def _tbd_row(subsection: str, label: str) -> str:
+    """The §2.1 table row for ``label`` in ``subsection``, as one line.
+
+    The caveat and the acceptance table both rest on these rows being open, so the lookup is
+    shared: a row that is renamed or deleted fails both, rather than only the guard that
+    happens to search for it.
+    """
+    section = doc_section(f"### {subsection} ", COMPACT_MODEL)
+    row = next((line for line in section.splitlines() if line.startswith(f"| {label} |")), None)
+    assert row is not None, (
+        f"§{subsection} no longer has a {label!r} row; the writeup still calls it TBD"
+    )
+    return row
+
+
 def test_the_gpu_writeup_caves_its_baud_rate_to_the_tbd_rows(small_cfg):
     """The writeup's caveat is prose no other guard reads, so it is held to what it cites.
 
@@ -1011,14 +1026,7 @@ def test_the_gpu_writeup_caves_its_baud_rate_to_the_tbd_rows(small_cfg):
         )
 
     for subsection, label, word in _BAUD_TBD_ROWS:
-        section = doc_section(f"### {subsection} ", COMPACT_MODEL)
-        row = next(
-            (line for line in section.splitlines() if line.startswith(f"| {label} |")), None
-        )
-        assert row is not None, (
-            f"§{subsection} no longer has a {label!r} row; the caveat still calls it TBD"
-        )
-        value = row.split("|")[2].strip()
+        value = _tbd_row(subsection, label).split("|")[2].strip()
         assert "TBD" in value, (
             f"§{subsection}'s {label!r} row now reads {value!r}; the caveat claims it is still "
             "open, so either the model answers it and the caveat says so, or the row is wrong"
@@ -1034,4 +1042,81 @@ def test_the_gpu_writeup_caves_its_baud_rate_to_the_tbd_rows(small_cfg):
     assert not mentions, (
         f"the caveat says no latency is modelled, but {mentions} mention it; a latency model "
         "retires that sentence, it does not leave it contradicting the code"
+    )
+
+
+#: The writeup's acceptance table, one row per TBD the caveat names: the row's first cell, the
+#: words its criterion has to keep using, and the §2.1 rows that stay open until it is closed.
+#: A criterion that drifts off its instrument, or a row dropped, leaves a TBD with no plan.
+_ACCEPTANCE_SECTION = "## Confirming the speed"
+_ACCEPTANCE_ROWS = (
+    ("Modulator bandwidth, chirp", "3 dB", (("2.1.1", "Modulator bandwidth, chirp"),)),
+    ("Skew between pairs", "unit interval", (("2.1.1", "Skew between pairs"),)),
+    (
+        "DAC and ADC resolution",
+        "ENOB",
+        (("2.1.1", "DAC resolution"), ("2.1.2", "ADC resolution")),
+    ),
+    ("Latency", "group delay", ()),
+)
+
+
+def _acceptance_rows() -> dict[str, list[str]]:
+    """The writeup's acceptance table as cells, keyed by its first cell, header dropped."""
+    rows = {}
+    for line in doc_section(_ACCEPTANCE_SECTION, DOC).splitlines():
+        if not line.startswith("|") or set(line) <= set("|-: "):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if cells[0] != "TBD":
+            rows[cells[0]] = cells
+    return rows
+
+
+def test_the_writeup_states_how_each_tbd_would_be_confirmed():
+    """The acceptance table is the only place the four open rows are turned into a criterion.
+
+    A criterion is a promise about a measurement nobody has made yet, so it is the easiest
+    prose in the writeup to delete: dropping the section, dropping a row, or rewording an
+    "accept when" off its instrument leaves an open TBD with no stated way to close it, and
+    every other guard still passes, because the caveat above still names the row.
+
+    Checked here: the section and its four-column table are present; each TBD the caveat names
+    has a row whose criterion still names its instrument (3 dB point, unit interval, ENOB,
+    group delay); each row's backing §2.1 rows still read TBD; and the closing sentence still
+    makes confirmed throughput the measured rate in the model's own product.
+
+    Not checked here: whether those criteria are the right ones, or whether a criterion is
+    strict enough — they are targets this repo cannot test, and the guard only keeps them from
+    vanishing or drifting off the row they belong to.
+    """
+    section = doc_section(_ACCEPTANCE_SECTION, DOC)
+    assert section.count("| TBD |") == 1, (
+        "the acceptance section no longer holds one table headed '| TBD |'"
+    )
+
+    rows = _acceptance_rows()
+    for label, word, backing in _ACCEPTANCE_ROWS:
+        assert label in rows, (
+            f"the acceptance table has no {label!r} row, and the caveat still calls that TBD"
+        )
+        cells = rows[label]
+        assert len(cells) == 4, (
+            f"the {label!r} row has {len(cells)} cells, not the table's four columns"
+        )
+        # The instrument and the threshold can sit in either column: the latency row measures
+        # a group delay and accepts on a recorded one, so both cells are read.
+        assert word.lower() in " ".join(cells[1:3]).lower(), (
+            f"the {label!r} row no longer measures or accepts on {word!r}: {cells[1:3]!r}"
+        )
+        for subsection, tbd_label in backing:
+            value = _tbd_row(subsection, tbd_label).split("|")[2].strip()
+            assert "TBD" in value, (
+                f"§{subsection}'s {tbd_label!r} row now reads {value!r}; the {label!r} "
+                "criterion is written as work still to do"
+            )
+
+    assert "measured rate in place of `baud_ghz`" in re.sub(r"\s+", " ", section), (
+        "the section no longer says the confirmed throughput substitutes the measured rate "
+        "into the model's own product"
     )

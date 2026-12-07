@@ -167,3 +167,19 @@ because it also protects Q, loss and the TFLN bond.
 1. §2.2's wording and `cpo_link.json`'s `partition` strings now say explicitly that only light crosses the optical path — `COMB_SIG_IN` feeds the MZM's optical input — and that the operand crosses on the twelve differential pairs. `gpu_chiplet_tx` became `host_light_source`, since no transmitter is part of this budget. Done (`f237238`); the numbers above are unchanged by it.
 2. The temperature operating point is now a config field — `optics_temperature_c` = 65 °C, with `heater_mw_per_pi_design` = 25 mW/π as the named divisor — and `pta cpo` reports the reach, headroom and trim power at it, so "can it sit on the GPU" is a number the pipeline prints rather than an argument. Done (`1fc8918`).
 3. `pareto_sweep` now takes a `lengths_mm` axis — modulator length is the knob that buys back 26 % of wall-plug — and each point carries the die it costs: area, dies per 200 mm wafer and TOPS/W/mm², with the wafer count a corner-inclusive placement rather than a grid. Done (`4f6e54e`, `b6ef1a2`).
+
+## Confirming the speed
+
+Nothing here is measured today. These are the criteria that would close the four TBD rows
+above and turn the assumed rate into a number; each lands back in the row that is open now, so
+the caveat and the model move together.
+
+| TBD | What confirms it | Accept when | Lands in |
+|---|---|---|---|
+| Modulator bandwidth, chirp | EO `S21` of a standalone MZM — VNA plus a photodiode faster than the drive — then a PRBS eye with all 12 pairs driven at once | the 3 dB point is at or above the assumed baud rate, and the eye is open at 1e-12 BER at that rate | §2.1.1, and a field beside `baud_ghz` |
+| Skew between pairs | pair-to-pair delay against one reference pair, measured at the pads | the spread is a tenth of a unit interval or less at the assumed rate, so the 12 pairs still land on one symbol | §2.1.1, same place |
+| DAC and ADC resolution | converter ENOB from a sine fit at the sample rate, at the swing the drive needs | the measured ENOB is at least the link model's, so the link rather than the converter sets the bits | §2.1.1 and §2.1.2 |
+| Latency | end-to-end group delay from the drive pads to the ADC output, which is also what any timing budget is tested against | a recorded delay with its uncertainty, and a budget here that reproduces it | a timing block this writeup does not have |
+
+Throughput becomes a confirmed figure only after the eye passes: it is the same `2·N²·K·baud`
+product with the measured rate in place of `baud_ghz`.
