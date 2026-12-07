@@ -472,6 +472,42 @@ def test_every_section_reference_resolves_to_a_heading():
     )
 
 
+README = ROOT / "README.md"
+#: The README table that says what is verified, and the §11 row that makes the same kind
+#: of claim about the layout's connectivity. Both credited the circuit solve with crossing
+#: freedom until the sentiment was corrected; the guard below holds the correction.
+_VERIFIED = "## What is verified vs modelled"
+_SUBMISSION = "## 11. Foundry submission: what a shuttle needs, what this build has"
+
+
+def test_crossing_freedom_is_attributed_to_the_drc():
+    """A crossing claim in the README's verified table or §11 must name `src/pta/drc.py`.
+
+    The verdict is the DRC's: the shorts check reports two distinct cell references sharing
+    material, and the cross-reference spacing check a route in one cell passing within the
+    joint width of a route in another, both measured on the written GDS through gdstk.
+    PhotonForge supplies the port map the manifest records, so a sentence crediting the
+    circuit solve with "no crossings" names the wrong tool — and the sentence reads as
+    evidence, because the solve did run. Only these two tables are read: the word also
+    occurs in senses with no attribution to make ("power crossing the plane", "20 routes,
+    none crossing").
+    """
+    claims = [
+        line
+        for table in (doc_section(_VERIFIED, README), doc_section(_SUBMISSION))
+        for line in table.splitlines()
+        if "crossing" in line.lower()
+    ]
+
+    assert claims, "no crossing claim left in either table: this guard now checks nothing"
+
+    unattributed = [line for line in claims if "drc.py" not in line]
+    assert not unattributed, (
+        "crossing claims that do not name the DRC, which is where the verdict comes from "
+        "(src/pta/drc.py): " + "; ".join(line.strip()[:90] for line in unattributed)
+    )
+
+
 def _preamble() -> str:
     """The unheaded paragraph at the top of the doc, where its provenance is stated."""
     text = DOC.read_text(encoding="utf-8")
