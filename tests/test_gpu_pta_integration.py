@@ -410,6 +410,11 @@ def test_the_heat_prose_figures_are_the_ones_the_model_gives(cfg):
     # The only observables a hot calibration has: one per balanced pair.
     assert f"the {cpo.build(cfg)['counts']['rx_pairs']} PD pairs" in prose
 
+    # The bank the gradient runs across: every mux cell sits on a lane centre, so its span
+    # is the lane-centre span and not the die's height, which is the nearby but different
+    # 2.2 mm the opening paragraph quotes.
+    assert f"{(cfg.N - 1) * cfg.lane_pitch / 1000:.1f} mm mux bank" in prose
+
     # The heater arithmetic the section rescales: one trimmer per ring, arm and lead-in.
     assert f"{m['heater_count']} trimmers × {variation.HEATER_MW_PER_PI:g} mW" in prose
     assert f"{m['power_w']['thermal_tuning'] * 1e3:.0f} mW thermal line" in prose
