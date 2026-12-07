@@ -13,7 +13,14 @@ import numpy as np
 import pytest
 import yaml
 
-from conftest import CONFIG_PATH, backticked, backticked_identifiers, doc_section
+from conftest import (
+    CONFIG_PATH,
+    backticked,
+    backticked_identifiers,
+    doc_section,
+    layout_manifest,
+    module_source,
+)
 from pta import core, host_interface, metrics, smodels, variation, verify
 from pta.cli import main
 from pta.config import ARTIFACTS, AcceleratorConfig
@@ -24,12 +31,8 @@ _CHECKLIST = "### 2.1.6"
 _ROW_LINE = re.compile(r"^\|\s*[^|]*?\s*\|\s*(?P<row>[^|]*?)\s*\|")
 
 
-def _manifest(cfg):
-    return json.loads(cfg.path("layout").read_text(encoding="utf-8"))
-
-
 def test_mzm_drive_is_the_configs_v_pi_and_the_link_models_power(small_cfg, pipeline_result):
-    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    payload = host_interface.build(small_cfg, layout_manifest(small_cfg))
     drive = payload["mzm_drive"]
 
     assert drive["v_pi_v"] == pytest.approx(small_cfg.v_pi)
@@ -49,7 +52,7 @@ def test_mzm_drive_is_the_configs_v_pi_and_the_link_models_power(small_cfg, pipe
 
 
 def test_every_channel_names_a_pad_or_port_the_layout_has(small_cfg, pipeline_result):
-    manifest = _manifest(small_cfg)
+    manifest = layout_manifest(small_cfg)
     payload = host_interface.build(small_cfg, manifest)
     pads = {terminal["name"]: terminal for terminal in manifest["terminals"]}
 
@@ -86,7 +89,7 @@ def test_every_channel_names_a_pad_or_port_the_layout_has(small_cfg, pipeline_re
 
 
 def test_heater_channels_match_the_drawn_split_and_the_budget(small_cfg, pipeline_result):
-    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    payload = host_interface.build(small_cfg, layout_manifest(small_cfg))
     heaters = payload["heater_control"]
 
     roles = [channel["role"] for channel in heaters["list"]]
@@ -102,7 +105,7 @@ def test_heater_channels_match_the_drawn_split_and_the_budget(small_cfg, pipelin
 
 
 def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
-    manifest = _manifest(small_cfg)
+    manifest = layout_manifest(small_cfg)
     terminals = manifest["terminals"]
     roles = {}
     for terminal in terminals:
@@ -127,7 +130,7 @@ def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
 
 
 def test_netlist_maps_every_pad_to_the_net_of_its_device(small_cfg, pipeline_result):
-    manifest = _manifest(small_cfg)
+    manifest = layout_manifest(small_cfg)
     nets = manifest["nets"]
     terminals = {terminal["name"]: terminal for terminal in manifest["terminals"]}
 
@@ -163,21 +166,21 @@ def test_netlist_maps_every_pad_to_the_net_of_its_device(small_cfg, pipeline_res
 
 
 def test_a_manifest_without_pads_is_an_error_rather_than_a_guess(small_cfg, pipeline_result):
-    manifest = dict(_manifest(small_cfg))
+    manifest = dict(layout_manifest(small_cfg))
     manifest.pop("terminals")
     with pytest.raises(host_interface.HostInterfaceError, match="no terminals"):
         host_interface.build(small_cfg, manifest)
 
 
 def test_a_manifest_without_nets_is_an_error_rather_than_a_guess(small_cfg, pipeline_result):
-    manifest = dict(_manifest(small_cfg))
+    manifest = dict(layout_manifest(small_cfg))
     manifest.pop("nets")
     with pytest.raises(host_interface.HostInterfaceError, match="no nets"):
         host_interface.build(small_cfg, manifest)
 
 
 def test_unknown_parameters_are_null_rather_than_guessed(small_cfg, pipeline_result):
-    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    payload = host_interface.build(small_cfg, layout_manifest(small_cfg))
     rows = {row["parameter"]: row for row in payload["tbd"]}
 
     assert set(rows) >= {"dac_bits", "adc_bits", "pair_skew", "heater_bus", "line_separation"}
@@ -206,7 +209,7 @@ def test_the_grxgpu_checklist_names_exactly_the_open_rows(small_cfg, pipeline_re
     assert named, "§2.1.6's tables no longer name a `tbd` row in their second column"
     assert len(named) == len(set(named)), f"§2.1.6 asks the same row twice: {named}"
 
-    open_rows = {row["parameter"] for row in host_interface.build(small_cfg, _manifest(small_cfg))["tbd"]}
+    open_rows = {row["parameter"] for row in host_interface.build(small_cfg, layout_manifest(small_cfg))["tbd"]}
     missing = sorted(open_rows - set(named))
     stale = sorted(set(named) - open_rows)
     assert not missing, f"§2.1.6 does not ask about {missing}"
@@ -233,7 +236,7 @@ def test_section_2_1_2_asks_the_detector_rows_the_file_emits(small_cfg, pipeline
     from the doc fails here; the pad wording is checked the same way, against the manifest's
     terminals rather than against the sentence alone.
     """
-    manifest = _manifest(small_cfg)
+    manifest = layout_manifest(small_cfg)
     payload = host_interface.build(small_cfg, manifest)
     rows = {row["parameter"]: row for row in payload["tbd"]}
     for name in _DETECTOR_ROWS:
@@ -319,7 +322,7 @@ def test_every_tbd_reason_still_describes_this_file(small_cfg, pipeline_result):
     denies: a drawn diode for a channel whose pad is a name only, or missing pads where the
     layout draws them. A quoted number is compared with the value the file carries.
     """
-    manifest = _manifest(small_cfg)
+    manifest = layout_manifest(small_cfg)
     payload = host_interface.build(small_cfg, manifest)
     rows = {row["parameter"]: row["reason"] for row in payload["tbd"]}
     detection = payload["detection"]
@@ -406,7 +409,7 @@ def test_the_absences_the_reasons_lean_on_are_still_absences(small_cfg, pipeline
     asserts a modelled skew, TIA transfer function, chirp or thermal transient while §7 says
     there is none, and that the conversion charge it quotes is §7's number.
     """
-    manifest = _manifest(small_cfg)
+    manifest = layout_manifest(small_cfg)
     payload = host_interface.build(small_cfg, manifest)
     rows = {row["parameter"]: row["reason"] for row in payload["tbd"]}
     section_7 = doc_section("## 7. What is deliberately absent", one_line=True)
@@ -619,7 +622,7 @@ def test_the_figures_section_2_1_quotes_are_the_builds(small_cfg, cfg, pipeline_
     as plausible. Counts are the golden build's, taken from ``cfg``'s dimensions, because the
     sections describe the 4x3 chip while the test build is 2x2.
     """
-    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    payload = host_interface.build(small_cfg, layout_manifest(small_cfg))
     detection = payload["detection"]
     report = metrics.evaluate(cfg, variation=False)
     process = variation.load_process()
@@ -676,7 +679,7 @@ def test_the_figures_section_2_1_4_quotes_say_which_chip_they_describe(small_cfg
     what stops an estimate being read as a build fact or a build fact drifting into the
     estimate column.
     """
-    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    payload = host_interface.build(small_cfg, layout_manifest(small_cfg))
     detection = payload["detection"]
     report = metrics.evaluate(cfg, variation=False)
     process = variation.load_process()
@@ -791,7 +794,7 @@ def test_the_mzm_electrode_cross_section_matches_section_5_2(small_cfg, pipeline
     assert line is not None, "§2.1.1 no longer states the electrode cross-section"
     quoted = sorted(value for _t, value, _d, unit in _quoted_figures(line) if unit == "µm")
 
-    payload = host_interface.build(small_cfg, _manifest(small_cfg))
+    payload = host_interface.build(small_cfg, layout_manifest(small_cfg))
     length = [value for _t, value, _d, unit in _quoted_figures(line) if unit == "mm"]
     assert length == [payload["mzm_drive"]["electrode_length_mm"]], (
         f"§2.1.1 quotes the electrode as {length} mm; the build's is "
@@ -836,7 +839,7 @@ def test_the_figures_section_5_7_quotes_are_the_link_parameters(cfg, small_cfg, 
     the table completely: unlike §2 and §8, nothing here is read from the gitignored manifest.
     """
     section = doc_section(_SECTION_5_7)
-    detection = host_interface.build(small_cfg, _manifest(small_cfg))["detection"]
+    detection = host_interface.build(small_cfg, layout_manifest(small_cfg))["detection"]
     sources = {
         "laser_mw_per_line": (cfg.laser_mw_per_line, "mW"),
         "laser_wpe": (cfg.laser_wpe, "—"),
@@ -1051,10 +1054,6 @@ _PROTECTED_PORTS = {
 }
 
 
-def _module_source(module) -> str:
-    return Path(module.__file__).read_text(encoding="utf-8")
-
-
 def test_the_change_rules_port_rule_is_the_stored_ports_array(small_cfg, pipeline_result):
     """§10 says the filename, the `ports` array and `verify.chip_s_matrix` are one chain.
 
@@ -1145,7 +1144,7 @@ def test_the_change_rules_protected_port_names_are_still_hard_coded():
         f"§10 protects {sorted(listed)}; the rename check knows {sorted(_PROTECTED_PORTS)}"
     )
 
-    sources = {"smodels": _module_source(smodels), "verify": _module_source(verify)}
+    sources = {"smodels": module_source(smodels), "verify": module_source(verify)}
     for name, (pattern, owners) in _PROTECTED_PORTS.items():
         found = [owner for owner in sources if owner in owners and re.search(pattern, sources[owner])]
         assert found, (
