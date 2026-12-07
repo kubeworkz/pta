@@ -1122,21 +1122,25 @@ def test_the_writeup_states_how_each_tbd_would_be_confirmed():
     )
 
 
+IMPLEMENTATION_PLAN = DOCS / "implementation-plan.md"
+
 #: The two docs that repeat the golden-build throughput away from the writeup's §2: the doc,
 #: the heading whose results table carries the row, and the compact-model link as that doc
 #: writes it. Both echo the same figure, so both carry the same sentence under it.
 _THROUGHPUT_ECHOES = (
     (README, "## Golden-build results", "[`docs/compact-model.md`](docs/compact-model.md)"),
     (
-        DOCS / "implementation-plan.md",
+        IMPLEMENTATION_PLAN,
         "## 2. Architecture as built",
         "[`compact-model.md`](compact-model.md)",
     ),
 )
 
-#: The sentence that has to sit directly under each echoed table.
+#: The sentence that has to sit directly under each echoed table. It covers all three figures
+#: the table quotes at the assumed rate, not just TOPS.
 _THROUGHPUT_CAVEAT = (
-    "**The throughput is a model output at the assumed `baud_ghz`, not a measurement.**"
+    "**The throughput, efficiency (TOPS/W) and energy per MAC are model outputs at the assumed "
+    "`baud_ghz`, not measurements.**"
 )
 
 
@@ -1154,15 +1158,16 @@ def _throughput_echo(path: Path, section_heading: str) -> tuple[str, str]:
         index += 1
     while index < len(lines) and not lines[index].strip():
         index += 1
-    assert index < len(lines) and lines[index].startswith(_THROUGHPUT_CAVEAT), (
-        f"{path.name} no longer opens the paragraph under its results table with "
-        f"{_THROUGHPUT_CAVEAT!r}; the 25 GBd would read as a measured rate again"
-    )
     paragraph = []
     while index < len(lines) and lines[index].strip():
         paragraph.append(lines[index])
         index += 1
-    return lines[start].strip(), re.sub(r"\s+", " ", " ".join(paragraph)).strip()
+    merged = re.sub(r"\s+", " ", " ".join(paragraph)).strip()
+    assert merged.startswith(_THROUGHPUT_CAVEAT), (
+        f"{path.name} no longer opens the paragraph under its results table with "
+        f"{_THROUGHPUT_CAVEAT!r}; the 25 GBd would read as a measured rate again"
+    )
+    return lines[start].strip(), merged
 
 
 def test_the_repeated_speed_figures_carry_the_writeup_caveat(cfg):
@@ -1174,11 +1179,12 @@ def test_the_repeated_speed_figures_carry_the_writeup_caveat(cfg):
     throughput look measured, and nothing tied them to the section that says otherwise.
 
     Checked here: each of those two rows still reads the model's own `tops` and `baud_ghz`;
-    the paragraph directly under its table opens with the same caveat sentence, names
-    `baud_ghz`, cites §2.1.1–§2.1.2 and links the writeup's acceptance section, uses the words
-    of each TBD row that section has a criterion for, and says no latency is modelled; each
-    cited row still reads TBD; and the writeup's acceptance table still covers every row the
-    link promises a criterion for.
+    the paragraph directly under its table opens with the same caveat sentence, which covers
+    the efficiency and fJ/MAC figures the same table prints; it names `baud_ghz`, cites
+    §2.1.1–§2.1.2 and links the writeup's acceptance section, uses the words of each TBD row
+    that section has a criterion for, and says no latency is modelled; each cited row still
+    reads TBD; and the writeup's acceptance table still covers every row the link promises a
+    criterion for.
 
     Not checked here: whether those criteria can be met — the rows they close are open, and
     this guard only keeps the two echoes from losing the sentence that says so.
@@ -1199,6 +1205,12 @@ def test_the_repeated_speed_figures_carry_the_writeup_caveat(cfg):
             f"{path.name} states {row!r}; the model at this config gives {expected!r}, so "
             "either the row was edited by hand or `metrics.evaluate` moved"
         )
+        above = doc_section(section_heading, path, one_line=True).split(_THROUGHPUT_CAVEAT)[0]
+        for figure in ("TOPS/W", "fJ/MAC"):
+            assert figure in above, (
+                f"{path.name}'s table no longer prints {figure!r} above the caveat, which now "
+                "claims to cover it"
+            )
         assert compact_link in caveat, (
             f"{path.name}'s caveat no longer links {compact_link!r}, where the TBD rows are"
         )
@@ -1226,3 +1238,58 @@ def test_the_repeated_speed_figures_carry_the_writeup_caveat(cfg):
                 f"§{subsection}'s {label!r} row now reads {value!r}; {path.name}'s caveat "
                 "still says that rate is unproven"
             )
+
+
+def test_the_efficiency_figures_are_labelled_model_outputs(cfg):
+    """0.92 TOPS/W is quoted twice away from those caveats, and both quotes read as properties.
+
+    The plan's risk register caps "TOPS/W at 0.92 in the … golden build" and only the scaling
+    projection beside it says "on the same model", so the cap read as a fact about the build.
+    §2.1.4 of the compact model listed the 4 × 4 efficiency with no qualifier beside a
+    "model only" 16 × 16 cell, and the contrast implied the unqualified one was measured.
+
+    Checked here: the risk row still quotes 0.92 TOPS/W and now calls it a model output at the
+    assumed rate; §2.1.4's efficiency row still quotes the figure `metrics.evaluate` gives and
+    labels both of its columns "model only".
+
+    Not checked here: the rest of the risk register or §2.1.4, or whether the 16 × 16 point is
+    itself reachable — it is the model's next point, not a build.
+    """
+    section = doc_section("## 7. Risk register", IMPLEMENTATION_PLAN)
+    row = next(
+        (
+            line
+            for line in section.splitlines()
+            if line.startswith("| Laser wall-plug dominates")
+        ),
+        None,
+    )
+    assert row is not None, "the plan's risk register no longer has the laser wall-plug row"
+    merged = re.sub(r"\s+", " ", row)
+    assert "TOPS/W at 0.92" in merged, (
+        "the plan's risk row no longer quotes the golden build's 0.92 TOPS/W"
+    )
+    assert "model output at the assumed" in merged, (
+        "the plan's risk row quotes 0.92 TOPS/W without saying it is a model output at the "
+        "assumed rate, so the cap reads as a property of the build"
+    )
+    assert "on the same model" in merged, (
+        "the scaling projections beside it were the model's; the row no longer says so"
+    )
+
+    counts = doc_section("### 2.1.4 ", COMPACT_MODEL)
+    efficiency = next(
+        (line for line in counts.splitlines() if line.startswith("| Efficiency at that point |")),
+        None,
+    )
+    assert efficiency is not None, "§2.1.4 no longer has an 'Efficiency at that point' row"
+    cells = [cell.strip() for cell in efficiency.strip().strip("|").split("|")]
+    assert len(cells) == 3, f"§2.1.4's efficiency row has {len(cells)} cells, not three"
+    measured = metrics.evaluate(cfg, variation=False)
+    assert cells[1].startswith(f"{measured['tops_per_w']:.2f} TOPS/W"), (
+        f"§2.1.4's 4 × 4 cell reads {cells[1]!r}; the model gives "
+        f"{measured['tops_per_w']:.2f} TOPS/W at this config"
+    )
+    assert all("model only" in cell for cell in cells[1:3]), (
+        f"§2.1.4 labels one efficiency column and not the other: {cells[1:3]!r}"
+    )

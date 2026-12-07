@@ -201,7 +201,7 @@ outputs, so the only observables are the four `PD` pairs the MVM itself uses.
 | Balanced PD pairs | 4 | 16 (`N`) |
 | Heater channels | 36 | 304 (`2NK + 3N`) |
 | Symbols per second per pair | 25 G | 40 G |
-| Efficiency at that point | 0.92 TOPS/W | 5.19 TOPS/W, model only |
+| Efficiency at that point | 0.92 TOPS/W, model only | 5.19 TOPS/W, model only |
 
 Optical power is not a host responsibility: 4 mW per line of signal comb, LO at +6 dB per
 line, 1.2 W wall-plug at 20 % WPE (§5.7). The host's share of the power table is the RF

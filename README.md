@@ -26,9 +26,10 @@ COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform cor
 | Receiver | 48.0 dB SNR, 7.68-bit ENOB |
 | DRC | core 140 nm pass; chip 800/250 nm pass — 0.7998 µm width, 0.2988 µm gap measured |
 
-**The throughput is a model output at the assumed `baud_ghz`, not a measurement.** The
-modulator bandwidth, pair-to-pair skew and DAC/ADC resolution rows that decide that rate are
-**TBD** in [`docs/compact-model.md`](docs/compact-model.md) §2.1.1–§2.1.2, and
+**The throughput, efficiency (TOPS/W) and energy per MAC are model outputs at the assumed
+`baud_ghz`, not measurements.** The modulator bandwidth, pair-to-pair skew and DAC/ADC
+resolution rows that decide that rate are **TBD** in
+[`docs/compact-model.md`](docs/compact-model.md) §2.1.1–§2.1.2, and
 [`docs/gpu-pta-integration.md`](docs/gpu-pta-integration.md#confirming-the-speed) states what
 would confirm each. No latency is modelled.
 
