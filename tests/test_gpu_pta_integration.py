@@ -39,6 +39,7 @@ _ARTIFACT_ID = "01a24d34-58dc-786e-acbd-1fe27943bbc5"
 #: ``pending:``/``tab:`` marker. None of it is visible to a reader and none of it is prose.
 _BOOKKEEPING = re.compile(r"^\s*(?:\[//\]:\s*#|(?:pending|tab):)", re.IGNORECASE)
 
+_SECTION_1 = "## 1. Which chip is the chiplet"
 _SECTION_2 = "## 2. What the two interfaces currently cost"
 _SECTION_3 = "## 3. Three ways to hook them up"
 _SECTION_4 = "## 4. Can the PTA sit on top of a hot GPU"
@@ -122,6 +123,35 @@ def test_the_export_carries_no_editor_bookkeeping():
     ]
 
     assert not stray, "editor bookkeeping in the canonical export:\n" + "\n".join(stray)
+
+
+def test_the_chiplet_paragraph_is_the_floorplan_and_the_port_table(cfg):
+    """§1's tile and its five counts: what makes the PTA a chiplet rather than a block.
+
+    This is the paragraph that names the thing the rest of the writeup prices, and every
+    figure in it comes from a payload a test already builds: the drawn envelope from
+    `layout.die_envelope_um`, the optical port count from `cpo.build()`'s lane map, and the
+    pads and terminals from the config and that same map. Nothing here checks a new model,
+    so a renamed port group or a moved mux ring fails here rather than in the prose.
+    """
+    section = doc_section(_SECTION_1, DOC, one_line=True)
+    counts = cpo.build(cfg)["counts"]
+    m = metrics.evaluate(cfg, variation=False)
+    envelope = layout.die_envelope_um(cfg)
+
+    assert (
+        f"{envelope['width_um'] / 1000:.1f} × {envelope['height_um'] / 1000:.1f} mm"
+        " photonic tile" in section
+    )
+    assert f"{counts['optical_ports']} optical ports" in section
+    # One heater terminal per trimmer, one pad pair per driven lane and line, two PDs per
+    # balanced pair: the counts follow the floorplan and the port map, not a written list.
+    assert (
+        f"{m['heater_count']} heater + {cfg.N * cfg.K} differential drive pairs "
+        f"({2 * cfg.N * cfg.K} pads) + {2 * counts['rx_pairs']} detector terminals" in section
+    )
+    # The same twelve pairs again, where §1 says the operand actually arrives.
+    assert f"on the {cfg.N * cfg.K} differential pairs of §2.1.1" in section
 
 
 def test_the_interface_table_is_the_model_it_was_read_from(cfg):
