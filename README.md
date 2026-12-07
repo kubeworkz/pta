@@ -256,7 +256,7 @@ other machine — compile the sources where you run them.
 
 | Item | Status |
 |---|---|
-| Chip assembly, routing, port map | **Verified** — PhotonForge circuit solve, 24 ports, no crossings |
+| Chip assembly, routing, port map | **Verified** — PhotonForge circuit solve, 24 ports; no crossings, from the gdstk shorts and cross-reference spacing checks in `src/pta/drc.py` |
 | Signed MVM arithmetic | **Verified** — 0.51 % worst error through the full circuit model |
 | Reciprocity, passivity | **Verified** — exact by construction, asserted in tests |
 | DRC | **Approximate** — exact 140 nm core (width, gap, opening) and 800/250 nm routing checks with declared-joint spacing, not the foundry deck |
