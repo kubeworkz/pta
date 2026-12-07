@@ -5,7 +5,9 @@ artifact of the same title is regenerated from it block for block: nothing can r
 artifact, so the file is both the copy a test can read and the copy to edit. That export
 is one-way in structure as well as in figures: the editor's own anchor lines are dropped
 on the way out and must not come back in, which is its own guard below. Its §2 and §3
-tables are one ``metrics.pareto_sweep`` run away from the numbers, its §4 table is ``cpo.build()["thermal"]``, and the prose around them quotes the
+tables are one ``metrics.pareto_sweep`` run away from the numbers, §3's CPO paragraph is
+``cpo.build()``'s budget, receiver and recovery blocks, its §4 table is
+``cpo.build()["thermal"]``, and the prose around them quotes the
 same figures again, so each table row and each quoted prose figure is rebuilt here from the
 model and compared with the document's own cell.
 
@@ -241,6 +243,33 @@ def test_the_area_trade_prose_is_the_sweep_and_the_wafer_placement(cfg):
     assert grid == 1408
     assert grid > short["dies_per_200mm_wafer"]
     assert grid > math.pi * radius**2 / short["die_area_mm2"]
+
+
+def test_the_cpo_option_prose_is_the_link_plan(cfg):
+    """§3 C: the one-way loss, the SNR it costs, and the laser that buys the SNR back.
+
+    These are the only quantified figures behind option C, and they live in `cpo.build()`'s
+    budget, receiver and recovery blocks, which no other guard reads: a change to the loss or
+    the launch power would move the model and leave this sentence quoting the old link, with
+    every table guard still green because none of them looks at the package.
+    """
+    prose = doc_section(_SECTION_3, DOC, one_line=True)
+    plan = cpo.build(cfg)
+
+    assert f"{plan['budget']['one_way_loss_db']:.1f} dB assumed" in prose
+    assert f"{plan['receiver']['snr_cost_db']:.2f} dB of SNR" in prose
+    assert f"at {plan['budget']['launch_mw_per_line']:g} mW/line" in prose
+    assert f"{plan['recovery']['laser_mw_per_line']:.2f} mW/line" in prose
+
+    # The power the recovery costs is the one figure no field states: it is the difference
+    # between the boosted total and the on-chip one, and the sentence truncates it to one
+    # decimal (1.36 W reads as +1.3 W) rather than rounding it to +1.4 W. Pinned as that
+    # bracket so a delta that leaves it fails instead of quietly re-reading as "about 1.3".
+    boost_w = (
+        plan["recovery"]["power_w_total"] - plan["recovery"]["power_w_on_chip"]
+    )
+    assert "+1.3 W" in prose
+    assert 1.3 <= boost_w < 1.4
 
 
 def test_the_heat_table_is_the_thermal_budget_row_for_row(cfg):
