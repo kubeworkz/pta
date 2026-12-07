@@ -1120,3 +1120,109 @@ def test_the_writeup_states_how_each_tbd_would_be_confirmed():
         "the section no longer says the confirmed throughput substitutes the measured rate "
         "into the model's own product"
     )
+
+
+#: The two docs that repeat the golden-build throughput away from the writeup's §2: the doc,
+#: the heading whose results table carries the row, and the compact-model link as that doc
+#: writes it. Both echo the same figure, so both carry the same sentence under it.
+_THROUGHPUT_ECHOES = (
+    (README, "## Golden-build results", "[`docs/compact-model.md`](docs/compact-model.md)"),
+    (
+        DOCS / "implementation-plan.md",
+        "## 2. Architecture as built",
+        "[`compact-model.md`](compact-model.md)",
+    ),
+)
+
+#: The sentence that has to sit directly under each echoed table.
+_THROUGHPUT_CAVEAT = (
+    "**The throughput is a model output at the assumed `baud_ghz`, not a measurement.**"
+)
+
+
+def _throughput_echo(path: Path, section_heading: str) -> tuple[str, str]:
+    """The ``| Throughput |`` row and the paragraph under its table, both as one line."""
+    lines = doc_section(section_heading, path).splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.startswith("| Throughput |")), None
+    )
+    assert start is not None, (
+        f"{path.name} {section_heading!r} no longer has a '| Throughput |' row"
+    )
+    index = start + 1
+    while index < len(lines) and lines[index].lstrip().startswith("|"):
+        index += 1
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    assert index < len(lines) and lines[index].startswith(_THROUGHPUT_CAVEAT), (
+        f"{path.name} no longer opens the paragraph under its results table with "
+        f"{_THROUGHPUT_CAVEAT!r}; the 25 GBd would read as a measured rate again"
+    )
+    paragraph = []
+    while index < len(lines) and lines[index].strip():
+        paragraph.append(lines[index])
+        index += 1
+    return lines[start].strip(), re.sub(r"\s+", " ", " ".join(paragraph)).strip()
+
+
+def test_the_repeated_speed_figures_carry_the_writeup_caveat(cfg):
+    """README and the plan print "2.4 TOPS at 25 GBd" with the writeup's §2 nowhere near it.
+
+    The caveat and the acceptance table live in `docs/gpu-pta-integration.md`, but the figure a
+    reader meets first is the one-line row in the README's results table and in §2 of the
+    implementation plan. Neither doc said the 25 GBd is an assumption, so both made the
+    throughput look measured, and nothing tied them to the section that says otherwise.
+
+    Checked here: each of those two rows still reads the model's own `tops` and `baud_ghz`;
+    the paragraph directly under its table opens with the same caveat sentence, names
+    `baud_ghz`, cites §2.1.1–§2.1.2 and links the writeup's acceptance section, uses the words
+    of each TBD row that section has a criterion for, and says no latency is modelled; each
+    cited row still reads TBD; and the writeup's acceptance table still covers every row the
+    link promises a criterion for.
+
+    Not checked here: whether those criteria can be met — the rows they close are open, and
+    this guard only keeps the two echoes from losing the sentence that says so.
+    """
+    measured = metrics.evaluate(cfg, variation=False)
+    expected = (
+        f"| Throughput | {measured['tops']:.1f} TOPS at {measured['baud_ghz']:.0f} GBd |"
+    )
+    covered = {
+        tbd_label
+        for *_head, backing in _ACCEPTANCE_ROWS
+        for _subsection, tbd_label in backing
+    }
+
+    for path, section_heading, compact_link in _THROUGHPUT_ECHOES:
+        row, caveat = _throughput_echo(path, section_heading)
+        assert row == expected, (
+            f"{path.name} states {row!r}; the model at this config gives {expected!r}, so "
+            "either the row was edited by hand or `metrics.evaluate` moved"
+        )
+        assert compact_link in caveat, (
+            f"{path.name}'s caveat no longer links {compact_link!r}, where the TBD rows are"
+        )
+        assert "gpu-pta-integration.md#confirming-the-speed" in caveat, (
+            f"{path.name}'s caveat no longer points at the writeup's acceptance section"
+        )
+        for subsection in ("2.1.1", "2.1.2"):
+            assert f"§{subsection}" in caveat, (
+                f"{path.name}'s caveat no longer cites §{subsection}, which the link promises"
+            )
+        assert "no latency is modelled" in caveat.lower(), (
+            f"{path.name}'s caveat no longer says latency is unmodelled"
+        )
+        for subsection, label, word in _BAUD_TBD_ROWS:
+            assert word.lower() in caveat.lower(), (
+                f"{path.name}'s caveat no longer names {word!r}, the §{subsection} row it "
+                "says is open"
+            )
+            assert label in covered, (
+                f"the writeup's acceptance table no longer covers {label!r}, which "
+                f"{path.name} points a reader at"
+            )
+            value = _tbd_row(subsection, label).split("|")[2].strip()
+            assert "TBD" in value, (
+                f"§{subsection}'s {label!r} row now reads {value!r}; {path.name}'s caveat "
+                "still says that rate is unproven"
+            )
