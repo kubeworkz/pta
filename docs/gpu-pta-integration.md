@@ -183,3 +183,19 @@ the caveat and the model move together.
 
 Throughput becomes a confirmed figure only after the eye passes: it is the same `2·N²·K·baud`
 product with the measured rate in place of `baud_ghz`.
+
+## What the bench has to measure
+
+The acceptance table says what would close each TBD; this one says what has to be on a bench to
+produce it, in the order to spend money in. Each row accepts on a number, because a curve that
+looks plausible is not a criterion.
+
+| # | Measurement | Bench setup | Accept when |
+|---|---|---|---|
+| 1 | Heater efficiency at temperature | a thermal-chuck probe station on a mux ring with its heater: bias power against resonance shift at 25, 40 and 65 °C | π per 2.5 mW survives at 65 °C — the operating point's trim stays inside the 2.5 mW budget, so `thermal.headroom_derated` is still at or above 1 — and the mW/K curve the lane trim will use is recorded |
+| 2 | EO `S21` | a VNA on a standalone MZM, with a photodiode faster than the drive; the same part gives V_π at the drive's rate | the 3 dB point is at or above the assumed baud rate, and the V_π measured there decides which of the 5, 10 or 20 mm modulators §3 trades |
+| 3 | The twelve-pair eye | a PRBS source and BERT driving all 12 differential pairs at once, pair-to-pair delay taken against one reference pair at the pads | the eye is open at 1e-12 BER at the assumed rate, and the pair spread stays inside a tenth of a unit interval |
+| 4 | Latency | time-domain group delay from the drive pads to the ADC output, with its uncertainty stated | a recorded delay with its uncertainty, and a timing block here that reproduces it |
+
+Nothing measured on this bench moves a figure in this writeup until it lands in the row that is
+open now: a pass retires a TBD, and a fail moves the assumption and the model together.

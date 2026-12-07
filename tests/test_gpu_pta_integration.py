@@ -1122,6 +1122,95 @@ def test_the_writeup_states_how_each_tbd_would_be_confirmed():
     )
 
 
+#: The bench section, in the order it claims is cheapest-first: each row's measurement, a word
+#: its setup must keep naming, and the words its acceptance must keep resting on. Reordering the
+#: rows, or letting a row accept on nothing measurable, is what this tuple is for.
+_BENCH_SECTION = "## What the bench has to measure"
+_BENCH_ROWS = (
+    ("Heater efficiency at temperature", "resonance shift", ("65 °C", "headroom_derated")),
+    ("EO `S21`", "VNA", ("3 dB", "baud rate")),
+    ("The twelve-pair eye", "PRBS", ("1e-12 BER", "unit interval")),
+    ("Latency", "group delay", ("uncertainty", "timing block")),
+)
+
+
+def _bench_rows() -> list[list[str]]:
+    """The bench table's body rows as cells, in the order the document writes them."""
+    rows = []
+    for line in doc_section(_BENCH_SECTION, DOC).splitlines():
+        if not line.startswith("|") or set(line) <= set("|-: "):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if cells[0].isdigit():
+            rows.append(cells)
+    return rows
+
+
+def test_the_writeup_says_what_the_bench_has_to_measure():
+    """The bench table is the only place the criteria above are turned into something to build.
+
+    A measurement plan is the part of a writeup that disappears quietly: the acceptance table
+    still promises a 3 dB point, and nothing says what bench produces one or in what order to
+    buy it. The rows are also easy to shuffle into a nicer-looking sequence, which would lose
+    the claim the section exists to make -- the heater sweep is the cheap one and the one every
+    other number leans on, so it goes first.
+
+    Checked here: the section and its four-column table are present with rows numbered 1-4; each
+    row still names its instrument and still accepts on a number (65 °C and the derated
+    headroom, a 3 dB point, 1e-12 BER, a recorded delay with uncertainty); the rows appear in
+    that numbered order; and the closing sentence still sends a result back into the open row
+    rather than into the figures.
+
+    Not checked here: whether that bench is sufficient or correctly specified -- it is a plan
+    this repo cannot run, so the guard only keeps it from vanishing, drifting off its instrument
+    or being reordered.
+    """
+    section = doc_section(_BENCH_SECTION, DOC)
+    assert section.count("| # |") == 1, (
+        "the bench section no longer holds one table headed '| # |'"
+    )
+
+    ordered = _bench_rows()
+    # Physical order, not just the numbers: moving a row and its number together keeps every
+    # label paired with the right digit while destroying the order the section claims.
+    assert [cells[0] for cells in ordered] == [str(n) for n in range(1, len(_BENCH_ROWS) + 1)], (
+        f"the bench rows are numbered {[cells[0] for cells in ordered]!r} down the table, and "
+        "the section's order is the order to spend money in"
+    )
+    assert [cells[1] for cells in ordered] == [m for m, _, _ in _BENCH_ROWS], (
+        f"the bench rows are ordered {[cells[1] for cells in ordered]!r} down the table, not "
+        f"{[m for m, _, _ in _BENCH_ROWS]!r}"
+    )
+
+    rows = {cells[1]: cells for cells in ordered}
+    for index, (measurement, setup_word, accept_words) in enumerate(_BENCH_ROWS, start=1):
+        assert measurement in rows, (
+            f"the bench table has no {measurement!r} row, and the acceptance table still "
+            "promises a measurement nothing here plans"
+        )
+        cells = rows[measurement]
+        assert len(cells) == 4, (
+            f"the {measurement!r} row has {len(cells)} cells, not the table's four columns"
+        )
+        assert cells[0] == str(index), (
+            f"the {measurement!r} row is numbered {cells[0]!r}, not {index}; the section's "
+            "order is the order to spend money in"
+        )
+        assert setup_word.lower() in cells[2].lower(), (
+            f"the {measurement!r} row no longer names {setup_word!r} as its instrument: "
+            f"{cells[2]!r}"
+        )
+        for word in accept_words:
+            assert word.lower() in cells[3].lower(), (
+                f"the {measurement!r} row no longer accepts on {word!r}: {cells[3]!r}"
+            )
+
+    flat = re.sub(r"\s+", " ", section)
+    assert "lands in the row that is open now" in flat, (
+        "the section no longer sends a bench result into the open TBD row rather than into the "
+        "figures above"
+    )
+
 IMPLEMENTATION_PLAN = DOCS / "implementation-plan.md"
 
 #: The two docs that repeat the golden-build throughput away from the writeup's §2: the doc,
