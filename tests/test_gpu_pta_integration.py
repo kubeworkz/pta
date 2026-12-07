@@ -35,7 +35,7 @@ from conftest import (
     COMPACT_MODEL, DOCS, ROOT, backticked, doc_section, layout_manifest,
     module_source,
 )
-from pta import bundle, cpo, drc, layout, metrics, variation
+from pta import bundle, cli, cpo, drc, layout, metrics, variation, verify, weights
 from pta.config import ARTIFACTS
 
 DOC = DOCS / "gpu-pta-integration.md"
@@ -1211,15 +1211,44 @@ def test_the_writeup_says_what_the_bench_has_to_measure():
         "figures above"
     )
 
-#: A backticked span that names a payload field rather than a word: a lower-case identifier, or
-#: a dotted path into a block (``thermal.headroom_derated``). An instrument's ``S21`` does not
-#: match, so the check reads the model fields the section names and not its prose.
-_BENCH_FIELD = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?$")
+#: A backticked span that names something in the model rather than a word: a lower-case
+#: identifier, or a dotted path into a payload block or a module (``thermal.headroom_derated``,
+#: ``layout.dies_per_wafer``). An instrument's ``S21``, a port named in capitals or
+#: ``2·N²·K·baud`` does not match, so the check reads the names the writeup makes a claim about.
+_CITED_NAME = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?$")
 
-#: The two fields the section must keep naming: the derated headroom row 1 accepts on, and the
-#: rate every row is specified at, named in the sentence that hands the measurement into the
-#: model. Lost backticks would otherwise let a renamed field go unnoticed.
+#: A commit id, which §5 quotes to say when a change landed. It is a reference to the history
+#: rather than a name in the tree, so nothing in the model can rename or drop it.
+_COMMIT_ID = re.compile(r"^[0-9a-f]{7,40}$")
+
+#: The pta modules the writeup cites by name: ``layout.dies_per_wafer`` reads as an attribute of
+#: one of these rather than a key of a payload, and ``pareto_sweep`` or ``verify.lane_trim`` has
+#: to be found in one of them.
+_CITED_MODULES = {
+    module.__name__.rsplit(".", 1)[-1]: module
+    for module in (bundle, cli, cpo, drc, layout, metrics, variation, verify, weights)
+}
+
+#: The fields the writeup must keep citing, or a row written against them stops being checked:
+#: the bench section's derated headroom and assumed rate, and §4's derated reach and ring FSR,
+#: which are the row its verdict turns on. Backticks lost to a rewrite are otherwise silent.
+_CITED_FIELDS = (
+    "thermal.headroom_derated",
+    "thermal.reach_k_derated",
+    "thermal.ring_fsr_nm",
+    "baud_ghz",
+)
+
+#: The bench section's two fields, pinned as a claim about that section: the headroom the
+#: heater sweep has to keep at or above 1, and the rate every row is specified at.
 _BENCH_FIELDS = ("thermal.headroom_derated", "baud_ghz")
+
+#: Names the writeup uses that the model deliberately does not carry, with the reason. Anything
+#: else in backticks has to resolve, and an entry nothing cites any more fails the check, so this
+#: list cannot quietly become the place unresolved names go to be forgotten.
+_NOT_A_NAME = {
+    "gpu_chiplet_tx": "§5 names the old TBD parameter that became `host_light_source`",
+}
 
 
 def _bench_field_refs() -> list[tuple[str, str]]:
@@ -1236,14 +1265,30 @@ def _bench_field_refs() -> list[tuple[str, str]]:
     refs = [
         (span, "the sentence above the table")
         for span in backticked(handoff)
-        if _BENCH_FIELD.match(span)
+        if _CITED_NAME.match(span)
     ]
     for cells in _bench_rows():
         refs += [
             (span, f"the {cells[1]!r} row")
             for span in backticked(" ".join(cells))
-            if _BENCH_FIELD.match(span)
+            if _CITED_NAME.match(span)
         ]
+    return refs
+
+
+def _cited_names() -> list[tuple[str, str]]:
+    """Every model name the writeup backticks, with the line it cites it on.
+
+    The scope is the whole document: §2 and §3 cite the modules and the config behind their
+    tables, §4's table cites the thermal block by name, and §5 and the benches cite the fields
+    the open rows would land in. Line numbers rather than section names keep the report useful
+    after a rewrite moves a row.
+    """
+    refs = []
+    for number, line in enumerate(DOC.read_text(encoding="utf-8").splitlines(), start=1):
+        for span in backticked(line):
+            if _CITED_NAME.match(span) and not _COMMIT_ID.match(span):
+                refs.append((span, f"line {number}"))
     return refs
 
 
@@ -1260,6 +1305,58 @@ def _printed_payloads(cfg) -> dict[str, dict]:
     }
 
 
+def _payload_names(node: object, out: set[str]) -> None:
+    """Every key in a payload, at any depth, plus the names its TBD rows carry.
+
+    ``headroom`` is cited bare while it lives inside ``thermal``, so a bare name is looked for
+    at any depth rather than only at the top level. A ``parameter`` value is a TBD row's name
+    (``host_light_source``), which the writeup cites the same way.
+    """
+    if isinstance(node, dict):
+        for key, value in node.items():
+            out.add(key)
+            if key == "parameter" and isinstance(value, str):
+                out.add(value)
+            _payload_names(value, out)
+    elif isinstance(node, list):
+        for item in node:
+            _payload_names(item, out)
+
+
+def _model_names(cfg) -> set[str]:
+    """Every bare name the tree gives the things the writeup backticks.
+
+    A name resolves as a key anywhere in a printed payload, a field of either config record the
+    model reads (``dn_eff_per_k`` is a field of the process config), a name defined in a pta
+    module or an argument of one of its functions (``lengths_mm`` is ``pareto_sweep``'s axis),
+    or an artifact filename (``cpo_link.json``).
+    """
+    names = set(ARTIFACTS.values())
+    for payload in _printed_payloads(cfg).values():
+        _payload_names(payload, names)
+    for record in (cfg, variation.load_process()):
+        names.update(name for name in dir(record) if not name.startswith("_"))
+    for module in _CITED_MODULES.values():
+        for name, value in vars(module).items():
+            if getattr(value, "__module__", None) != module.__name__:
+                continue
+            names.add(name)
+            if inspect.isfunction(value):
+                names.update(inspect.signature(value).parameters)
+    return names
+
+
+def _is_tree_file(name: str) -> bool:
+    """Whether the writeup is naming a file: an artifact the pipeline writes, or one in the tree.
+
+    A module, a doc or a config file is cited the same way as a field, so it is checked the same
+    way: the file has to be there, under the name the writeup uses.
+    """
+    return name in ARTIFACTS.values() or any(
+        (folder / name).is_file() for folder in (ROOT / "src" / "pta", DOCS, ROOT / "configs")
+    )
+
+
 def _unresolved(payload: dict, path: str) -> str | None:
     """``None`` if ``path`` resolves, else where the lookup stops and what is there."""
     node: object = payload
@@ -1272,23 +1369,43 @@ def _unresolved(payload: dict, path: str) -> str | None:
     return None
 
 
-def test_the_bench_table_cites_only_fields_the_model_prints(cfg):
+def _unresolved_name(name: str, known: set[str], payloads: dict[str, dict]) -> str | None:
+    """``None`` if the writeup's name still exists in the tree, else what was looked for."""
+    if _is_tree_file(name):
+        return None
+    if "." in name:
+        head, attribute = name.split(".", 1)
+        module = _CITED_MODULES.get(head)
+        if module is not None:
+            if hasattr(module, attribute):
+                return None
+            return f"pta.{head} has no {attribute!r}"
+        problems = {command: _unresolved(payload, name) for command, payload in payloads.items()}
+        if any(problem is None for problem in problems.values()):
+            return None
+        return "; ".join(f"{command}: {problem}" for command, problem in problems.items())
+    if name in known:
+        return None
+    return (
+        "no key of a printed payload, field of the model's config, name or argument in a pta "
+        "module, or artifact filename has that name"
+    )
+
+
+def test_the_bench_section_still_names_the_fields_its_rows_read():
     """Row 1 accepts on ``thermal.headroom_derated``, and every row is specified at ``baud_ghz``.
 
-    A field name in the writeup is a promise that the pipeline emits it: a bench engineer takes
-    the name from the table and looks it up in ``cpo_link.json`` or the block ``pta metrics``
-    prints. Renaming that key in ``cpo.build``'s thermal budget would leave the table citing a
-    field nothing prints, and no test sits between the two.
+    The two names are the section's own claim about the model: the headroom the heater sweep has
+    to keep at or above 1, and the rate each row is measured at. They are pinned here rather than
+    left to the whole-document guard, which would still pass if the section lost them while every
+    remaining name resolved.
 
-    Checked here: the section still names both of its fields; and every backticked field it
-    names -- in the table's rows or in the sentence above it that hands the measured rate into
-    the model -- is a key of at least one payload the pipeline prints.
+    Checked here: the bench section still backticks both names -- row 1 and the sentence above
+    the table.
 
-    Not checked here: the values, or whether a name still means what it did -- a rename that
-    kept the old name is invisible to a lookup.
+    Not checked here: that the model has them; the doc-wide guard does the lookup.
     """
-    refs = _bench_field_refs()
-    cited = {field for field, _ in refs}
+    cited = {field for field, _ in _bench_field_refs()}
     for field in _BENCH_FIELDS:
         assert field in cited, (
             f"the bench section no longer names `{field}` in backticks; the rows accept on the "
@@ -1296,13 +1413,46 @@ def test_the_bench_table_cites_only_fields_the_model_prints(cfg):
             "would stop checking"
         )
 
-    payloads = _printed_payloads(cfg)
-    for field, where in refs:
-        problems = {name: _unresolved(payload, field) for name, payload in payloads.items()}
-        assert any(problem is None for problem in problems.values()), (
-            f"{where} cites `{field}`, which neither printed payload has: "
-            + "; ".join(f"{name}: {problem}" for name, problem in problems.items())
+
+def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):
+    """§4 accepts on ``thermal.headroom_derated``, and §2 states every figure at ``baud_ghz``.
+
+    A backticked name is a promise that the tree still has it: a reader takes the name from
+    §4's table and looks it up in ``cpo_link.json``, or follows ``layout.dies_per_wafer`` into
+    ``layout.py``. Renaming that key or function would leave the writeup citing something
+    nothing emits. Only the bench section's two fields were checked before this, so §4's row
+    and the rest of the document could drift out from under their names unnoticed.
+
+    Checked here: every lower-case backticked name in the writeup resolves -- as a payload key
+    at any depth, a config field, a module name or attribute or function argument, a TBD row's
+    parameter name, or a file the tree carries; the fields the bench and §4 rows are written
+    against are still cited; and the one name the writeup says was replaced is the only
+    exception, with no stale entries in that list.
+
+    Not checked here: the values, or whether a name still means what it did -- a rename that
+    left the old spelling resolving somewhere else in the model is invisible to a lookup.
+    """
+    refs = _cited_names()
+    cited = {name for name, _ in refs}
+    for name in _CITED_FIELDS:
+        assert name in cited, (
+            f"the writeup no longer cites `{name}`, and a row in it is written against that "
+            "field; losing the backticks would stop this check seeing a rename"
         )
+
+    known = _model_names(cfg)
+    payloads = _printed_payloads(cfg)
+    stale = set(_NOT_A_NAME)
+    for name, where in refs:
+        if name in _NOT_A_NAME:
+            stale.discard(name)
+            continue
+        problem = _unresolved_name(name, known, payloads)
+        assert problem is None, f"the writeup cites `{name}` at {where}, and {problem}"
+    assert not stale, (
+        f"{sorted(stale)!r} is excused in _NOT_A_NAME and the writeup no longer cites it; drop "
+        "the entry so the exceptions stay a list of what the document actually says"
+    )
 
 IMPLEMENTATION_PLAN = DOCS / "implementation-plan.md"
 
