@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -85,6 +86,16 @@ def load_fence(path: Path, needle: str, name: str):
     exec(compile(fence_source(path, needle), str(path), "exec"), namespace)
     assert name in namespace, f"{path.name} fence containing {needle!r} does not define {name!r}"
     return namespace[name]
+
+
+def module_source(module) -> str:
+    """The source text of a module, for holding a hard-coded name to the code that has it."""
+    return Path(module.__file__).read_text(encoding="utf-8")
+
+
+def layout_manifest(cfg) -> dict:
+    """The layout manifest the pipeline wrote for ``cfg``."""
+    return json.loads(cfg.path("layout").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="session")

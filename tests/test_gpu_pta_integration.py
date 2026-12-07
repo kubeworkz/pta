@@ -23,13 +23,20 @@ and the fix is in one of the two, decided by which is wrong.
 
 from __future__ import annotations
 
+import inspect
 import math
 import re
+from pathlib import Path
 
+import numpy as np
 import pytest
 
-from conftest import COMPACT_MODEL, DOCS, ROOT, doc_section
-from pta import cpo, layout, metrics, variation
+from conftest import (
+    COMPACT_MODEL, DOCS, ROOT, backticked, doc_section, layout_manifest,
+    module_source,
+)
+from pta import bundle, cpo, drc, layout, metrics, variation
+from pta.config import ARTIFACTS
 
 DOC = DOCS / "gpu-pta-integration.md"
 #: The Freebuff artifact this file is the canonical copy of; regenerating it needs the id.
@@ -610,3 +617,234 @@ def test_the_provenance_sentence_names_modules_that_exist():
     assert named
     for name in named:
         assert (ROOT / "src" / "pta" / name).is_file(), f"§1 names {name}, which is not in src/pta"
+
+
+# -- §11's verifiable columns: the files, the figures and the block statuses --------
+
+#: Every file §11's "This build has" column claims, with the code that writes it: an
+#: `ARTIFACTS` key for the pipeline's own output, or a module name for a file written
+#: somewhere the config does not index (`bundle` writes its manifest beside the archive).
+#: Declared rather than scraped so that dropping a name from the table fails here too — a
+#: regex over the section would happily accept a table with a row removed.
+_SUBMISSION_FILES = {
+    "pta_chip.gds": ("artifacts", "chip_gds"),
+    "pta_core.gds": ("artifacts", "core_gds"),
+    "core_smatrix.npz": ("artifacts", "core_npz"),
+    "layout_manifest.json": ("artifacts", "layout"),
+    "drc_core.json": ("artifacts", "drc_core"),
+    "drc_chip.json": ("artifacts", "drc_chip"),
+    "portal_manifest.json": ("bundle", "portal_manifest.json"),
+}
+_ARTIFACT_SUFFIXES = (".json", ".gds", ".npz", ".zip")
+
+
+def _quoted_files(section: str) -> set[str]:
+    """The file names §11 quotes in backticks, as opposed to the modules it also names."""
+    return {
+        name
+        for name in backticked(section)
+        if name.endswith(_ARTIFACT_SUFFIXES) and "/" not in name and " " not in name
+    }
+
+
+def test_the_artifacts_section_11_names_are_files_the_build_writes(small_cfg, pipeline_result):
+    """§11's "This build has" column is a list of files, so each one has to exist.
+
+    Checked here: every artifact-shaped name §11 quotes is declared in `_SUBMISSION_FILES`,
+    the `ARTIFACTS` entries still resolve to those names, and the small build left each one
+    in its artifacts directory — a renamed artifact fails here rather than only in a table a
+    reviewer trusts. `portal_manifest.json` is the one file the config does not index, so it
+    is held to the bundler's source instead, including the `bytes` and `sha256` entry the row
+    says the manifest indexes with. The layout row's "ports, centres, directions and
+    connections" is checked against the manifest's own structure, which is as far as the
+    wording can be sourced.
+
+    Not checked here: the parts of the column that describe what a foundry would find — that
+    the DRC reports are the keyword for a real deck, that the layout has no crossings (a
+    positive-area overlap between two references, which only `drc.check_shorts` reports;
+    `drc.check_spacing` skips such a pair because the two nets are joined, so it measures
+    clearance and cannot see a crossing — and this file checks neither), that
+    `pta_chip.gds` opens in a viewer a fab uses, and that the bundle's device list has the
+    dimensions a submission expects. The golden artifacts that would show any of this are
+    gitignored, and a test that restated them would only grade its own copy.
+    """
+    section = doc_section(_SUBMISSION)
+    quoted = _quoted_files(section)
+    assert quoted == set(_SUBMISSION_FILES), (
+        f"§11 names the files {sorted(quoted)}; this test knows "
+        f"{sorted(_SUBMISSION_FILES)}. A new table row needs a producer here, and a row "
+        "that lost its artifact needs the entry dropped in the same commit"
+    )
+
+    sources = {"bundle": module_source(bundle)}
+    for name, (written_by, key) in _SUBMISSION_FILES.items():
+        if written_by == "artifacts":
+            assert ARTIFACTS[key] == name, (
+                f"§11 says the build has `{name}`; `ARTIFACTS[{key!r}]` is "
+                f"{ARTIFACTS[key]!r}"
+            )
+            path = Path(small_cfg.artifacts_dir) / name
+            assert path.exists(), (
+                f"§11 says the build has `{name}`, and the pipeline wrote no such file"
+            )
+        else:
+            assert f'"{key}"' in sources[written_by], (
+                f"§11 says the build has `{name}`; `{written_by}` no longer writes that name"
+            )
+
+    # The row says the manifest indexes the files with sizes and sha256, which is the whole
+    # of what it offers a foundry, so the two fields are held to the module that builds it.
+    for field in ('"bytes"', '"sha256"'):
+        assert field in sources["bundle"], (
+            f"§11 says `portal_manifest.json` indexes files by size and sha256; `bundle` no "
+            f"longer writes a {field} entry"
+        )
+
+    payload = layout_manifest(small_cfg)
+    assert "connections" in payload, (
+        "§11 says `layout_manifest.json` carries the connections; the manifest has none"
+    )
+    for block in payload["blocks"]:
+        assert block["ports"], f"§11 says every block has ports; {block['name']} has none"
+        for port in block["ports"].values():
+            assert {"center", "direction"} <= set(port), (
+                f"§11 says the manifest carries centres and directions; {block['name']} "
+                f"holds {sorted(port)}"
+            )
+
+
+def test_the_drc_figures_section_11_quotes_are_the_rules_the_checks_run(
+    cfg, small_cfg, pipeline_result
+):
+    """The DRC row's three figures are config fields, so they are read rather than trusted.
+
+    Checked here: the core figure in the row is `drc_freeform_um` and the routing pair is
+    `drc_min_width`/`drc_min_gap`; the freeform check, run here on the small build's core GDS
+    the way `pipeline` runs it, reports those two rules and turns the opening rule on at half
+    the width — which is what lets the row name width, gap and opening for the core. The
+    routing pair is held to the config and to `check_gds`'s own `None` defaults, which is the
+    mechanism by which the chip check picks the config up; the chip DRC itself is not run
+    here (it takes about five seconds and needs the layout's declared joints).
+
+    Not checked here, and not checkable in this repository: whether these are the foundry's
+    rules. The row's point is that they are homegrown — "not the foundry deck" — and no
+    foundry deck is present to compare against, so a fab run failing on shapes these rules
+    pass is exactly the gap this test cannot close. Nor does it check that the shipped
+    `drc_core.json` was produced at these rules: that file is gitignored, and this test
+    re-runs the check instead of reading it.
+    """
+    section = doc_section(_SUBMISSION)
+    row = next(
+        (line for line in section.splitlines() if line.startswith("| Foundry DRC deck")),
+        None,
+    )
+    assert row is not None, "§11 no longer has a Foundry DRC deck row"
+    has = row.split("|")[2]
+    assert "`drc_core.json`" in has and "`drc_chip.json`" in has, (
+        f"§11's DRC row no longer names both reports: {has!r}"
+    )
+
+    # Each figure is matched with the noun it belongs to, so a pair and a single swapping
+    # places is a failure rather than a set of numbers that still adds up.
+    core = re.search(r"(\d+(?:\.\d+)?)\s*nm\s+core\b", has)
+    assert core is not None, (
+        f"§11's DRC row no longer gives the core its own nm figure: {has!r}"
+    )
+    assert float(core.group(1)) / 1000.0 == pytest.approx(cfg.drc_freeform_um), (
+        f"§11 quotes {core.group(1)} nm for the core; `drc_freeform_um` is "
+        f"{cfg.drc_freeform_um} um"
+    )
+
+    routing = re.search(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*nm\s+routing\b", has)
+    assert routing is not None, (
+        f"§11's routing figures are no longer a width/gap pair in nm: {has!r}"
+    )
+    width_nm, gap_nm = (float(value) / 1000.0 for value in routing.groups())
+    assert width_nm == pytest.approx(cfg.drc_min_width), (
+        f"§11 quotes {routing.group(1)} nm routing width; `drc_min_width` is "
+        f"{cfg.drc_min_width} um"
+    )
+    assert gap_nm == pytest.approx(cfg.drc_min_gap), (
+        f"§11 quotes {routing.group(2)} nm routing gap; `drc_min_gap` is {cfg.drc_min_gap} um"
+    )
+    for rule in ("min_width", "min_gap"):
+        assert inspect.signature(drc.check_gds).parameters[rule].default is None, (
+            f"§11 holds the routing figures to the config, and `check_gds` no longer takes "
+            f"`{rule}` from it by default"
+        )
+
+    report = drc.check_gds(
+        Path(small_cfg.artifacts_dir) / ARTIFACTS["core_gds"],
+        small_cfg,
+        rules="freeform",
+        min_width=small_cfg.drc_freeform_um,
+        min_gap=small_cfg.drc_freeform_um,
+        width_method="erosion",
+    )
+    assert report["min_width_rule_um"] == pytest.approx(small_cfg.drc_freeform_um)
+    assert report["min_gap_rule_um"] == pytest.approx(small_cfg.drc_freeform_um), (
+        f"§11 calls the core figure a width and gap rule; the check ran gap at "
+        f"{report['min_gap_rule_um']} um"
+    )
+    assert report["opening"] is not None, (
+        "§11 names an opening rule for the core, and the freeform check did not run one"
+    )
+    assert report["opening"]["radius_um"] == pytest.approx(0.5 * small_cfg.drc_freeform_um), (
+        f"the opening rule runs at {report['opening']['radius_um']} um, half of "
+        f"`drc_freeform_um`, so it tests the {int(1000 * small_cfg.drc_freeform_um)} nm "
+        "figure §11 quotes"
+    )
+
+
+def test_the_block_statuses_section_11_quotes_are_the_manifests(small_cfg, pipeline_result):
+    """§11 tells a reader what is analytic; the manifest is where the build records that.
+
+    Checked here: the block kinds behind the row's nouns carry `analytic` in the small
+    build's `layout_manifest.json`; the build claims no `em_verified` block at all, which is
+    what makes the row's "an FDTD/EM solve has to replace each" the gap rather than a status;
+    the core's npz records the `analytic` backend, so it is the surrogate the row calls it;
+    and its solved matrix is symmetric, which is the "reciprocal" half of that phrase.
+
+    Not checked here: the splitter's status. It is a standalone component (`lo_splitter.gds`)
+    with no entry in the manifest's block list and no S-matrix model, so there is nothing to
+    read a status from — §11 applies `analytic` to it, and this test can only hold that the
+    word and the block are still there. Nor is the claim that those analytic models are
+    *right* checked anywhere: that is what an FDTD or EO solve would settle, and the solvers
+    are not part of this suite.
+    """
+    section = doc_section(_SUBMISSION)
+    assert "`analytic`" in section, "§11 no longer says which blocks are analytic"
+    for noun in ("mux", "MZM", "hybrid", "splitter"):
+        assert noun in section, f"§11 no longer applies its status row to the {noun}"
+
+    payload = layout_manifest(small_cfg)
+    status = payload["model_status"]
+    kinds = {"mux": "wdm_mux", "MZM": "tfln_mzm", "hybrid": "homodyne_hybrid"}
+    for noun, kind in kinds.items():
+        assert kind in status, (
+            f"§11 calls the {noun} analytic; the manifest has no `{kind}` block to read"
+        )
+        assert status[kind] == "analytic", (
+            f"§11 calls the {noun} analytic; `{kind}` is {status[kind]!r} in the manifest"
+        )
+    assert "em_verified" not in set(status.values()), (
+        f"the build claims an EM-verified block in {sorted(status)}; §11 says an EM solve "
+        "has to replace every model in this build, and the core is the analytic surrogate"
+    )
+
+    stored = np.load(Path(small_cfg.artifacts_dir) / ARTIFACTS["core_npz"])
+    backend = str(np.asarray(stored["backend"]).item())
+    assert backend == "analytic", (
+        f"§11 calls the core a surrogate; `{ARTIFACTS['core_npz']}` records backend "
+        f"{backend!r}"
+    )
+    assert status["freeform_core"] == "analytic", (
+        f"§11 applies `analytic` to the core through its surrogate; the manifest says "
+        f"{status['freeform_core']!r}"
+    )
+    matrix = np.asarray(stored["s_matrix"], dtype=complex)
+    asymmetry = float(np.max(np.abs(matrix - matrix.transpose(0, 2, 1))))
+    assert asymmetry <= 1e-9, (
+        f"§11 calls the core reciprocal; its S-matrix differs from its transpose by "
+        f"{asymmetry:.3e}"
+    )
