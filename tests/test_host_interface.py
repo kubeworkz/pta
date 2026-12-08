@@ -1323,8 +1323,9 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
     two fields each); and the row list cannot shrink, so a rewrite that drops one fails here.
 
     Not checked here: §5.1's route lengths (`path.length()`), the block geometry constants
-    (heater and slab sizes, drop path and port pitches), the ±0.06 rad analytic phase error,
-    §5.6's standalone splitter, or whether the physics is right.
+    (heater and slab sizes, drop path and port pitches), §5.6's standalone splitter, or
+    whether the physics is right. §5.5's phase error and port coordinates are in
+    `test_the_compact_models_core_ports_and_phase_error_are_the_models` below.
     """
     section = doc_section(_SECTION_5)
     rows = len(_SECTION_5_VALUES) + len(_SECTION_5_DERIVED)
@@ -1352,6 +1353,55 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
             f"§5's `n_eff` row no longer derives the phase index from {name} = {value:.3f}: "
             f"{phase!r}"
         )
+
+
+#: §5.5's two figures the config guard above skips: the per-element phase error is a kwarg
+#: default in `core.build_core`, and the port coordinates are the arithmetic of `design_lx`,
+#: `stub_len` and `port_pitch` written out. Neither is a field, so neither was read anywhere.
+_COMPACT_5_5 = "### 5.5 Freeform core"
+
+
+def test_the_compact_models_core_ports_and_phase_error_are_the_models(cfg):
+    """§5.5 puts a number on the core's two assumptions and shows where its ports land.
+
+    `±0.06 rad` is `core.build_core`'s `phase_error_rad` default -- the residual mismatch a
+    replacement model is told to carry -- and the port sentence spells out the design region,
+    stub and pitch that put `IN_*` at `−10.5` and the four lanes on a 4 µm ladder. The §5 guard
+    beside this one reads config-backed rows, so a moved default or a resized design region
+    would leave the contract describing an aperture this tree does not build.
+
+    Checked here: the phase error against the signature's default, and the three figures the
+    port sentence derives -- the x extent, the lane formula and the four y coordinates.
+
+    Not checked here: the phase error's uniformity (the model draws from a uniform
+    distribution, but the doc's word for it is prose), the rows the config guard already holds,
+    or whether the core is any good.
+    """
+    section = doc_section(_COMPACT_5_5)
+    default = inspect.signature(core.build_core).parameters["phase_error_rad"].default
+    cell = _section_5_row(section, "analytic phase error")[1]
+    assert _row_number(cell) == pytest.approx(default), (
+        f"§5.5 quotes the analytic phase error as {cell!r}; `core.build_core` defaults to "
+        f"{default} rad"
+    )
+
+    prose = doc_section(_COMPACT_5_5, one_line=True)
+    extent = cfg.design_lx / 2 + cfg.stub_len
+    assert f"x = −({cfg.design_lx / 2:g} + {cfg.stub_len:g}) = −{extent:g}" in prose, (
+        f"§5.5's port sentence no longer derives x from the {cfg.design_lx:g} µm design region "
+        f"and the {cfg.stub_len:g} µm stub, which put it at −{extent:g} µm"
+    )
+    assert f"`+{extent:g}`" in prose, f"§5.5 no longer lands OUT_* at +{extent:g} µm"
+    ladder = ", ".join(
+        f"{'+' if value > 0 else '−'}{abs(value):g}"
+        for value in ((index - (cfg.N - 1) / 2) * cfg.port_pitch for index in range(cfg.N))
+    )
+    assert f"y = (i − {(cfg.N - 1) / 2:g})·{cfg.port_pitch:.1f}" in prose, (
+        f"§5.5's port sentence no longer derives y from a {cfg.port_pitch:g} µm pitch"
+    )
+    assert f"= `{ladder}`" in prose, (
+        f"§5.5 lands the {cfg.N} lanes on {ladder!r}; the sentence no longer says so"
+    )
 
 
 def test_the_change_rules_sign_rule_points_at_the_anchor_it_moves():
