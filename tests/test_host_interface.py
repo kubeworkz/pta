@@ -1222,9 +1222,8 @@ def test_the_change_rules_parameter_rule_is_the_config_and_section_5(cfg):
 #: explain its number after an ``=``: `n_eff` is half the sum of the two indices it names. The
 #: three §5.2 rows beyond the list this guard was written for -- `mod_length_mm`,
 #: `mod_insertion_db`, `taper_loss_db` -- are here too, because leaving them out would make the
-#: coverage arbitrary. Not covered: derived rows (`V_π`, `FWHM`, the ring-bus gap, the grid),
-#: rows that name several fields without a parameter (`stub landing limit`, `port pad`), and
-#: §5.6's splitter figures, which are block constants rather than config fields.
+#: coverage arbitrary. Rows that state a derived figure, or pack several fields into one cell
+#: without naming any, are in `_SECTION_5_DERIVED` below.
 _SECTION_5_VALUES = (
     ("`wg_width`", lambda cfg: f"{cfg.wg_width:.3f}"),
     ("`n_eff`", lambda cfg: f"{(cfg.n_sin + cfg.n_tfln_o) / 2:.4f}"),
@@ -1243,6 +1242,57 @@ _SECTION_5_VALUES = (
     ("`stub_len`", lambda cfg: f"{cfg.stub_len:.1f}"),
     ("`core_loss_db`", lambda cfg: f"{cfg.core_loss_db:.2f}"),
     ("`alpha_scale`", lambda cfg: f"{cfg.alpha_scale:.2f}"),
+)
+
+
+def _comb_centre_nm(cfg) -> float:
+    """The middle comb line in nm: the λ_c §5.3's FWHM row divides by Q."""
+    return cfg.wavelengths_um[len(cfg.wavelengths_um) // 2] * 1e3
+
+
+#: The §5 rows that state a figure computed from config fields rather than a field's own value,
+#: or that pack several fields into one cell without naming any. Each entry reads the figure out
+#: of its cell, so the connective is pinned with it: `V_π` and the ring-bus gap put theirs after
+#: an ``=``, FWHM after an ``≈``, and the last three state a shaped sentence. `V_π` keeps the
+#: bold the doc gives it, so dropping the emphasis fails rather than passing on the number.
+_SECTION_5_DERIVED = (
+    (
+        "`V_π`",
+        lambda cfg: f"**{cfg.v_pi_l / cfg.mod_length_mm * 10:.1f}**",
+        lambda cell: cell.split(" = ", 1)[0].strip(),
+    ),
+    (
+        "FWHM",
+        lambda cfg: f"{_comb_centre_nm(cfg) / cfg.ring_q:.4f}",
+        lambda cell: cell.rsplit(" ≈ ", 1)[-1].strip(),
+    ),
+    (
+        "ring–bus gap",
+        lambda cfg: f"{cfg.drc_min_gap + 0.05:.3f}",
+        lambda cell: cell.rsplit(" = ", 1)[-1].strip(),
+    ),
+    (
+        "grid",
+        lambda cfg: (
+            f"{round(cfg.design_lx / cfg.dl_opt)} × {round(cfg.design_ly / cfg.dl_opt)}"
+        ),
+        lambda cell: cell.strip(),
+    ),
+    (
+        "stub landing limit",
+        lambda cfg: (
+            f"{cfg.stub_landing_max_um:.1f} analytic / "
+            f"{cfg.stub_landing_em_max_um:.1f} ingested"
+        ),
+        lambda cell: cell.strip(),
+    ),
+    (
+        "port pad",
+        lambda cfg: (
+            f"{cfg.port_pad_depth_um:.2f} deep, {cfg.port_pad_margin_um:.2f} margin"
+        ),
+        lambda cell: cell.strip(),
+    ),
 )
 
 
@@ -1267,20 +1317,31 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
 
     Checked here: the config-backed rows of §5.1-5.6 hold the figures this config gives, at the
     precision each row states, including the two indices `n_eff` is derived from in its own
-    row; and the row list cannot shrink, so a rewrite that drops a row fails here.
+    row; the figures §5 computes rather than reads (`V_π` from `v_pi_l` and `mod_length_mm`,
+    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 500
+    grid from the design region and `dl_opt`, and the stub-landing and port-pad rows that pack
+    two fields each); and the row list cannot shrink, so a rewrite that drops one fails here.
 
-    Not checked here: the derived rows (`V_π`, `FWHM`, the ring-bus gap, the 450 × 500 grid),
-    the rows that name several fields without a parameter (`stub landing limit`, `port pad`),
-    §5.6's splitter figures (block constants, not config), or whether the physics is right.
+    Not checked here: §5.1's route lengths (`path.length()`), the block geometry constants
+    (heater and slab sizes, drop path and port pitches), the ±0.06 rad analytic phase error,
+    §5.6's standalone splitter, or whether the physics is right.
     """
     section = doc_section(_SECTION_5)
-    assert len(_SECTION_5_VALUES) >= 17, "the §5 value list shrank; the section moved"
+    rows = len(_SECTION_5_VALUES) + len(_SECTION_5_DERIVED)
+    assert rows >= 23, f"the §5 row list shrank to {rows}; the section moved"
     for marker, expected in _SECTION_5_VALUES:
         figure = expected(cfg)
         quoted = _section_5_row(section, marker)[1].split(" = ")[0].strip()
         assert quoted == figure, (
             f"§5 quotes {marker} as {quoted!r}; the config holds {figure!r}, so the "
             "replacement-model contract is describing a chip this tree no longer builds"
+        )
+    for marker, expected, quoted_from_cell in _SECTION_5_DERIVED:
+        figure = expected(cfg)
+        cell = _section_5_row(section, marker)[1]
+        assert quoted_from_cell(cell) == figure, (
+            f"§5's {marker} row states {cell!r}, which does not give {figure!r} for this "
+            "config; a derived figure moved without the table"
         )
 
     # `n_eff` is stated as the mean of the two indices, so both are quoted in that row: an edit
