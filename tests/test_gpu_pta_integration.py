@@ -1815,22 +1815,28 @@ def _tops_per_w_crossings(cfg) -> dict[float, float]:
     previous_n, previous = 4, _scaling_point(cfg, 4)
     for n in range(5, 257):
         value = _scaling_point(cfg, n)
-        for target in (15.0, 30.0):
-            if target not in crossings and value >= target:
-                crossings[target] = previous_n + (target - previous) / (value - previous)
+        # A step that does not rise has no crossing to interpolate: dividing by it would be a
+        # ZeroDivisionError on a plateau and a negative fraction on a falling curve. Skip such
+        # a step, keeping the last rising point, so a clamp the model grows later fails the
+        # assertion below rather than crashing the test.
+        if value > previous:
+            for target in (15.0, 30.0):
+                if target not in crossings and value >= target:
+                    crossings[target] = previous_n + (target - previous) / (value - previous)
+            previous_n, previous = n, value
         if len(crossings) == 2:
             return crossings
-        previous_n, previous = n, value
     raise AssertionError(f"the lane sweep reached {sorted(crossings)}, not both targets")
 
 
 def test_the_plan_risk_register_figures_are_the_models(cfg):
-    """The register quotes the RF budget, the trim budget and its count, and the laser share.
+    """The register quotes the RF and trim budgets, the heater split and the laser projections.
 
-    Those figures are the report and the config repeated in prose, and nothing read them: the
-    register's own guard holds only the 0.92 TOPS/W cap and the sentence that calls it a model
-    output. A changed heater count or a moved laser share would leave the row quoting numbers
-    the build no longer has behind it.
+    Those figures are the report, the config and the model's own scaling points repeated in
+    prose, and nothing read them: the register's own guard holds only the 0.92 TOPS/W cap and
+    the sentence that calls it a model output. A changed heater count, a moved laser share or a
+    sweep that no longer reaches the quoted window would leave the row promising numbers the
+    model does not give.
 
     Checked here: the MZM row's arm length, Vπ and rate, and the RF power it charges; the ring
     row's Q, comb spacing, trim budget, the 12/20/4 split that has to sum to the heater count,
