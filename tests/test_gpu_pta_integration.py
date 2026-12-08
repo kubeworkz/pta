@@ -1600,13 +1600,13 @@ def _fixed(value: float, places: int) -> str:
     return str(Decimal(repr(round(value, 9))).quantize(quantum, rounding=ROUND_HALF_UP))
 
 
-def _golden_row(path: Path, heading: str, prefix: str) -> str:
+def _golden_row(path: Path, section_heading: str, prefix: str) -> str:
     """The results-table row that starts with ``prefix``, as one stripped line."""
     row = next(
-        (line for line in doc_section(heading, path).splitlines() if line.startswith(prefix)),
+        (line for line in doc_section(section_heading, path).splitlines() if line.startswith(prefix)),
         None,
     )
-    assert row is not None, f"{path.name} {heading!r} has no {prefix!r} row"
+    assert row is not None, f"{path.name} {section_heading!r} has no {prefix!r} row"
     return row.strip()
 
 
@@ -1666,9 +1666,9 @@ def test_the_golden_build_rows_are_the_ones_the_model_prints(cfg):
     spacing, which no field computes.
     """
     report = metrics.evaluate(cfg, variation=False)
-    for path, heading, prefix in _GOLDEN_ROWS:
+    for path, section_heading, prefix in _GOLDEN_ROWS:
         label = prefix.strip("| ")
-        row = _golden_row(path, heading, prefix)
+        row = _golden_row(path, section_heading, prefix)
         expected = _expected_golden_row(prefix, cfg, report)
         assert row == expected, (
             f"{path.name}'s {label} row reads {row!r}; the model at this config gives "
@@ -1678,13 +1678,13 @@ def test_the_golden_build_rows_are_the_ones_the_model_prints(cfg):
 
 
 
-def _comb_bullet(path: Path, heading: str) -> str:
+def _comb_bullet(path: Path, section_heading: str) -> str:
     """The section's ``**Comb**`` bullet, wrapped lines joined into one."""
-    lines = doc_section(heading, path).splitlines()
+    lines = doc_section(section_heading, path).splitlines()
     start = next(
         (index for index, line in enumerate(lines) if line.startswith("* **Comb**")), None
     )
-    assert start is not None, f"{path.name} {heading!r} has no '**Comb**' bullet"
+    assert start is not None, f"{path.name} {section_heading!r} has no '**Comb**' bullet"
     block = [lines[start]]
     for line in lines[start + 1 :]:
         if not line.strip() or line.startswith("* "):
