@@ -1217,6 +1217,82 @@ def test_the_change_rules_parameter_rule_is_the_config_and_section_5(cfg):
         )
 
 
+#: §5.1-5.6's rows that restate a value the config holds, with the string the config writes at
+#: that row's own precision. Only the first figure of a cell is compared, because a row may
+#: explain its number after an ``=``: `n_eff` is half the sum of the two indices it names. The
+#: three §5.2 rows beyond the list this guard was written for -- `mod_length_mm`,
+#: `mod_insertion_db`, `taper_loss_db` -- are here too, because leaving them out would make the
+#: coverage arbitrary. Not covered: derived rows (`V_π`, `FWHM`, the ring-bus gap, the grid),
+#: rows that name several fields without a parameter (`stub landing limit`, `port pad`), and
+#: §5.6's splitter figures, which are block constants rather than config fields.
+_SECTION_5_VALUES = (
+    ("`wg_width`", lambda cfg: f"{cfg.wg_width:.3f}"),
+    ("`n_eff`", lambda cfg: f"{(cfg.n_sin + cfg.n_tfln_o) / 2:.4f}"),
+    ("`waveguide_loss_db_cm`", lambda cfg: f"{cfg.waveguide_loss_db_cm:.2f}"),
+    ("`v_pi_l`", lambda cfg: f"{cfg.v_pi_l:.1f}"),
+    ("`mod_length_mm`", lambda cfg: f"{cfg.mod_length_mm:.1f}"),
+    ("`mod_insertion_db`", lambda cfg: f"{cfg.mod_insertion_db:.2f}"),
+    ("`taper_loss_db`", lambda cfg: f"{cfg.taper_loss_db:.2f}"),
+    ("`ring_radius_um`", lambda cfg: f"{cfg.ring_radius_um:.1f}"),
+    ("`ring_q`", lambda cfg: f"{cfg.ring_q:,.0f}".replace(",", " ")),
+    ("`mux_loss_db`", lambda cfg: f"{cfg.mux_loss_db:.2f}"),
+    ("`hybrid_excess_db`", lambda cfg: f"{cfg.hybrid_excess_db:.2f}"),
+    ("`design_lx × design_ly`", lambda cfg: f"{cfg.design_lx:.1f} × {cfg.design_ly:.1f}"),
+    ("`dl_opt`", lambda cfg: f"{cfg.dl_opt:.3f}"),
+    ("`port_pitch`", lambda cfg: f"{cfg.port_pitch:.1f}"),
+    ("`stub_len`", lambda cfg: f"{cfg.stub_len:.1f}"),
+    ("`core_loss_db`", lambda cfg: f"{cfg.core_loss_db:.2f}"),
+    ("`alpha_scale`", lambda cfg: f"{cfg.alpha_scale:.2f}"),
+)
+
+
+def _section_5_row(section: str, marker: str) -> list[str]:
+    """The §5 table row whose first cell starts with ``marker``, as its cells."""
+    for line in section.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if cells and cells[0].startswith(marker):
+            return cells
+    raise AssertionError(f"§5 has no row whose first cell starts with {marker!r}")
+
+
+def test_the_figures_section_5_quotes_are_the_configs(cfg):
+    """§5 restates the config's own numbers, and only their names and units were read.
+
+    The section is the contract a replacement model is built against, and it opens by saying
+    the code wins if the two disagree -- but §10's rule test checks only that the names exist
+    and that a field carrying its unit in its name reports it. A changed `ring_q`,
+    `alpha_scale` or `wg_width` left the tables quoting the old numbers with every test green.
+
+    Checked here: the config-backed rows of §5.1-5.6 hold the figures this config gives, at the
+    precision each row states, including the two indices `n_eff` is derived from in its own
+    row; and the row list cannot shrink, so a rewrite that drops a row fails here.
+
+    Not checked here: the derived rows (`V_π`, `FWHM`, the ring-bus gap, the 450 × 500 grid),
+    the rows that name several fields without a parameter (`stub landing limit`, `port pad`),
+    §5.6's splitter figures (block constants, not config), or whether the physics is right.
+    """
+    section = doc_section(_SECTION_5)
+    assert len(_SECTION_5_VALUES) >= 17, "the §5 value list shrank; the section moved"
+    for marker, expected in _SECTION_5_VALUES:
+        figure = expected(cfg)
+        quoted = _section_5_row(section, marker)[1].split(" = ")[0].strip()
+        assert quoted == figure, (
+            f"§5 quotes {marker} as {quoted!r}; the config holds {figure!r}, so the "
+            "replacement-model contract is describing a chip this tree no longer builds"
+        )
+
+    # `n_eff` is stated as the mean of the two indices, so both are quoted in that row: an edit
+    # that moved one and not the other has to fail here, not only in the mean.
+    phase = _section_5_row(section, "`n_eff`")[1]
+    for name, value in (("n_sin", cfg.n_sin), ("n_tfln_o", cfg.n_tfln_o)):
+        assert f"`{name}` {value:.3f}" in phase, (
+            f"§5's `n_eff` row no longer derives the phase index from {name} = {value:.3f}: "
+            f"{phase!r}"
+        )
+
+
 def test_the_change_rules_sign_rule_points_at_the_anchor_it_moves():
     """§10's last rule sends a sign change to §8's MVM anchor; that anchor has to be there.
 
