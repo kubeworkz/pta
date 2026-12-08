@@ -1603,7 +1603,11 @@ def _fixed(value: float, places: int) -> str:
 def _golden_row(path: Path, section_heading: str, prefix: str) -> str:
     """The results-table row that starts with ``prefix``, as one stripped line."""
     row = next(
-        (line for line in doc_section(section_heading, path).splitlines() if line.startswith(prefix)),
+        (
+            line
+            for line in doc_section(section_heading, path).splitlines()
+            if line.startswith(prefix)
+        ),
         None,
     )
     assert row is not None, f"{path.name} {section_heading!r} has no {prefix!r} row"
@@ -1674,8 +1678,6 @@ def test_the_golden_build_rows_are_the_ones_the_model_prints(cfg):
             f"{path.name}'s {label} row reads {row!r}; the model at this config gives "
             f"{expected!r}, so either the row was edited by hand or the report moved"
         )
-
-
 
 
 def _comb_bullet(path: Path, section_heading: str) -> str:
@@ -1783,6 +1785,44 @@ def _risk_row(section: str, prefix: str) -> list[str]:
     assert row is not None, f"the plan's risk register has no {prefix!r} row"
     return [cell.strip() for cell in row.strip().strip("|").split("|")]
 
+#: The rate and launch the plan's scaling projections are evaluated at: 40 GBd and 4 mW per
+#: line, with the comb at half the lane count -- the pairing its 16 × 16 / 8-line and
+#: 32 × 32 / 16-line points use.
+_SCALING_BAUD_GHZ = 40.0
+_SCALING_MW_PER_LINE = 4.0
+
+
+def _scaling_point(cfg, n: int, laser_wpe: float | None = None) -> float:
+    """TOPS/W for ``n`` lanes at the plan's scaling rate and launch, comb at ``n // 2``."""
+    overrides = dict(
+        N=n,
+        wavelengths_um=tuple(float(value) for value in np.linspace(1.535, 1.565, n // 2)),
+        baud_ghz=_SCALING_BAUD_GHZ,
+        laser_mw_per_line=_SCALING_MW_PER_LINE,
+    )
+    if laser_wpe is not None:
+        overrides["laser_wpe"] = laser_wpe
+    return metrics.evaluate(cfg.with_overrides(**overrides), variation=False)["tops_per_w"]
+
+
+def _tops_per_w_crossings(cfg) -> dict[float, float]:
+    """Where the lane sweep crosses 15 and 30 TOPS/W, between neighbouring lane counts.
+
+    The row quotes the window with an ``≈`` because the crossing lands between two lanes; the
+    caller truncates to the lane below, which is the number the plan writes.
+    """
+    crossings: dict[float, float] = {}
+    previous_n, previous = 4, _scaling_point(cfg, 4)
+    for n in range(5, 257):
+        value = _scaling_point(cfg, n)
+        for target in (15.0, 30.0):
+            if target not in crossings and value >= target:
+                crossings[target] = previous_n + (target - previous) / (value - previous)
+        if len(crossings) == 2:
+            return crossings
+        previous_n, previous = n, value
+    raise AssertionError(f"the lane sweep reached {sorted(crossings)}, not both targets")
+
 
 def test_the_plan_risk_register_figures_are_the_models(cfg):
     """The register quotes the RF budget, the trim budget and its count, and the laser share.
@@ -1794,11 +1834,13 @@ def test_the_plan_risk_register_figures_are_the_models(cfg):
 
     Checked here: the MZM row's arm length, Vπ and rate, and the RF power it charges; the ring
     row's Q, comb spacing, trim budget, the 12/20/4 split that has to sum to the heater count,
-    and the thermal line the same row names; the laser's share of wall-plug power.
+    and the thermal line the same row names; the laser's share of wall-plug power; and
+    the row's two projections -- 16 × 16 / 40 GBd on a 40 % WPE laser, and the lane
+    counts where the sweep crosses 15 and 30 TOPS/W, which it quotes as an ``≈`` window.
 
-    Not checked here: the scaling projections beside them (5.19 and 10.39 TOPS/W are pinned to
-    the model in `test_metrics`; 6.50 and the N ≈ 46–92 window are not), the driver item, or
-    the Pareto sweep that would quantify the alternative.
+    Not checked here: the 0.51 % MVM error and the DRC figures, which quote gitignored
+    golden reports; the driver item; or whether a 92-lane core is buildable, which is the
+    simulation the row's alternative asks for.
     """
     section = doc_section("## 7. Risk register", IMPLEMENTATION_PLAN)
     report = metrics.evaluate(cfg, variation=False)
@@ -1840,4 +1882,20 @@ def test_the_plan_risk_register_figures_are_the_models(cfg):
     assert f"({_fixed(share, 1)} % of power)" in laser[0], (
         f"the laser risk row reads {laser[0]!r}; the laser is {share:.1f} % of the "
         f"{power['total']:.2f} W total"
+    )
+
+    # The row's two projections are model points as well: the 16 × 16 / 40 GBd figure at the
+    # shipped laser, the same point on a 40 % WPE laser, and the lane counts where the sweep
+    # crosses 15 and 30 TOPS/W.
+    base = _fixed(_scaling_point(cfg, 16), 2)
+    boosted = _fixed(_scaling_point(cfg, 16, laser_wpe=0.4), 2)
+    assert f"from {base} to {boosted} TOPS/W" in laser[2], (
+        f"the laser risk row reads {laser[2]!r}; the model gives {base} TOPS/W at 16 × 16 / "
+        f"40 GBd and {boosted} on a 40 % WPE laser"
+    )
+    crossings = _tops_per_w_crossings(cfg)
+    window = f"N ≈ {int(crossings[15.0])}–{int(crossings[30.0])}"
+    assert window in laser[1], (
+        f"the laser risk row no longer states {window!r}; the sweep crosses 15 TOPS/W at "
+        f"{crossings[15.0]:.1f} lanes and 30 at {crossings[30.0]:.1f}"
     )
