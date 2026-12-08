@@ -1451,10 +1451,8 @@ def test_the_compact_models_block_geometry_is_what_the_layout_draws(cfg, tmp_pat
     port spans, as §5.4's row spells out: a component is placed by its ports, so the tapers
     at each end count toward its length.
 
-    Not checked here: §5.3's drop-path phase, which is the propagation length `mux_model`
-    multiplies into the ring response rather than a dimension the layout draws (the drawn
-    drop's 40 µm is the s-bend's horizontal run, a different quantity); §5.1's route lengths;
-    or whether the geometry works optically.
+    Not checked here: §5.1's route lengths, or whether the geometry works optically. §5.3's
+    drop-path phase is not a drawn dimension, so the test below reads it out of the model.
     """
     pdk.install(cfg)
     freqs = cfg.freqs_hz
@@ -1583,6 +1581,56 @@ def test_the_compact_models_block_geometry_is_what_the_layout_draws(cfg, tmp_pat
         f"§5.6 no longer describes the splitter as {expected!r}; its ports span "
         f"{splitter_len:g} µm, the star is {star[1] - star[0]:g} × {star[3] - star[2]:g} µm "
         f"and the leaves are {leaf_pitch:g} µm apart"
+    )
+
+
+def test_the_compact_models_mux_drop_path_is_the_models_phase(cfg):
+    """§5.3 quotes a ``40.0 µm`` drop path; `mux_model` must apply exactly that length.
+
+    The row is a phase length, not a dimension the layout draws: `blocks.wdm_mux` emits an
+    s-bend whose horizontal run is also 40 µm, but `mux_model` multiplies its own literal
+    `exp(2πj·n_eff·L/λ)` into every channel, so the two 40s could drift apart unseen.
+
+    Checked here: `L` read back out of the model's own elements. At a channel centre the
+    ring's Lorentzian is real, so the element's phase at that frequency is only the
+    propagation term; the phase difference between two adjacent centres gives `L` without
+    naming the literal. A wrapped angle carries only ±π, which folds a longer path onto a
+    shorter one once `L` passes `1/(2·n_eff·Δ(1/λ))` -- 114 µm on this 5 nm comb -- so the
+    quoted value is checked to sit under half of that, where the recovery is the real path.
+    Both adjacent pairs must recover the same `L`, and the row must quote it to 1e-3 µm.
+
+    Not checked here: whether 40 µm is the right drop length for the ring, or the 0.60 dB
+    loss the row above charges.
+    """
+    assert cfg.K >= 2, "the drop-path phase needs two comb lines to difference"
+    centres = np.asarray(cfg.wavelengths_um, dtype=float)
+    model = smodels.mux_model(cfg, cfg.freqs_hz)
+    flat = np.asarray(model.s_array)
+
+    first, second = 1.0 / centres[0], 1.0 / centres[1]
+    alias = 1.0 / abs(2.0 * cfg.n_eff * (first - second))
+    cell = _section_5_row(doc_section(_COMPACT_5_3), "drop path (phase)")[1]
+    quoted = _row_number(cell)
+    assert quoted < 0.5 * alias, (
+        f"§5.3 puts the drop path at {cell!r} µm, past half the {alias:.1f} µm where a "
+        f"{cfg.K}-line comb's phase difference folds; the recovery would be ambiguous"
+    )
+
+    lengths, deltas = [], []
+    for k in range(cfg.K - 1):
+        z0 = flat[model.keys[(f"CH_IN_{k}@0", "BUS_OUT@0")]][k]
+        z1 = flat[model.keys[(f"CH_IN_{k + 1}@0", "BUS_OUT@0")]][k + 1]
+        delta = float(np.angle(z1 * np.conj(z0)))
+        deltas.append(delta)
+        inverse = 1.0 / centres[k + 1] - 1.0 / centres[k]
+        lengths.append(delta / (2.0 * np.pi * cfg.n_eff * inverse))
+    assert all(abs(delta) < np.pi for delta in deltas), (
+        f"a phase difference reached ±π, where the recovery folds: {deltas}"
+    )
+
+    found = " and ".join(f"{length:.3f}" for length in lengths)
+    assert lengths == pytest.approx([quoted] * len(lengths), abs=1e-3), (
+        f"§5.3 says the drop path is {cell!r} µm; the model's phase says {found} µm"
     )
 
 
