@@ -562,8 +562,9 @@ material.
 ### 5.6 LO splitter (`LO_SPLITTER`, standalone) — status `analytic`
 
 `1×N` MMI star coupler, 0.20 dB excess, equal amplitude `1/√N`, equal phase, `12 µm` leaf
-pitch, `140 µm` long. Delivered as a separate GDS and **not part of the chip** in this
-revision (LO arrives per hybrid from off chip), so it is outside the chip netlist boundary.
+pitch, `160 µm` long port to port. Delivered as a separate GDS and **not part of the chip**
+in this revision (LO arrives per hybrid from off chip), so it is outside the chip netlist
+boundary.
 
 ### 5.7 Link and receiver (model boundary, not a photonic block)
 

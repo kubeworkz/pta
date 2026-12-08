@@ -9,6 +9,7 @@ import math
 import re
 from pathlib import Path
 
+import gdstk
 import numpy as np
 import pytest
 import yaml
@@ -21,7 +22,7 @@ from conftest import (
     layout_manifest,
     module_source,
 )
-from pta import core, host_interface, metrics, smodels, variation, verify
+from pta import blocks, core, host_interface, metrics, pdk, smodels, variation, verify
 from pta.cli import main
 from pta.config import ARTIFACTS, AcceleratorConfig
 
@@ -1322,10 +1323,11 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
     grid from the design region and `dl_opt`, and the stub-landing and port-pad rows that pack
     two fields each); and the row list cannot shrink, so a rewrite that drops one fails here.
 
-    Not checked here: §5.1's route lengths (`path.length()`), the block geometry constants
-    (heater and slab sizes, drop path and port pitches), §5.6's standalone splitter, or
-    whether the physics is right. §5.5's phase error and port coordinates are in
-    `test_the_compact_models_core_ports_and_phase_error_are_the_models` below.
+    Not checked here: §5.1's route lengths (`path.length()`), or whether the physics is
+    right. §5.5's phase error and port coordinates are in
+    `test_the_compact_models_core_ports_and_phase_error_are_the_models` below, and the
+    heater, slab and port geometry §5.1-§5.6 quote is in
+    `test_the_compact_models_block_geometry_is_what_the_layout_draws`.
     """
     section = doc_section(_SECTION_5)
     rows = len(_SECTION_5_VALUES) + len(_SECTION_5_DERIVED)
@@ -1401,6 +1403,186 @@ def test_the_compact_models_core_ports_and_phase_error_are_the_models(cfg):
     )
     assert f"= `{ladder}`" in prose, (
         f"§5.5 lands the {cfg.N} lanes on {ladder!r}; the sentence no longer says so"
+    )
+
+
+#: §5.1-§5.6's geometry rows are literals inside `blocks`: a splitter slab is a local in
+#: `tfln_mzm`, a heater size a tuple beside `homodyne_hybrid`. No config field carries them,
+#: so the config guard above cannot read them and the drawn shape is the only statement of
+#: what the rows are talking about.
+_COMPACT_5_1 = "### 5.1 Waveguide route"
+_COMPACT_5_2 = "### 5.2 TFLN MZM"
+_COMPACT_5_3 = "### 5.3 Ring WDM mux"
+_COMPACT_5_4 = "### 5.4 180° hybrid"
+_COMPACT_5_6 = "### 5.6 LO splitter"
+
+
+def _drawn_boxes(component, cfg, layer_name: str, tmp_path) -> list[tuple[float, ...]]:
+    """The bounding boxes one layer's shapes occupy in a block, in cell coordinates.
+
+    The block is built fresh and written out, so what is measured is the polygon the layout
+    would emit rather than a second copy of the number the doc states.
+    """
+    path = tmp_path / f"{component.name}.gds"
+    component.write_gds(str(path))
+    top = gdstk.read_gds(str(path)).top_level()[0]
+    layer, datatype = cfg.layer(layer_name)
+    boxes = []
+    for polygon in top.get_polygons(layer=layer, datatype=datatype, depth=None):
+        points = np.asarray(polygon.points, dtype=float)
+        boxes.append(
+            (points[:, 0].min(), points[:, 0].max(), points[:, 1].min(), points[:, 1].max())
+        )
+    return boxes
+
+
+def test_the_compact_models_block_geometry_is_what_the_layout_draws(cfg, tmp_path):
+    """§5 sizes each block it models; those sizes are literals in the blocks, not fields.
+
+    Every geometry row in §5.1-§5.6 -- the route trimmer, the MZM's arm spacing, splitter
+    slab, tapers and GSG traces, the mux's ring heater and drop pitch, the hybrid's port
+    pitch, span and LO heater, and the standalone splitter's leaf pitch and length -- is
+    written into `blocks` as a local or a tuple. The config guard beside this one reads
+    config fields, so resizing a slab or moving a port left the contract describing a chip
+    this tree does not draw.
+
+    Checked here: eleven figures, each measured off the built component and compared with the
+    row or sentence that quotes it, at the precision the doc states. Both length figures are
+    port spans, as §5.4's row spells out: a component is placed by its ports, so the tapers
+    at each end count toward its length.
+
+    Not checked here: §5.3's drop-path phase, which is the propagation length `mux_model`
+    multiplies into the ring response rather than a dimension the layout draws (the drawn
+    drop's 40 µm is the s-bend's horizontal run, a different quantity); §5.1's route lengths;
+    or whether the geometry works optically.
+    """
+    pdk.install(cfg)
+    freqs = cfg.freqs_hz
+
+    # -- §5.1: the trimmer every route carries on its straight lead-in ---------------------
+    # A 300 um route is long enough to hit the lead-in cap, so the heater is drawn at its
+    # widest: 80 % of the capped lead-in, centred on it.
+    route = blocks.s_connector(cfg, "ROUTE_GEOMETRY", 300.0, 0.0, freqs)
+    [(route_x0, route_x1, route_y0, route_y1)] = _drawn_boxes(route, cfg, "heater", tmp_path)
+    # The trimmer is centred on the lead-in it covers, so its centre doubled is the lead-in.
+    lead_in = route_x0 + route_x1
+    share = (route_x1 - route_x0) / lead_in
+    cell = _section_5_row(doc_section(_COMPACT_5_1), "heater")[1]
+    expected = (
+        f"{route_y1 - route_y0:g} µm wide TiN over {share * 100:.0f} % of the "
+        f"{lead_in:g} µm lead-in"
+    )
+    assert cell == expected, f"§5.1's heater row says {cell!r}; the drawn trimmer is {expected!r}"
+
+    # -- §5.2: the MZM's splitter, its arm spacing and its electrodes ----------------------
+    transfer = smodels.mzm_transfer(cfg, np.full(cfg.K, cfg.v_pi), freqs)
+    mzm = blocks.tfln_mzm(cfg, "MZM_GEOMETRY", transfer, freqs)
+    mzm_core = _drawn_boxes(mzm, cfg, "sin_core", tmp_path)
+    # The two slabs are the only shapes wider than the 20 um tapers and taller than the 3 um
+    # the tapers open to.
+    slabs = sorted(box for box in mzm_core if box[1] - box[0] > 25.0 and box[3] - box[2] > 5.0)
+    assert len(slabs) == 2, f"the MZM should draw a splitter and a combiner slab: {slabs}"
+    slab_long = slabs[0][1] - slabs[0][0]
+    slab_wide = slabs[0][3] - slabs[0][2]
+    taper = slabs[0][0] - min(box[0] for box in mzm_core)
+    section = doc_section(_COMPACT_5_2)
+    cell = _section_5_row(section, "splitter slab")[1]
+    expected = f"{slab_wide:.1f} wide × {slab_long:.1f} long, {taper:.0f} µm tapers"
+    assert cell == expected, (
+        f"§5.2's splitter-slab row says {cell!r}; the drawn slab is {expected!r}"
+    )
+
+    arms = [box for box in mzm_core if box[3] - box[2] == pytest.approx(cfg.wg_width)]
+    assert len(arms) == 2, f"the MZM draws two arms: {arms}"
+    arm_centres = [0.5 * (box[2] + box[3]) for box in arms]
+    arm_offset = 0.5 * (max(arm_centres) - min(arm_centres))
+    cell = _section_5_row(section, "arm separation / 2")[1]
+    assert cell == f"{arm_offset:.1f}", (
+        f"§5.2 puts the arm separation at {cell!r} µm; the drawn arms sit ±{arm_offset:g} µm"
+    )
+
+    metal = _drawn_boxes(mzm, cfg, "rf_metal", tmp_path)
+    signal_box = min(metal, key=lambda box: abs(box[2] + box[3]))
+    grounds = [box for box in metal if box is not signal_box]
+    signal = signal_box[3] - signal_box[2]
+    ground = grounds[0][3] - grounds[0][2]
+    assert len(grounds) == 2, f"the MZM should draw two ground traces: {grounds}"
+    assert [box[3] - box[2] for box in grounds] == pytest.approx([ground, ground]), (
+        f"the two ground traces should be one width: {grounds}"
+    )
+    ground_offset = abs(0.5 * (grounds[0][2] + grounds[0][3]))
+    cell = _section_5_row(section, "GSG electrode")[1]
+    expected = f"{signal:.1f} signal, {ground:.1f} grounds at ±{ground_offset:.1f}"
+    assert cell == expected, f"§5.2's GSG row says {cell!r}; the drawn traces are {expected!r}"
+
+    # -- §5.3: the mux's ring trimmer and the pitch its drop ports land on ----------------
+    mux = blocks.wdm_mux(cfg, "MUX_GEOMETRY", freqs)
+    mux_heaters = _drawn_boxes(mux, cfg, "heater", tmp_path)
+    assert len(mux_heaters) == cfg.K, f"one heater per ring: {mux_heaters}"
+    heater_wide = mux_heaters[0][1] - mux_heaters[0][0]
+    heater_tall = mux_heaters[0][3] - mux_heaters[0][2]
+    assert [box[1] - box[0] for box in mux_heaters] == pytest.approx([heater_wide] * cfg.K), (
+        f"the ring heaters should be one width: {mux_heaters}"
+    )
+    assert [box[3] - box[2] for box in mux_heaters] == pytest.approx([heater_tall] * cfg.K), (
+        f"the ring heaters should be one height: {mux_heaters}"
+    )
+    section = doc_section(_COMPACT_5_3)
+    cell = _section_5_row(section, "heater")[1]
+    expected = f"{heater_wide:.1f} × {heater_tall:.1f} µm TiN per ring"
+    assert cell == expected, f"§5.3's heater row says {cell!r}; the drawn heater is {expected!r}"
+
+    drop_y = sorted(
+        port.center[1] for name, port in mux.ports.items() if name.startswith("CH_IN_")
+    )
+    drop_pitch = float(np.diff(drop_y).mean())
+    cell = _section_5_row(section, "drop port pitch")[1]
+    assert _row_number(cell) == pytest.approx(drop_pitch), (
+        f"§5.3 puts the drop port pitch at {cell!r} µm; the ports land {drop_pitch:g} µm apart"
+    )
+
+    # -- §5.4: the hybrid's ports and its LO-arm trimmer ----------------------------------
+    hybrid = blocks.homodyne_hybrid(cfg, "HYBRID_GEOMETRY", freqs)
+    hybrid_pitch = abs(hybrid.ports["SIG_IN"].center[1] - hybrid.ports["LO_IN"].center[1])
+    hybrid_span = hybrid.ports["PD_POS"].center[0] - hybrid.ports["SIG_IN"].center[0]
+    (lo_heater,) = _drawn_boxes(hybrid, cfg, "heater", tmp_path)
+    lo_wide = lo_heater[1] - lo_heater[0]
+    lo_tall = lo_heater[3] - lo_heater[2]
+    section = doc_section(_COMPACT_5_4)
+    cell = _section_5_row(section, "port pitch")[1]
+    assert cell == f"{hybrid_pitch:.1f}", (
+        f"§5.4 puts the hybrid port pitch at {cell!r} µm; the ports are {hybrid_pitch:g} µm apart"
+    )
+    cell = _section_5_row(section, "length (port to port)")[1]
+    assert cell == f"{hybrid_span:.1f}", (
+        f"§5.4 puts the hybrid at {cell!r} µm long; its ports span {hybrid_span:g} µm"
+    )
+    cell = _section_5_row(section, "LO-arm heater")[1]
+    expected = f"{lo_wide:.1f} × {lo_tall:.1f} µm"
+    assert cell == expected, (
+        f"§5.4's LO-arm heater says {cell!r}; the drawn trimmer is {expected!r}"
+    )
+
+    # -- §5.6: the standalone splitter's leaf pitch and its length ------------------------
+    splitter = blocks.lo_splitter(cfg, "LO_SPLITTER_GEOMETRY", cfg.N, freqs)
+    leaves = sorted(
+        port.center[1] for name, port in splitter.ports.items() if name.startswith("LO_OUT_")
+    )
+    assert len(leaves) == cfg.N, f"one leaf per hybrid: {leaves}"
+    leaf_pitch = float(np.diff(leaves).mean())
+    # The length is the port span, the same quantity §5.4's hybrid row quotes: the 20 um input
+    # taper, the 120 um star and the 20 um leaf tapers, so 160 um in all. Measuring only to
+    # the star's near face would leave out the input taper and quote 140 um.
+    splitter_len = max(port.center[0] for port in splitter.ports.values()) - min(
+        port.center[0] for port in splitter.ports.values()
+    )
+    star = max(_drawn_boxes(splitter, cfg, "sin_core", tmp_path), key=lambda box: box[3] - box[2])
+    prose = doc_section(_COMPACT_5_6, one_line=True)
+    expected = f"`{leaf_pitch:g} µm` leaf pitch, `{splitter_len:g} µm` long port to port"
+    assert expected in prose, (
+        f"§5.6 no longer describes the splitter as {expected!r}; its ports span "
+        f"{splitter_len:g} µm, the star is {star[1] - star[0]:g} × {star[3] - star[2]:g} µm "
+        f"and the leaves are {leaf_pitch:g} µm apart"
     )
 
 
