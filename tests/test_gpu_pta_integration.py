@@ -26,6 +26,7 @@ from __future__ import annotations
 import inspect
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import numpy as np
@@ -1572,6 +1573,155 @@ def test_the_repeated_speed_figures_carry_the_writeup_caveat(cfg):
             )
 
 
+#: The rows of the two docs' results tables that restate a model output. `Throughput` is not
+#: here -- the caveat test above compares that row -- and neither are `Signed MVM error` and
+#: `DRC`: those quote the golden build's own reports (`verification.json`, `drc_*.json`),
+#: which are gitignored, so no clean checkout can re-derive them. `Kernel` has no counterpart
+#: in the plan's table, whose §2 states the comb in bullets with a 625 GHz spacing no field
+#: computes, so only the README's row is read.
+_GOLDEN_ROWS = (
+    (README, "## Golden-build results", "| Kernel |"),
+    (README, "## Golden-build results", "| Power / efficiency |"),
+    (README, "## Golden-build results", "| Receiver |"),
+    (IMPLEMENTATION_PLAN, "## 2. Architecture as built", "| Wall-plug power |"),
+    (IMPLEMENTATION_PLAN, "## 2. Architecture as built", "| Energy efficiency |"),
+    (IMPLEMENTATION_PLAN, "## 2. Architecture as built", "| Receiver |"),
+)
+
+
+def _fixed(value: float, places: int) -> str:
+    """A model figure at the precision its doc rounds to, halves rounded up.
+
+    The model's RF drive is 0.735 W and the plan prints 0.74; ``format(0.735, ".2f")`` gives
+    0.73 because the stored double sits just under the decimal, so the row is rebuilt with
+    the half-up rounding the prose used rather than the binary result.
+    """
+    quantum = Decimal(1).scaleb(-places)
+    return str(Decimal(repr(round(value, 9))).quantize(quantum, rounding=ROUND_HALF_UP))
+
+
+def _golden_row(path: Path, heading: str, prefix: str) -> str:
+    """The results-table row that starts with ``prefix``, as one stripped line."""
+    row = next(
+        (line for line in doc_section(heading, path).splitlines() if line.startswith(prefix)),
+        None,
+    )
+    assert row is not None, f"{path.name} {heading!r} has no {prefix!r} row"
+    return row.strip()
+
+
+def _expected_golden_row(prefix: str, cfg, report: dict) -> str:
+    """The row, rebuilt from the report the pipeline prints at this config.
+
+    The shared figures are rounded once and reused, so the plan's total and its terms cannot
+    disagree with each other while each agrees with the report.
+    """
+    power = report["power_w"]
+    total = _fixed(power["total"], 2)
+    efficiency = _fixed(report["tops_per_w"], 2)
+    energy = _fixed(report["energy_per_mac_fj"], 0)
+    receiver = (
+        f"| Receiver | {_fixed(report['snr_db'], 1)} dB SNR, "
+        f"{_fixed(report['enob_bits'], 2)}-bit ENOB |"
+    )
+    comb = "/".join(f"{wavelength:.0f}" for wavelength in report["wavelengths_nm"])
+    rows = {
+        "| Kernel |": (
+            f"| Kernel | {cfg.N}×{cfg.N} signed complex, K = {cfg.K} lines @ {comb} nm |"
+        ),
+        "| Power / efficiency |": (
+            f"| Power / efficiency | {total} W, {efficiency} TOPS/W, {energy} fJ/MAC |"
+        ),
+        "| Receiver |": receiver,
+        "| Wall-plug power |": (
+            f"| Wall-plug power | {total} W (laser {_fixed(power['laser'], 2)}, "
+            f"RF {_fixed(power['rf_drive'], 2)}, DAC/ADC {_fixed(power['dac_adc'], 2)}, "
+            f"thermal {_fixed(power['thermal_tuning'], 2)}) |"
+        ),
+        "| Energy efficiency |": (
+            f"| Energy efficiency | {efficiency} TOPS/W, {energy} fJ/MAC |"
+        ),
+    }
+    assert prefix in rows, f"no expected row is built for {prefix!r}"
+    return rows[prefix]
+
+
+def test_the_golden_build_rows_are_the_ones_the_model_prints(cfg):
+    """README and the plan restate the build's kernel, power, efficiency and receiver figures.
+
+    Both docs open with a results table, and only its Throughput row was compared with the
+    report: a change to the link model moved ``metrics.evaluate``'s power, efficiency, SNR or
+    ENOB while the two tables kept printing the old numbers, and nothing failed. The plan
+    also splits the wall-plug total into the four terms it sums, which is where a changed
+    share would hide.
+
+    Checked here: each row's whole line is the string this config's report builds -- the
+    kernel from ``N``, ``K`` and ``wavelengths_nm``; total power, TOPS/W, fJ/MAC, SNR and
+    ENOB at the precision the prose rounds them to; and the plan's laser, RF, DAC/ADC and
+    thermal shares.
+
+    Not checked here: the `Signed MVM error` and `DRC` rows, which quote the golden
+    `verification.json` and `drc_*.json` (gitignored, so no clean checkout has them); the
+    chip's block, port and route counts, which need a layout run; or the plan's 625 GHz comb
+    spacing, which no field computes.
+    """
+    report = metrics.evaluate(cfg, variation=False)
+    for path, heading, prefix in _GOLDEN_ROWS:
+        label = prefix.strip("| ")
+        row = _golden_row(path, heading, prefix)
+        expected = _expected_golden_row(prefix, cfg, report)
+        assert row == expected, (
+            f"{path.name}'s {label} row reads {row!r}; the model at this config gives "
+            f"{expected!r}, so either the row was edited by hand or the report moved"
+        )
+
+
+
+
+def _comb_bullet(path: Path, heading: str) -> str:
+    """The section's ``**Comb**`` bullet, wrapped lines joined into one."""
+    lines = doc_section(heading, path).splitlines()
+    start = next(
+        (index for index, line in enumerate(lines) if line.startswith("* **Comb**")), None
+    )
+    assert start is not None, f"{path.name} {heading!r} has no '**Comb**' bullet"
+    block = [lines[start]]
+    for line in lines[start + 1 :]:
+        if not line.strip() or line.startswith("* "):
+            break
+        block.append(line)
+    return re.sub(r"\s+", " ", " ".join(block)).strip()
+
+
+def test_the_plans_comb_bullet_is_the_config(cfg):
+    """The plan states the kernel twice: in its results table and as the comb that feeds it.
+
+    The bullet is where a reader learns what the kernel is -- how many lines, which
+    wavelengths, how much light per line -- and none of those figures was read by a test, while
+    the same three are in the README's Kernel row. A change to ``wavelengths_um`` would have
+    left the plan launching the build on a comb it no longer uses.
+
+    Checked here: the line count, the three wavelengths in the order the config lists them, and
+    the per-line launch power, each read from ``metrics.evaluate``'s report of this config.
+
+    Not checked here: the 625 GHz spacing in the same parenthetical. No field computes it, and
+    the comb is not evenly spaced in frequency -- the 1545-1550 nm step is about 626 GHz and the
+    1550-1555 nm step about 622 GHz -- so the figure is prose, and rewriting it has to be a
+    deliberate reading of the grid rather than a comparison this guard can make.
+    """
+    report = metrics.evaluate(cfg, variation=False)
+    bullet = _comb_bullet(IMPLEMENTATION_PLAN, "## 2. Architecture as built")
+    wavelengths = " / ".join(f"{value:.0f}" for value in report["wavelengths_nm"])
+    assert f"K = {cfg.K} lines at {wavelengths} nm" in bullet, (
+        f"the plan's comb bullet reads {bullet!r}; the config gives {cfg.K} lines at "
+        f"{wavelengths} nm"
+    )
+    assert f"{cfg.laser_mw_per_line:g} mW per line" in bullet, (
+        f"the plan's comb bullet no longer launches {cfg.laser_mw_per_line:g} mW per line: "
+        f"{bullet!r}"
+    )
+
+
 def test_the_efficiency_figures_are_labelled_model_outputs(cfg):
     """0.92 TOPS/W is quoted twice away from those caveats, and both quotes read as properties.
 
@@ -1624,4 +1774,70 @@ def test_the_efficiency_figures_are_labelled_model_outputs(cfg):
     )
     assert all("model only" in cell for cell in cells[1:3]), (
         f"§2.1.4 labels one efficiency column and not the other: {cells[1:3]!r}"
+    )
+
+
+def _risk_row(section: str, prefix: str) -> list[str]:
+    """The risk register's row that starts with ``prefix``, as its cells."""
+    row = next((line for line in section.splitlines() if line.startswith(prefix)), None)
+    assert row is not None, f"the plan's risk register has no {prefix!r} row"
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+
+def test_the_plan_risk_register_figures_are_the_models(cfg):
+    """The register quotes the RF budget, the trim budget and its count, and the laser share.
+
+    Those figures are the report and the config repeated in prose, and nothing read them: the
+    register's own guard holds only the 0.92 TOPS/W cap and the sentence that calls it a model
+    output. A changed heater count or a moved laser share would leave the row quoting numbers
+    the build no longer has behind it.
+
+    Checked here: the MZM row's arm length, Vπ and rate, and the RF power it charges; the ring
+    row's Q, comb spacing, trim budget, the 12/20/4 split that has to sum to the heater count,
+    and the thermal line the same row names; the laser's share of wall-plug power.
+
+    Not checked here: the scaling projections beside them (5.19 and 10.39 TOPS/W are pinned to
+    the model in `test_metrics`; 6.50 and the N ≈ 46–92 window are not), the driver item, or
+    the Pareto sweep that would quantify the alternative.
+    """
+    section = doc_section("## 7. Risk register", IMPLEMENTATION_PLAN)
+    report = metrics.evaluate(cfg, variation=False)
+    power = report["power_w"]
+
+    drive = _risk_row(section, "| 5 mm MZM,")
+    v_pi = cfg.v_pi_l / cfg.mod_length_mm * 10.0
+    assert drive[0] == f"{cfg.mod_length_mm:g} mm MZM, Vπ = {v_pi:g} V at {cfg.baud_ghz:g} GBd", (
+        f"the MZM risk row reads {drive[0]!r}; the config gives a {cfg.mod_length_mm:g} mm "
+        f"arm at Vπ = {v_pi:g} V, driven at {cfg.baud_ghz:g} GBd"
+    )
+    assert f"{_fixed(power['rf_drive'], 3)} W RF budget" in drive[2], (
+        f"the MZM risk row charges {drive[2]!r} for the drive; the report's RF power is "
+        f"{power['rf_drive']:.3f} W"
+    )
+
+    heat = _risk_row(section, "| Ring thermal drift")
+    spacing_nm = (max(cfg.wavelengths_um) - min(cfg.wavelengths_um)) / (cfg.K - 1) * 1e3
+    ring, lane, lo = cfg.N * cfg.K, cfg.N * (cfg.K + 2), cfg.N
+    assert f"Q = {cfg.ring_q / 1000:g} k, {_fixed(spacing_nm, 0)} nm grid" in heat[0], (
+        f"the ring risk row reads {heat[0]!r}; the config gives Q = {cfg.ring_q:g} on a "
+        f"{spacing_nm:g} nm grid"
+    )
+    assert f"{_fixed(cfg.trim_budget_mw, 1)} mW today" in heat[2], (
+        f"the ring risk row no longer quotes trim_budget_mw as {cfg.trim_budget_mw:g} mW: "
+        f"{heat[2]!r}"
+    )
+    assert f"{ring + lane + lo} trimmers ({ring} ring, {lane} lane, {lo} LO)" in heat[2], (
+        f"the ring risk row no longer splits {ring + lane + lo} trimmers into the ring, lane "
+        f"and LO channels the layout draws: {heat[2]!r}"
+    )
+    assert f"{_fixed(power['thermal_tuning'], 2)} W in the power table" in heat[2], (
+        f"the ring risk row points at a thermal line that is not the report's "
+        f"{power['thermal_tuning']:.2f} W: {heat[2]!r}"
+    )
+
+    laser = _risk_row(section, "| Laser wall-plug dominates")
+    share = power["laser"] / power["total"] * 100.0
+    assert f"({_fixed(share, 1)} % of power)" in laser[0], (
+        f"the laser risk row reads {laser[0]!r}; the laser is {share:.1f} % of the "
+        f"{power['total']:.2f} W total"
     )
