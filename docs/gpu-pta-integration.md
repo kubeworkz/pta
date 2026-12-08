@@ -168,6 +168,61 @@ because it also protects Q, loss and the TFLN bond.
 2. The temperature operating point is now a config field — `optics_temperature_c` = 65 °C, with `heater_mw_per_pi_design` = 25 mW/π as the named divisor — and `pta cpo` reports the reach, headroom and trim power at it, so "can it sit on the GPU" is a number the pipeline prints rather than an argument. Done (`1fc8918`).
 3. `pareto_sweep` now takes a `lengths_mm` axis — modulator length is the knob that buys back 26 % of wall-plug — and each point carries the die it costs: area, dies per 200 mm wafer and TOPS/W/mm², with the wafer count a corner-inclusive placement rather than a grid. Done (`4f6e54e`, `b6ef1a2`).
 
+## 6. How the PTA compares with published accelerators
+
+**Read the PTA column as a model output.** Every figure in the row marked *this PTA* comes
+from `metrics.evaluate` on `configs/pta.yaml`, the same payload §1–§4 print, and no part of
+this chip exists. The rival rows are measured silicon unless the row says otherwise. The
+rows are also not like-for-like: the workload, the precision and the power boundary differ
+from one row to the next, and where an efficiency is the division of two published figures
+the row says so.
+
+| Design | Throughput | Efficiency | Measured? | Ref |
+|---|---|---|---|---|
+| **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output** | — |
+| Lightmatter, four 128 × 128 cores | 65.5 TOPS | 0.82 TOPS/W (derived) | measured | [1] |
+| Lightelligence PACE, 64 × 64 | 8.19 TOPS | 2.38 TOPS/W with lasers | measured | [2] |
+| Taichi, 64 × 64 chiplets | 879 TMAC/s/mm² | 160 TOPS/W, on-chip | measured | [3] |
+| Xu et al., vector convolver | 11.3 TOPS vector, 3.8 matrix | — | measured | [4] |
+| Q.ANT NPU Gen 2 | 8 GOPS | — | **vendor spec, not measured** | [5] |
+
+**Where the PTA is not behind.** Efficiency sits in the same band as the two measured
+systems: 0.92 TOPS/W against Lightmatter's 0.82 and PACE's 2.38, and both count their own
+lasers the way this writeup counts ours. Lightmatter's 0.82 is my division of its 65.5 TOPS
+by 79.6 W (78 W electrical plus 1.6 W optical), not a figure the paper states. Precision is
+also in the band: 7.7 ENOB against PACE's 7.6-bit matrix-vector product and Lightmatter's
+16-bit block format.
+
+**Where it is behind, and why that is a port count.** 2.4 TOPS is 27× below Lightmatter's
+65.5 and 3.4× below PACE's 8.19. Throughput is `2·N²·K·baud`, so it grows as the square of
+the lane count: the 4 × 4 build is small by design, not by arithmetic. At N = K = 8 the same
+model gives 25.6 TOPS at the same 25 GBd. The gap is then one die against a package of four
+128 × 128 cores [1] — scale, not efficiency.
+
+**Where the comparison breaks down.** Lightmatter and Taichi claim precision on real
+networks; ours is an analog `snr_db` of 47.98 dB with no network run, and the 7.7 ENOB is
+that SNR restated, not a converter measurement. Taichi computes with diffraction and
+interference rather than wavelength-multiplied weights, so its 160 TOPS/W is a different
+kind of operation. Xu et al. spread the vector over a comb they generate off the chip, so
+their bench is not a chip area. Q.ANT's 8 GOPS is a data sheet.
+
+**The gap none of these numbers closes.** No rival row here states its throughput at an
+*assumed* rate with modulator bandwidth, skew and converter resolution still TBD. Ours does,
+and §3 says why: 2.4 TOPS is what the model gives at 25 GBd if that rate holds. A
+comparison against measured parts is only as good as that assumption, so read this table as
+the model's position among them, not as a result.
+
+[1] Ahmed et al., "Universal photonic artificial intelligence acceleration", Nature 640,
+368–374 (2025). https://doi.org/10.1038/s41586-025-08854-x
+[2] Hua et al., "An integrated large-scale photonic accelerator with ultralow latency",
+Nature 640, 361–367 (2025). https://doi.org/10.1038/s41586-025-08786-6
+[3] Xu et al., "Large-scale photonic chiplet Taichi empowers 160-TOPS/W artificial general
+intelligence", Science 384, 202–209 (2024). https://doi.org/10.1126/science.adl1203
+[4] Xu et al., "11 TOPS photonic convolutional accelerator for optical neural networks",
+Nature 589, 44–51 (2021). https://doi.org/10.1038/s41586-020-03063-0
+[5] Q.ANT, "The photonic AI accelerator", product page, accessed 2026.
+https://qant.com/photonic-computing
+
 ## Confirming the speed
 
 Nothing here is measured today. These are the criteria that would close the four TBD rows

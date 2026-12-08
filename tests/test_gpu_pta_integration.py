@@ -1905,3 +1905,72 @@ def test_the_plan_risk_register_figures_are_the_models(cfg):
         f"the laser risk row no longer states {window!r}; the sweep crosses 15 TOPS/W at "
         f"{crossings[15.0]:.1f} lanes and 30 at {crossings[30.0]:.1f}"
     )
+
+_SECTION_6 = "## 6. How the PTA compares with published accelerators"
+
+
+def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
+    """§6's first row is the model, and every rival row carries its own source.
+
+    The section adds figures this repository does not compute, so it cannot be rebuilt from
+    a model the way §2–§4 are. What can be held is the split: the row marked *this PTA* is
+    `metrics.evaluate`'s report and says out loud that it is a model output with no
+    measurement; each rival row cites a numbered reference that resolves to a block with a
+    URL, and says whether its figure is measured or not. A row that borrows a published
+    number without a reference, or a PTA row that drifts from the payload, fails here.
+    """
+    section = doc_section(_SECTION_6, DOC)
+    rows = _table(section, "Design")
+    report = metrics.evaluate(cfg, variation=False)
+
+    ours, rivals = rows[0], rows[1:]
+    assert ours[0].startswith("**This PTA**"), f"§6's first row is {ours[0]!r}, not the PTA"
+    assert ours[1] == f"{report['tops']:.1f} TOPS"
+    assert ours[2] == f"{report['tops_per_w']:.2f} TOPS/W"
+    assert "model output" in ours[3], (
+        f"§6's PTA row reads {ours[3]!r}; the column must say this is a model output, "
+        "because nothing here is measured"
+    )
+
+    # The reference list, one block per [n], each with a URL a reader can follow.
+    blocks = [
+        block
+        for block in re.split(r"(?m)^(?=\[\d+\])", section)
+        if re.match(r"\[\d+\]", block)
+    ]
+    refs = {re.match(r"\[(\d+)\]", block).group(1): block for block in blocks}
+    assert len(refs) == len(blocks), "§6 repeats a reference number"
+    for number, block in refs.items():
+        assert "https://" in block, f"§6's reference [{number}] has no link"
+
+    # Each rival row cites a number that resolves, and says what kind of figure it is.
+    for row in rivals:
+        assert row[4] != "—", f"§6's {row[0]!r} row has no reference"
+        cited = re.findall(r"\[(\d+)\]", row[4])
+        assert cited, f"§6's {row[0]!r} row cites no reference: {row[4]!r}"
+        for number in cited:
+            assert number in refs, f"§6's {row[0]!r} row cites [{number}], which is not listed"
+        assert re.search(r"measured|vendor spec|projected", row[3]), (
+            f"§6's {row[0]!r} row does not say whether the figure is measured: {row[3]!r}"
+        )
+
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    # The two model figures the prose repeats outside the table.
+    assert f"{report['enob_bits']:.1f} ENOB" in prose
+    assert f"snr_db` of {report['snr_db']:.2f} dB" in prose
+
+    # The two multipliers are this row against two published throughputs.
+    assert f"{65.5 / report['tops']:.0f}× below Lightmatter" in prose
+    assert f"{8.19 / report['tops']:.1f}× below PACE" in prose
+
+    # The scaled build the section offers instead of a bigger die: eight lanes at eight
+    # lines and the same baud, so the model's own 2·N²·K·baud product and not a figure
+    # multiplied out here. K follows the comb, so the eight lines go with the eight lanes.
+    scaled = cfg.with_overrides(
+        N=8, wavelengths_um=tuple(1.535 + 0.005 * k for k in range(8))
+    )
+    assert scaled.K == scaled.N == 8, (
+        f"§6 offers N = K = 8; the overrides give N = {scaled.N} and K = {scaled.K}"
+    )
+    scaled_tops = metrics.evaluate(scaled, variation=False)["tops"]
+    assert f"At N = K = 8 the same model gives {scaled_tops:.1f} TOPS" in prose
