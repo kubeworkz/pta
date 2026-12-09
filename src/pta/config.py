@@ -40,6 +40,8 @@ ARTIFACTS = {
     "metrics_pareto": "metrics_pareto.json",
     "drc_core": "drc_core.json",
     "drc_chip": "drc_chip.json",
+    "deck_drc": "deck_drc.json",
+    "deck_lvs": "deck_lvs.json",
     "bundle": "pta_portal_bundle.zip",
 }
 

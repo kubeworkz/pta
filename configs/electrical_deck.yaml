@@ -1,0 +1,55 @@
+# Electrical design-rule and layout-versus-schematic deck for the PTA chip.
+#
+# This is a local deck, not a foundry one. No foundry has given us its rule file, so the
+# numbers below are the ones the drawn heaters, RF electrode pads and passivation openings
+# were built to, recorded in one place so a foundry deck can replace them without hunting
+# through Python. `status: local` says exactly that, and `pta deck` prints it beside the
+# verdict, so a pass here cannot be read as a foundry sign-off.
+#
+# The optical layers are not in this file: `pta.drc` holds the waveguide and freeform rules,
+# because those are measured on the geometry rather than read from a card.
+version: 1
+name: PTA electrical deck
+status: local
+source: >-
+  local placeholder: the pad and lead geometry of src/pta/layout.py, not a foundry rule file
+
+# Resolution of a measurement, not an allowance: 1 nm is the boolean grid and 4 nm is the
+# polygon sampler's width error, the same pair `pta.drc` reports next to its numbers.
+grid_um: 0.001
+resolution_um: 0.004
+
+drc:
+  layers:
+    heater:
+      gds: [10, 0]
+      purpose: TiN heater, its leads and its bond pads
+      min_width_um: 1.0
+      min_space_um: 1.0
+      min_pad_um: 30.0
+    rf_metal:
+      gds: [12, 0]
+      purpose: Au travelling-wave electrode, its leads and its GSG pads
+      min_width_um: 4.0
+      min_space_um: 4.0
+      min_pad_um: 30.0
+    oxide_open:
+      gds: [70, 0]
+      purpose: passivation opening over a pad
+      min_width_um: 30.0
+      # No space rule: two openings this close belong to pads that already touch on the
+      # metal layer, so the short is reported once, where it can be measured in metal.
+      min_space_um: null
+      min_pad_um: null
+
+# The opening is drawn pad-sized, so the check is registration: the opening over a pad must
+# match the pad's size to within the tolerance, and no opening may sit anywhere else.
+pad:
+  opening_layer: oxide_open
+  size_um: 40.0
+  tolerance_um: 1.0
+
+lvs:
+  # The layers whose drawn metal is turned into a netlist. The optical layers carry light,
+  # not current, so a net there would be a waveguide, not a net.
+  layers: [heater, rf_metal]

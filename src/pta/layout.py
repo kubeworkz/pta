@@ -27,17 +27,25 @@ from .config import AcceleratorConfig
 # §6's proposed terminals, drawn so the electrical contract has something to land on.
 # A pad is a square of metal on the layer its own device already uses, plus the passivation
 # opening over it, joined to that device by a lead that starts inside the device's shape and
-# ends inside the pad. Nothing is placed outside the existing die: the RF pads go into the
-# free row above or below their modulator and the heater pads sit within their own lane, so
-# ``bounds_um`` does not move and no pad is an island (the heater count is the merged
-# layer-(10, 0) component count, and a detached pad would raise it).
+# ends inside the pad. The heater pads sit within their own lane; the RF pads sit in the
+# free row above their modulator, which sets the die's top edge, so ``die_envelope_um``
+# carries that term too. No pad is an island: the heater count is the merged layer-(10, 0)
+# component count, and a detached pad would raise it.
 PAD_UM = 40.0
-PAD_ROW_UM = 63.0  # MZM pad row, from the modulator centreline
+#: RF pad row, above each modulator's centreline, um. One row per line, so the pads of
+#: adjacent lines are ``fiber_pitch`` apart. Two rows offset either side of the centreline
+#: do not work: at 63 um they left the C0 and C1 pads 1 um apart, which shorted RF_P of C0
+#: to RF_P of C1 -- the electrical deck's first finding. All three pads of a line share the
+#: row and are separated in x, because a 40 um pad needs 44 um of pitch. 60, not 48: at 48
+#: the signal pad's lower edge sat 4 um above the end of its own ground trace -- legal by
+#: the 4 um space rule and nothing a fab would want between a driven pad and its ground.
+RF_PAD_RISE_UM = 60.0
 RING_PAD_DROP_UM = 55.0  # ring pad row, below the mux centreline
 
 #: Half-height of the drawn MZM cell, um: the electrode slab and its ground traces reach this
-#: far past the waveguide stack, so the outermost lane's envelope ends on it. ``blocks.tfln_mzm``
-#: draws ``2 * arm_offset + 24.0`` across, which is 24 um either side of the centreline.
+#: far past the waveguide stack. ``blocks.tfln_mzm`` draws ``2 * arm_offset + 24.0`` across,
+#: which is 24 um either side of the centreline. The RF pad row reaches further than this, so
+#: it is the top edge of the die; see :func:`die_envelope_um`.
 MZM_HALF_HEIGHT_UM = 24.0
 
 #: Wafer the die-count figure is quoted on, and the exclusion its grid is fitted inside.
@@ -152,10 +160,15 @@ def die_envelope_um(cfg: AcceleratorConfig) -> dict[str, float]:
         + 2200.0  # core output to the hybrid
         + 70.0  # PD reference plane past the hybrid
     )
+    # The top edge is whichever reaches further above the top modulator: the drawn cell, or
+    # its RF pad row. ``RF_PAD_RISE_UM + PAD_UM / 2`` is 68 um and the cell is 24, so the pad
+    # row sets it, and the bottom edge stays on the cell because every pad sits above its own
+    # line.
     height = (
         (cfg.N - 1) * cfg.lane_pitch
         + (cfg.K - 1) * cfg.fiber_pitch
-        + 2.0 * MZM_HALF_HEIGHT_UM
+        + MZM_HALF_HEIGHT_UM
+        + max(MZM_HALF_HEIGHT_UM, RF_PAD_RISE_UM + 0.5 * PAD_UM)
     )
     return {"width_um": width, "height_um": height}
 
@@ -289,6 +302,7 @@ def build_chip(
         pad: tuple[float, float],
         lead_width: float,
         jog_y: float | None = None,
+        jog_at_attach: bool = False,
         **extra: Any,
     ) -> None:
         """Draw one pad with a lead into its device, and record it for the manifest.
@@ -298,7 +312,9 @@ def build_chip(
         point into the pad, so the pad is the same net as the device: it adds no isolated
         polygon to the layer and no electrical model of its own. The passivation opening
         goes on the pad layer, which is what makes it a bondable opening rather than a
-        metal patch.
+        metal patch. ``jog_y`` is the height of the crossing run; ``jog_at_attach`` runs it
+        at the attach point's own height, which is how a ground lead leaves the end of its
+        trace without climbing across the signal trace beside it.
         """
         layer_name = "rf_metal" if kind == "rf" else "heater"
         layer = cfg.layer(layer_name)
@@ -306,21 +322,29 @@ def build_chip(
         if jog_y is not None and px != ax:
             # Down (or up) from the device, across, then down again. The routes fanning
             # out of one block use this so their leads nest instead of meeting: each jog
-            # sits at its own height and each drop at its own x.
-            top.add(
-                layer,
-                pf.Rectangle(center=(ax, 0.5 * (ay + jog_y)), size=(lead_width, abs(jog_y - ay))),
-            )
+            # sits at its own height and each drop at its own x. A lead that crosses at
+            # the attach point's own height skips the first leg.
+            turn = ay if jog_at_attach else jog_y
+            if abs(turn - ay) > 1e-9:
+                top.add(
+                    layer,
+                    pf.Rectangle(
+                        center=(ax, 0.5 * (ay + turn)), size=(lead_width, abs(turn - ay))
+                    ),
+                )
             top.add(
                 layer,
                 pf.Rectangle(
-                    center=(0.5 * (ax + px), jog_y), size=(abs(px - ax) + lead_width, lead_width)
+                    center=(0.5 * (ax + px), turn), size=(abs(px - ax) + lead_width, lead_width)
                 ),
             )
-            top.add(
-                layer,
-                pf.Rectangle(center=(px, 0.5 * (jog_y + py)), size=(lead_width, abs(py - jog_y))),
-            )
+            if abs(py - turn) > 1e-9:
+                top.add(
+                    layer,
+                    pf.Rectangle(
+                        center=(px, 0.5 * (turn + py)), size=(lead_width, abs(py - turn))
+                    ),
+                )
         else:
             if px != ax:
                 top.add(
@@ -423,20 +447,21 @@ def build_chip(
             result.blocks.append(_describe(mzm, "tfln_mzm", "analytic_push_pull", "analytic"))
 
             # RF_P lands on the signal trace (the travelling-wave line between the arms),
-            # RF_N on the ground plane either side of it, because a differential drive is
-            # what the GSG drawing applies. The signal trace ends at the combiner slab, so
-            # the pad reaches it from beyond that end rather than crossing the grounds.
-            # The bottom modulator's pads go below it and the other two above, which keeps
-            # every pad inside the die.
+            # RF_N on the upper ground plane, and RF_G on the lower one, because a GSG
+            # drawing has two grounds and the electrode draws both. All three pads sit on
+            # one row above the modulator and are separated in x: the pads of adjacent
+            # lines are then a fiber pitch apart, and each ground trace is contacted at
+            # its own end. Without RF_G the lower ground is a floating 12 x 4900 um plate
+            # that no bond can reach, which is the other finding the deck reports.
             _, electrode_x1 = blocks.mzm_electrode_span(cfg)
-            pad_side = -1.0 if k == 0 else 1.0
+            rf_row = mzm_y + RF_PAD_RISE_UM
             terminal(
                 f"RF_P_MZM_L{i}_C{k}",
                 "rf",
                 "mzm_rf_p",
                 f"MZM_L{i}_C{k}",
                 attach=(mzm_x + electrode_x1 - 10.0, mzm_y),
-                pad=(mzm_x + electrode_x1 + 20.0, mzm_y + pad_side * PAD_ROW_UM),
+                pad=(mzm_x + electrode_x1 + 20.0, rf_row),
                 lead_width=RF_LEAD_UM,
                 lane=i,
                 line=k,
@@ -448,10 +473,30 @@ def build_chip(
                 f"MZM_L{i}_C{k}",
                 attach=(
                     mzm_x + electrode_x1 - 30.0,
-                    mzm_y + pad_side * blocks.MZM_GROUND_OFFSET,
+                    mzm_y + blocks.MZM_GROUND_OFFSET,
                 ),
-                pad=(mzm_x + electrode_x1 - 30.0, mzm_y + pad_side * PAD_ROW_UM),
+                pad=(mzm_x + electrode_x1 - 30.0, rf_row),
                 lead_width=RF_LEAD_UM,
+                lane=i,
+                line=k,
+            )
+            # The lower ground is contacted at the far end of its trace, past the signal
+            # trace's end, so its lead runs at the ground's own height and then turns up
+            # in a column right of every other pad of this line. A lead that climbed
+            # inside the electrode span would cross the signal trace.
+            terminal(
+                f"RF_G_MZM_L{i}_C{k}",
+                "rf",
+                "mzm_rf_g",
+                f"MZM_L{i}_C{k}",
+                attach=(
+                    mzm_x + electrode_x1 - 10.0,
+                    mzm_y - blocks.MZM_GROUND_OFFSET,
+                ),
+                pad=(mzm_x + electrode_x1 + 90.0, rf_row),
+                lead_width=RF_LEAD_UM,
+                jog_y=mzm_y - blocks.MZM_GROUND_OFFSET,
+                jog_at_attach=True,
                 lane=i,
                 line=k,
             )
@@ -534,7 +579,7 @@ def build_chip(
     # netlist's job is to say what a pad *is* electrically — which device, which side — not
     # to merge pads. It is the list to extend when two pads come to share a net, a common
     # ground or a daisy-chained heater bus being the obvious candidates.
-    net_kind = {"mzm_rf_p": "rf_signal", "mzm_rf_n": "rf_return"}
+    net_kind = {"mzm_rf_p": "rf_signal", "mzm_rf_n": "rf_return", "mzm_rf_g": "rf_return"}
     result.nets = [
         {
             "name": terminal["net"],

@@ -115,6 +115,7 @@ def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
     assert roles == {
         "mzm_rf_p": small_cfg.N * small_cfg.K,
         "mzm_rf_n": small_cfg.N * small_cfg.K,
+        "mzm_rf_g": small_cfg.N * small_cfg.K,
         "mux_ring": small_cfg.N * small_cfg.K,
         "hybrid_lo_arm": small_cfg.N,
         "route_lead_in": small_cfg.N * (small_cfg.K + 2),
@@ -150,7 +151,8 @@ def test_netlist_maps_every_pad_to_the_net_of_its_device(small_cfg, pipeline_res
         assert net["name"] == f"NET_{pad['name']}"
     assert kinds == {
         "rf_signal": small_cfg.N * small_cfg.K,
-        "rf_return": small_cfg.N * small_cfg.K,
+        # RF_N contacts the upper ground plane, RF_G the lower one: two returns per MZM.
+        "rf_return": 2 * small_cfg.N * small_cfg.K,
         "thermal": 2 * small_cfg.N * small_cfg.K + 3 * small_cfg.N,
     }
 

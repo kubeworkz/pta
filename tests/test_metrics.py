@@ -308,7 +308,7 @@ def test_the_sweep_costs_the_electrode_area(cfg):
 def test_the_electrode_trade_the_integration_artifact_quotes_is_the_models(cfg):
     """The artifact's §3 claims are pinned here, since nothing can reparse the artifact itself.
 
-    It says 20 mm is 2.27x wider, 434 dies against 1059, 41 % and 0.0211 against 0.0353
+    It says 20 mm is 2.27x wider, 423 dies against 1032, 41 % and 0.0206 against 0.0344
     TOPS/W/mm^2. Those are one model run away from drifting, so they are asserted against the
     sweep; a change to the envelope, the placement or the power model fails here.
     """
@@ -317,13 +317,13 @@ def test_the_electrode_trade_the_integration_artifact_quotes_is_the_models(cfg):
     )
 
     assert long_["die_width_mm"] / short["die_width_mm"] == pytest.approx(2.27, abs=0.01)
-    assert short["dies_per_200mm_wafer"] == 1059
-    assert long_["dies_per_200mm_wafer"] == 434
+    assert short["dies_per_200mm_wafer"] == 1032
+    assert long_["dies_per_200mm_wafer"] == 423
     assert 100.0 * long_["dies_per_200mm_wafer"] / short["dies_per_200mm_wafer"] == pytest.approx(
         41.0, abs=0.5
     )
-    assert short["tops_per_w_per_mm2"] == pytest.approx(0.0353, abs=5e-5)
-    assert long_["tops_per_w_per_mm2"] == pytest.approx(0.0211, abs=5e-5)
+    assert short["tops_per_w_per_mm2"] == pytest.approx(0.0344, abs=5e-5)
+    assert long_["tops_per_w_per_mm2"] == pytest.approx(0.0206, abs=5e-5)
 
 
 def test_a_longer_electrode_buys_drive_power_with_area(cfg):

@@ -46,10 +46,15 @@ power near 1 and weak backward/reflection power; the full checklist is in
    the portal can flag blocks that still need an EM sweep.
 4. `drc_core.json` and `drc_chip.json` are the polygon-level DRC reports for the SiN and
    TFLN layers.
+5. `deck_drc.json` and `deck_lvs.json` are the electrical deck's reports: width, space and
+   pad size on the heater and RF layers, and the drawn netlist against the declared one.
+   Their `status` field reads `local`: these are our rules, not a foundry deck.
 
 ## Sign-off checklist
 
 - [ ] DRC clean on both layers (see `drc_chip.json`)
+- [ ] Electrical DRC and LVS clean (see `deck_lvs.json`); the deck is local until the
+      foundry's own rule file replaces it
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout

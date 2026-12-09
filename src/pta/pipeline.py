@@ -10,7 +10,20 @@ from typing import Any
 import gdstk
 import numpy as np
 
-from . import blocks, core as core_module, drc, io, layout, metrics, pdk, polygons, smodels, t3d, verify
+from . import (
+    blocks,
+    core as core_module,
+    deck,
+    drc,
+    io,
+    layout,
+    metrics,
+    pdk,
+    polygons,
+    smodels,
+    t3d,
+    verify,
+)
 from .config import AcceleratorConfig
 from .variation import Process
 
@@ -53,6 +66,8 @@ class PipelineResult:
             "connections": len(self.layout_result.connections),
             "drc_core_passes": self.drc_core["passes"],
             "drc_chip_passes": self.drc_chip["passes"],
+            "deck_drc_passes": (self.metrics.get("deck") or {}).get("drc"),
+            "deck_lvs_passes": (self.metrics.get("deck") or {}).get("lvs"),
             "port_pads": len(self.drc_core.get("port_pads", {})),
             "mvm_worst_relative_error": self.verification["worst_relative_error"],
             "mvm_passes": self.verification["passes"],
@@ -342,6 +357,15 @@ def run_pipeline(
     artifacts["drc_core"] = layout.save_manifest(drc_core, cfg.path("drc_core"))
     artifacts["drc_chip"] = layout.save_manifest(drc_chip, cfg.path("drc_chip"))
 
+    # -- 4b. electrical DRC and LVS ----------------------------------------
+    # The chip's optical layers are measured above; this deck is the current-carrying one.
+    # It reads the GDS and the manifest just written, so both reports describe this drawing
+    # rather than a copy from an earlier run. A failure is recorded, not raised: a pad short
+    # is exactly what the deck exists to name, and the run has to finish to report it.
+    electrical = deck.run(cfg)
+    artifacts["deck_drc"] = electrical.drc_path
+    artifacts["deck_lvs"] = electrical.lvs_path
+
     # -- 5. circuit solve --------------------------------------------------
     smatrix = layout_result.component.s_matrix(freqs_hz, show_progress=False)
     artifacts["chip_npz"] = io.save_smatrix(
@@ -368,6 +392,12 @@ def run_pipeline(
         "passes": verification["passes"],
     }
     system["drc"] = {"core": drc_core["passes"], "chip": drc_chip["passes"]}
+    system["deck"] = {
+        "drc": electrical.drc["passes"],
+        "lvs": electrical.lvs["passes"],
+        "defects": electrical.drc["count"] + electrical.lvs["count"],
+        "status": electrical.drc["status"],
+    }
     artifacts["metrics"] = layout.save_manifest(system, cfg.path("metrics"))
 
     # -- 7. Tidy3D hand-off ------------------------------------------------

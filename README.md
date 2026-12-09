@@ -58,6 +58,7 @@ pta veriloga                 # Verilog-A network, hybrid and MZM modules (no sol
 pta veriloga --compile       # the same modules, compiled with openvaf, source hash recorded
 pta host-interface           # the electrical contract the host die must provide (JSON, no solve)
 pta cpo                      # the in-package optical link to the host GPU chiplet (JSON, no solve)
+pta deck                     # electrical DRC and LVS deck on the chip GDS (no solve)
 pytest                       # regression suite
 ```
 
@@ -202,6 +203,7 @@ spending credits.
 | `host_interface.json` | host die | The electrical contract of `docs/compact-model.md` §2.1 as data: MZM pairs and heater channels naming pads in `terminals`, PD pairs naming their optical port with the detector pad's name carried in `planned_terminals` (`drawn: false`: no such pad is in the GDS); the parameters the tree does not model stay `null` under `tbd` (the open questions, and what would close each, are the checklist in §2.1.6 of `docs/compact-model.md`). Written by `pta host-interface`, not `pta all` |
 | `cpo_link.json` | host package | The co-packaged optical path of `docs/compact-model.md` §2.2: the three one-way package segments (each `source: assumption`, no connector or chiplet exists to measure), the 24-lane port map, the power reaching each signal and LO port, the receiver cost with the laser-power alternative, and the mux trim reach in kelvin at `optics_temperature_c`, at the model's heater and derated to `heater_mw_per_pi_design`. Written by `pta cpo`, not `pta all`; ports are checked against the layout manifest when there is one |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening, shorts and connectivity defects |
+| `deck_drc.json`, `deck_lvs.json` | fab | The electrical deck on the built chip: heater and RF width, space and pad size, and the drawn nets against the ones in `layout_manifest.json` (pad on no metal, pad not wired to its device, short, floating metal, opening). The deck file is `configs/electrical_deck.yaml` and its `status` reads `local`: these are our rules, not a foundry deck. Written by `pta deck`, and by `pta all` too |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |

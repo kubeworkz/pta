@@ -17,7 +17,7 @@ Assumptions are marked, and nothing here is a measured part.
 
 ## 1. Which chip is the chiplet
 
-**The PTA is the chiplet.** It is an 11.8 × 2.2 mm photonic tile with 24 optical ports on
+**The PTA is the chiplet.** It is an 11.8 × 2.3 mm photonic tile with 24 optical ports on
 its edge and 36 heater + 12 differential drive pairs (24 pads) + 8 detector terminals on top —
 a chiplet in the ordinary sense: a die that goes on a package next to a host die and talks to
 it over a defined interface.
@@ -79,11 +79,11 @@ modulator cuts both the driver swing and the RF power quadratically.
 
 At 20 mm the drive is CMOS-swingable without a dedicated ASIC, and the saving is ~26 % of
 wall-plug. The price is area: 20 mm of electrode alongside a 11.8 mm die means a die 2.27×
-wider (58.9 mm² against 25.9 mm²), which places **434 dies on a 200 mm wafer against 1059**
-for the 5 mm build — 41 %, not half — and drops silicon efficiency from 0.0353 to 0.0211
+wider (60.4 mm² against 26.6 mm²), which places **423 dies on a 200 mm wafer against 1032**
+for the 5 mm build — 41 %, not half — and drops silicon efficiency from 0.0344 to 0.0206
 TOPS/W/mm². The count is a placement (`layout.dies_per_wafer`: rows along the wafer edge in
 both orientations, a die counted only when all four corners are inside the usable radius),
-not a square grid drawn around the wafer — that grid claimed 1408 dies, which is more silicon
+not a square grid drawn around the wafer — that grid claimed 1376 dies, which is more silicon
 than a 200 mm wafer holds. Since the chip is not fabricated yet, that is a tapeout trade, not
 a respin.
 

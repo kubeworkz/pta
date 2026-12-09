@@ -299,7 +299,7 @@ def test_the_area_trade_prose_is_the_sweep_and_the_wafer_placement(cfg):
         2.0 * radius // short["die_height_mm"]
     )
     assert f"that grid claimed {grid} dies" in prose
-    assert grid == 1408
+    assert grid == 1376
     assert grid > short["dies_per_200mm_wafer"]
     assert grid > math.pi * radius**2 / short["die_area_mm2"]
 
@@ -634,6 +634,8 @@ _SUBMISSION_FILES = {
     "layout_manifest.json": ("artifacts", "layout"),
     "drc_core.json": ("artifacts", "drc_core"),
     "drc_chip.json": ("artifacts", "drc_chip"),
+    "deck_drc.json": ("artifacts", "deck_drc"),
+    "deck_lvs.json": ("artifacts", "deck_lvs"),
     "portal_manifest.json": ("bundle", "portal_manifest.json"),
 }
 _ARTIFACT_SUFFIXES = (".json", ".gds", ".npz", ".zip")

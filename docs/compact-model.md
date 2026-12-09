@@ -595,20 +595,24 @@ already uses — RF metal `(12,0)` for the MZM electrodes, TiN `(10,0)` for the 
 with a passivation opening on `(70,0)` — and records it in
 `layout_manifest.json → terminals` with its name, centre, size and the device it is anchored
 to. A pad is the same net as its device: it is either drawn over the device's own shape or
-joined to it by a lead that starts inside that shape. So the layer's component count is
-unchanged (36 merged layer-`(10,0)` shapes, one per trimmer) and `bounds_um` does not move.
+joined to it by a lead that starts inside that shape. So the heater layer's component count
+is unchanged (36 merged layer-`(10,0)` shapes, one per trimmer). The RF pads sit on one row
+above their modulator, and that row is the top edge of `bounds_um`: the die is 2.251 mm
+tall, 56 um more than the drawn cell alone. Two rows either side of the centreline put the
+C0 and C1 pads 1 um apart, which shorted their `RF_P` nets, so one row per line is the rule.
 
 | Pad | Count | Layer | Anchored to |
 |---|---|---|---|
-| `RF_P_MZM_L{i}_C{k}`, `RF_N_MZM_L{i}_C{k}` | 24 (12 pairs) | `(12,0)` | signal trace and ground plane of `MZM_L{i}_C{k}` |
+| `RF_P_MZM_L{i}_C{k}`, `RF_N_MZM_L{i}_C{k}`, `RF_G_MZM_L{i}_C{k}` | 36 (12 triples) | `(12,0)` | signal trace, and both ground planes, of `MZM_L{i}_C{k}` |
 | `HEAT_RING_L{i}_C{k}` | 12 | `(10,0)` | mux ring trimmer |
 | `HEAT_LO_{i}` | 4 | `(10,0)` | hybrid LO-arm trimmer |
 | `HEAT_ROUTE_MZM_L{i}_C{k}`, `HEAT_ROUTE_IN_{i}`, `HEAT_ROUTE_OUT_{i}` | 20 | `(10,0)` | the route's lead-in trimmer |
 
 **Nets.** `layout_manifest.json → nets` says which pads are one electrical net, so wiring
 can key on a net id instead of parsing pad names. One net per pad today — 12 `rf_signal`
-(`RF_P_…` driven), 12 `rf_return` (`RF_N_…`, the ground plane of that modulator) and 36
-`thermal` — each carrying the pad list, the device it is anchored to and its role:
+(`RF_P_…` driven), 24 `rf_return` (`RF_N_…` and `RF_G_…`, the two ground planes of
+that modulator, so neither is left floating) and 36 `thermal` — each carrying the pad
+list, the device it is anchored to and its role:
 
 ```
 {"name": "NET_RF_P_MZM_L0_C0", "kind": "rf_signal", "pads": ["RF_P_MZM_L0_C0"],
@@ -809,8 +813,8 @@ distance between a simulated design and a fabbed one.
 
 | Submission item | This build has | The gap |
 |---|---|---|
-| Foundry DRC deck | `drc_core.json`, `drc_chip.json` from homegrown rules: 140 nm core width/gap/opening, 800/250 nm routing, cross-reference spacing at the declared joints, shorts | not the foundry deck, and not curve-aware at every rule; a fab run can still fail on shapes these rules pass |
-| Photonic connectivity and device recognition | `layout_manifest.json` carries every block's ports, centres, directions and connections from the PhotonForge circuit solve; the crossing verdict is the shorts check, which sees a positive-area overlap, and the joint-width clearance verdict is cross-reference spacing, which skips one, both in `src/pta/drc.py`, not the solve | no foundry connectivity deck and no device-recognition layer; there is no LVS here — nothing compares a netlist to the artwork, because optical connectivity has no netlist equivalent in the electrical sense |
+| Foundry DRC deck | `drc_core.json`, `drc_chip.json` from homegrown rules: 140 nm core width/gap/opening, 800/250 nm routing, cross-reference spacing at the declared joints, shorts. `deck_drc.json` covers the electrical layers (heater, RF, passivation opening) from `configs/electrical_deck.yaml` | neither report is the foundry deck, and the electrical one says `status: local`: its numbers are ours. Not curve-aware at every rule; a fab run can still fail on shapes these rules pass |
+| Photonic connectivity and device recognition | `layout_manifest.json` carries every block's ports, centres, directions and connections from the PhotonForge circuit solve; the crossing verdict is the shorts check, which sees a positive-area overlap, and the joint-width clearance verdict is cross-reference spacing, which skips one, both in `src/pta/drc.py`, not the solve | no foundry connectivity deck and no device-recognition layer. `deck_lvs.json` does compare a netlist to the artwork, but only for the electrical layers: it extracts pads, leads and device metal from `pta_chip.gds` and holds each declared net to them, so a pad short or a ground trace no pad reaches is named. Optical connectivity still has no netlist equivalent in the electrical sense |
 | PDK cells and layer map | `pta_chip.gds` is drawn by `layout.py`: SiN core, TFLN slab, heaters, RF pads, device marker | no PDK library cells, no foundry `map` file, no DRC-clean library instances; every device is this repo's own drawing |
 | EM-verified blocks | the freeform core is a reciprocal surrogate and the mux, MZM, hybrid and splitter are `analytic` (§5, §7) | an FDTD/EM solve has to replace each before the numbers mean a mask; `core_smatrix.npz` is the one already wired for a Tidy3D extraction |
 | Optical test structures | none | no ring monitors, no waveguide loss/kerf structures, no grating couplers or alignment marks, so nothing on the die reports what the process did |

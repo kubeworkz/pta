@@ -107,7 +107,7 @@ Left-to-right floorplan, 20 deterministic Euler-bend routes, no crossings, devic
 GDSII export for core/chip/splitter, exact width/gap/spacing DRC, an opening test for the
 freeform core, plus shorts and connectivity.
 **Gate G3**: core and chip DRC pass; no overlapping unrelated waveguides; die fits a
-single reticle field (11.8 × 2.2 mm ≪ 26 × 33 mm).
+single reticle field (11.8 × 2.3 mm ≪ 26 × 33 mm).
 
 ### P4 — Verification and system model · **done**
 Full-chip PhotonForge circuit solve, homodyne field reconstruction, lane-phase calibration,

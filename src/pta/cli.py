@@ -98,6 +98,12 @@ def _print_summary(result) -> None:
     print(f"  chip            {summary['chip_size_mm'][0]:.3f} x {summary['chip_size_mm'][1]:.3f} mm")
     print(f"  blocks/ports    {summary['blocks']} / {summary['ports']}")
     print(f"  DRC core/chip   {summary['drc_core_passes']} / {summary['drc_chip_passes']}")
+    deck_report = (result.metrics.get("deck") or {})
+    if deck_report:
+        print(
+            f"  DRC/LVS deck    {deck_report['drc']} / {deck_report['lvs']}"
+            f"  ({deck_report['defects']} finding(s), deck status {deck_report['status']})"
+        )
     core_report = result.drc_core.get("warnings", [])
     if core_report:
         print(f"  port pads       {len(core_report)} on the ingested core")
@@ -300,6 +306,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write the co-packaged optical link to the host GPU chiplet, as JSON",
         parents=[common],
     )
+    deck_parser = subparsers.add_parser(
+        "deck",
+        help="run the electrical DRC and LVS deck on the chip GDS",
+        parents=[common],
+    )
+    deck_parser.add_argument(
+        "--deck",
+        default=None,
+        help="deck file (default: configs/electrical_deck.yaml at the repository root)",
+    )
+    deck_parser.add_argument(
+        "--gds", default=None, help="GDS to check (default: the chip GDS in the artifacts folder)"
+    )
+    deck_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the declared nets (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -451,8 +475,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "bundle":
         files = [cfg.path(name) for name in ("core_gds", "chip_gds", "lo_gds", "core_npz", "chip_npz",
-                                             "layout", "drc_core", "drc_chip", "verify", "metrics",
-                                             "t3d_design")]
+                                             "layout", "drc_core", "drc_chip", "deck_drc",
+                                             "deck_lvs", "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
             # The export re-reads chip_smatrix.npz, so bundling it solves nothing; do it here
@@ -578,6 +602,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             f" at pi/{thermal['heater_mw_per_pi_design']:g} mW"
             f" ({thermal['heater_efficiency_divisor']:.0f}x weaker, the derated case)"
         )
+        return 0
+
+    if args.command == "deck":
+        from . import deck as deck_module
+
+        try:
+            result = deck_module.run(
+                cfg,
+                deck_path=args.deck,
+                gds_path=args.gds,
+                manifest_path=args.manifest,
+            )
+        except deck_module.DeckError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {result.drc_path}")
+        print(f"  {result.lvs_path}")
+        print("")
+        print(f"  {deck_module.summarize(result.drc, result.lvs)}")
+        # The defects themselves, because a count is not something a layout can be fixed
+        # from. Two lines of context per defect: what it is, and where or which net.
+        for defect in result.drc["defects"][:20]:
+            where = defect.get("bbox_um") or defect.get("location_um") or ""
+            print(
+                f"    drc {defect['kind']:<6} {defect['layer']:<10}"
+                f" {deck_module.describe(defect)} {where}"
+            )
+        for defect in result.lvs["defects"][:20]:
+            print(f"    lvs {defect['kind']:<16} {deck_module.describe(defect)}")
         return 0
 
     if args.command == "host-interface":
