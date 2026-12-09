@@ -148,20 +148,22 @@ def _project_table() -> str:
 
 
 def test_pyproject_names_the_holder_and_the_mit_licence():
-    """The package metadata names Dave Cook as author and MIT as the licence.
+    """The package metadata names the holder in ``LICENSE`` as author and MIT as the licence.
 
     This is the claim a reader meets before any page: the author and licence a package
     manager shows for an installed ``pta``. It is also the only holder claim the docs walk
     and the ``LICENSE`` test cannot see, so a name dropped or swapped here would leave
-    every other guard green while the metadata said something else.
+    every other guard green while the metadata said something else. The name is read from
+    ``LICENSE`` rather than typed, so the metadata cannot credit one person while the file
+    that grants the terms names another.
     """
     table = _project_table()
     authors = re.search(r"^authors\s*=\s*\[(?P<block>.*?)\]", table, re.M | re.S)
 
     assert authors is not None, f"pyproject.toml [project] has no authors list: {table!r}"
-    assert re.search(r'name\s*=\s*"Dave Cook"', authors["block"]), (
-        "pyproject.toml no longer names Dave Cook as an author, so an installed pta "
-        f"would credit someone else: {authors['block'].strip()!r}"
+    assert re.search(rf'name\s*=\s*"{re.escape(HOLDER_NAME)}"', authors["block"]), (
+        f"pyproject.toml does not name {HOLDER_NAME} as an author, the holder in LICENSE, "
+        f"so an installed pta would credit someone else: {authors['block'].strip()!r}"
     )
     assert re.search(r'^license\s*=\s*"MIT"', table, re.M), (
         "pyproject.toml [project] no longer declares license = \"MIT\"; the pages and "
