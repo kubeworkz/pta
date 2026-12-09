@@ -267,3 +267,5 @@ looks plausible is not a criterion.
 
 Nothing measured on this bench moves a figure in this writeup until it lands in the row that is
 open now: a pass retires a TBD, and a fail moves the assumption and the model together.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.
