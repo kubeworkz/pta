@@ -1,0 +1,88 @@
+"""Hold every docs page to the one licence notice that names the holder.
+
+Each page in ``docs/`` is read on its own, and the page itself is often the copy a reader
+sees: a Freebuff artifact is regenerated from one of them, and the rest are linked from the
+README. The notice at the foot of a page is prose — no model field, no table cell — so
+nothing else in the suite notices if a page is rewritten without it, or if one page starts
+naming a different holder. That is the drift this file prevents.
+
+The first test compares each page's last line with one string. The second reads that line
+back and checks its three parts, so a failure says which part is wrong rather than only that
+the line differs. The third holds the string to ``LICENSE``, which is the file that grants
+the terms.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from conftest import DOCS, ROOT
+
+#: The notice every page ends with. One string, so a page cannot paraphrase it and still pass.
+NOTICE = "MIT, © 2026 Dave Cook. See `LICENSE` in the repository root."
+
+#: The holder and year the notice has to carry, in the form the pages use.
+HOLDER = "© 2026 Dave Cook"
+
+
+def _last_line(path: Path) -> str:
+    """The last non-empty line of a page, as written, with its line ending removed."""
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+    return next(line for line in reversed(lines) if line)
+
+
+def _pages() -> list[Path]:
+    """Every markdown page in ``docs/``, so a new one is covered the moment it lands."""
+    pages = sorted(DOCS.glob("*.md"))
+    assert pages, "docs/ has no markdown pages: this guard now checks nothing"
+    return pages
+
+
+def test_every_docs_page_ends_with_the_licence_notice():
+    """A page that drops the notice fails here, whichever page it is.
+
+    The notice is what tells a reader of one page who holds the copyright and under what
+    terms, without opening the repository. It was added page by page and each addition was
+    its own commit, so four pages could have kept an older ending while the fifth changed:
+    this walks the directory instead, which is also why a sixth page needs no edit here.
+    """
+    missing = [page.name for page in _pages() if _last_line(page) != NOTICE]
+
+    assert not missing, (
+        "docs pages that do not end with the licence notice "
+        f"{NOTICE!r}: " + ", ".join(missing)
+    )
+
+
+@pytest.mark.parametrize("page", _pages(), ids=lambda page: page.name)
+def test_each_page_last_line_names_the_terms_and_the_holder(page: Path):
+    """The last line of every page, read from the file, carries the three parts.
+
+    Read from the file rather than from ``NOTICE``: a test that asserts parts of the
+    constant above only checks the constant against itself, and passes on a page with no
+    notice at all. Here the line under test is the page's own, so the assert names the page
+    and the part that is wrong — MIT, the holder, or where the terms are.
+    """
+    last = _last_line(page)
+
+    assert last.startswith("MIT"), f"{page.name} no longer ends with the MIT terms: {last!r}"
+    assert HOLDER in last, f"{page.name} no longer names the holder {HOLDER!r}: {last!r}"
+    assert "`LICENSE`" in last, f"{page.name} no longer points at LICENSE: {last!r}"
+
+
+def test_the_notice_agrees_with_the_licence_file():
+    """``LICENSE`` is where the terms are granted, so the page and the file must agree.
+
+    A page can only be as right as the file it points at: if the licence line's holder or
+    year changes, every page's notice is stale at once and no page is edited, which is a
+    failure the walk over ``docs/`` cannot see by itself.
+    """
+    licence = (ROOT / "LICENSE").read_text(encoding="utf-8")
+
+    assert licence.startswith("MIT License"), "LICENSE is no longer the MIT licence"
+    assert "Copyright (c) 2026 Dave Cook" in licence, (
+        "LICENSE no longer names Dave Cook as the 2026 holder, so the notice at the foot of "
+        "each docs page points a reader at terms that say something else"
+    )
