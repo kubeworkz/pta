@@ -446,7 +446,7 @@ def _expected_nets(cfg: AcceleratorConfig, chip_gds: Path) -> dict[str, int]:
     expected.pop("FREEFORM_CORE", None)
     for index in range(cfg.N):
         expected[f"WDM_MUX_L{index}"] = 2 * cfg.K + 1
-    expected["HOMODYNE_HYBRID"] = 2
+        expected[f"HOMODYNE_HYBRID_L{index}"] = 2
     return expected
 
 

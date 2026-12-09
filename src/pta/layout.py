@@ -262,11 +262,17 @@ def build_chip(
     top = result.component
 
     core_comp, _ = blocks.freeform_core(cfg, core, polygons, freqs_hz)
-    hybrid_comp = blocks.homodyne_hybrid(cfg, "HOMODYNE_HYBRID", freqs_hz)
     result.blocks.append(
         _describe(core_comp, "freeform_core", "tidy3d", core_status(core.backend))
     )
-    result.blocks.append(_describe(hybrid_comp, "homodyne_hybrid", "ideal_2x2", "analytic"))
+    # One cell per lane. A GDS reference carries no name of its own, so a shared cell would
+    # put four instances under one name and no device list could point a fab at one lane.
+    hybrids = {
+        i: blocks.homodyne_hybrid(cfg, f"HOMODYNE_HYBRID_L{i}", freqs_hz)
+        for i in range(cfg.N)
+    }
+    for comp in hybrids.values():
+        result.blocks.append(_describe(comp, "homodyne_hybrid", "ideal_2x2", "analytic"))
 
     # -- floorplan ---------------------------------------------------------
     mzm_x = 0.0
@@ -535,7 +541,8 @@ def build_chip(
         )
 
         # -- core output into homodyne hybrid -----------------------------
-        hybrid_ref = top.add_reference(hybrid_comp).translate((hybrid_x, lane_y))
+        hybrid = hybrids[i]
+        hybrid_ref = top.add_reference(hybrid).translate((hybrid_x, lane_y))
         source, dx = connect(core_ref, f"OUT_{i}", hybrid_ref, "SIG_IN", f"ROUTE_OUT_{i}")
         # The core's output ports sit within a few micrometres of each other, so a pad hung
         # straight below its trimmer would land on its neighbour. These leads leave from the
@@ -563,7 +570,7 @@ def build_chip(
             f"HEAT_LO_{i}",
             "thermal",
             "hybrid_lo_arm",
-            hybrid_comp.name,
+            hybrid.name,
             attach=(hybrid_x + lo_x, lane_y + lo_y + 0.5 * blocks.HYBRID_LO_HEATER_SIZE[1]),
             pad=(hybrid_x + lo_x, lane_y + LO_PAD_RISE_UM),
             lead_width=HEATER_LEAD_UM,

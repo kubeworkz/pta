@@ -93,7 +93,7 @@ def lo_ports(cfg: AcceleratorConfig) -> list[dict[str, Any]]:
         {
             "lane": i,
             "port": f"COMB_LO_IN_{i}",
-            "block_port": "HOMODYNE_HYBRID.LO_IN",
+            "block_port": f"HOMODYNE_HYBRID_L{i}.LO_IN",
             "lines": cfg.K,
         }
         for i in range(cfg.N)
@@ -107,8 +107,8 @@ def detector_ports(cfg: AcceleratorConfig) -> list[dict[str, Any]]:
             "lane": i,
             "ports": [f"PD_POS_{i}", f"PD_NEG_{i}"],
             "block_ports": [
-                "HOMODYNE_HYBRID.PD_POS",
-                "HOMODYNE_HYBRID.PD_NEG",
+                f"HOMODYNE_HYBRID_L{i}.PD_POS",
+                f"HOMODYNE_HYBRID_L{i}.PD_NEG",
             ],
             "detection": "on-die balanced pair (§2.1.2); no return optical path is modelled",
         }

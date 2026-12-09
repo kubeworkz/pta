@@ -43,7 +43,7 @@ COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform cor
 * **Signed weights**: null-biased push-pull MZMs set the magnitude, the 180° hybrid plus
   balanced detector difference gives the sign — no negative optical amplitudes are needed.
 * **Lane phases**: one thermo-optic trimmer per lane, calibrated with a pilot tone.
-* **Chip**: 11.819 × 2.195 mm, 18 blocks, 24 optical ports, 20 routed connections.
+* **Chip**: 11.819 × 2.195 mm, 21 blocks, 24 optical ports, 20 routed connections.
 
 Golden-build results (`configs/pta.yaml`, seed 7):
 

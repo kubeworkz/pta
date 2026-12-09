@@ -18,7 +18,7 @@ COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform cor
 
 | Metric | Value |
 |---|---|
-| Chip | 11.819 × 2.195 mm, 18 blocks, 24 ports, 20 routes |
+| Chip | 11.819 × 2.195 mm, 21 blocks, 24 ports, 20 routes |
 | Kernel | 4×4 signed complex, K = 3 lines @ 1545/1550/1555 nm |
 | Signed MVM error | **0.51 %** worst line (0.07 / 0.11 / 0.51 %) |
 | Throughput | 2.4 TOPS at 25 GBd |

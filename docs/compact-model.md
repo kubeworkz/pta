@@ -55,9 +55,9 @@ SiN core 0.300 µm thick, 0.050 µm gap to the 0.300 µm bonded TFLN slab. Ampli
 | Port name | Count | Block port | Reference plane (µm, chip frame) | Direction | Domain |
 |---|---|---|---|---|---|
 | `COMB_SIG_IN_{i}_{k}` | `N·K = 12` | `MZM_L{i}_C{k}.OPT_IN` | `(0, lane_y − (k − (K−1)/2)·127)` | 0 | optical in |
-| `COMB_LO_IN_{i}` | `N = 4` | `HOMODYNE_HYBRID.LO_IN` | `(hybrid_x − 70, lane_y − 6)` | 0 | optical in |
-| `PD_POS_{i}` | `N = 4` | `HOMODYNE_HYBRID.PD_POS` | `(hybrid_x + 70, lane_y + 6)` | 180 | optical out |
-| `PD_NEG_{i}` | `N = 4` | `HOMODYNE_HYBRID.PD_NEG` | `(hybrid_x + 70, lane_y − 6)` | 180 | optical out |
+| `COMB_LO_IN_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.LO_IN` | `(hybrid_x − 70, lane_y − 6)` | 0 | optical in |
+| `PD_POS_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.PD_POS` | `(hybrid_x + 70, lane_y + 6)` | 180 | optical out |
+| `PD_NEG_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.PD_NEG` | `(hybrid_x + 70, lane_y − 6)` | 180 | optical out |
 
 with `i = 0..N−1` (lane, i.e. matrix row/column index), `k = 0..K−1` (comb line),
 `lane_y = (i − (N−1)/2) · lane_pitch`, `lane_pitch = K·127 + 250 = 631 µm`, `hybrid_x = 11 749.0 µm`
@@ -66,8 +66,8 @@ computed from lengths, not fixed).
 
 Checked against `artifacts/layout_manifest.json` of the golden build: `P = 24`, all 24 names as
 above, `COMB_SIG_IN_0_0` at `(0, −819.5)`, `COMB_LO_IN_0` at `(11 679.0, −952.5)`,
-`PD_POS_0` at `(11 819.0, −940.5)`, `PD_NEG_0` at `(11 819.0, −952.5)`, 18 blocks
-(12 MZM, 4 mux, 1 hybrid, 1 core), 20 routes in `connections`.
+`PD_POS_0` at `(11 819.0, −940.5)`, `PD_NEG_0` at `(11 819.0, −952.5)`, 21 blocks
+(12 MZM, 4 mux, 4 hybrids, 1 core), 20 routes in `connections`.
 
 Modulator rows descend with `k` inside a lane (`mzm_y = lane_y − (k − (K−1)/2)·127`), because
 the mux drops descend with `k`. A model that assumes ascending rows will invert the channel
@@ -512,7 +512,7 @@ Add-drop response `1/(1 + 2j·Δλ/FWHM)` per channel, times the loss and the dr
 **each ring trimmed onto its comb line at resonance**, charged `trim_budget_mw` per trimmer (§5.7). Thermal crosstalk
 between neighbouring rings is **not modelled**; `ring_q` is fixed, so no bias-dependent `Q`.
 
-### 5.4 180° hybrid (`HOMODYNE_HYBRID`) — status `analytic`
+### 5.4 180° hybrid (`HOMODYNE_HYBRID_L{i}`) — status `analytic`
 
 | Parameter | Value | Unit |
 |---|---|---|
@@ -819,7 +819,7 @@ distance between a simulated design and a fabbed one.
 | EM-verified blocks | the freeform core is a reciprocal surrogate and the mux, MZM, hybrid and splitter are `analytic` (§5, §7) | an FDTD/EM solve has to replace each before the numbers mean a mask; `core_smatrix.npz` is the one already wired for a Tidy3D extraction |
 | Optical test structures | none | no ring monitors, no waveguide loss/kerf structures, no grating couplers or alignment marks, so nothing on the die reports what the process did |
 | Seal ring, fill, die frame | none — the GDS is design content only | reticle/MPW frame, seal ring, dummy fill and dicing features are added per shuttle |
-| Device list and layer map for the foundry | `layer_map.json` and `device_list.json`, with `.csv` copies, name every layer and datatype the GDS draws and every instance with its position, size and port count; `submission_report.json` holds the checks; `portal_manifest.json` indexes the files with sizes and sha256 | the names and numbers are ours (`status: local`), not a foundry map, and the report fails today because the hybrid cell is instantiated once per lane under one name, so a device list cannot tell the four apart |
+| Device list and layer map for the foundry | `layer_map.json` and `device_list.json`, with `.csv` copies, name every layer and datatype the GDS draws and every instance with its position, size and port count; `submission_report.json` holds the checks; `portal_manifest.json` indexes the files with sizes and sha256 | the names and numbers are ours (`status: local`), not a foundry map; the checks pass on this build, and that is not the same as a fab accepting the tables |
 
 What *is* in place for a submission: the layout itself (`pta_chip.gds`, `pta_core.gds`), the
 port/connection manifest, the solved chip S-matrix, the MVM verification report (§8) and the

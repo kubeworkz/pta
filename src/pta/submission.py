@@ -18,8 +18,8 @@ The checks are the ones the tables themselves imply:
 * **dimensions** — a device's drawn bounding box is its size in the table, and the manifest's
   bounds are what the rest of the build thinks it is, so the two must agree.
 * **names** — two instances of the same cell share its name, and a table with repeated names
-  cannot point a fab at one of them. This build instantiates the hybrid once per lane, so
-  the check has something to report until the lanes are named apart.
+  cannot point a fab at one of them. The build gives each lane its own hybrid cell
+  (``HOMODYNE_HYBRID_L{i}``) for that reason, so this check should find none.
 * **ports** — a device with no port in the manifest is a shape, not a device.
 
 ``status: local`` travels with the report, as it does for the electrical deck: these are our
