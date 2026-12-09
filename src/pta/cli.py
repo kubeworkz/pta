@@ -104,6 +104,14 @@ def _print_summary(result) -> None:
             f"  DRC/LVS deck    {deck_report['drc']} / {deck_report['lvs']}"
             f"  ({deck_report['defects']} finding(s), deck status {deck_report['status']})"
         )
+    submission_report = result.metrics.get("submission") or {}
+    if submission_report:
+        print(
+            f"  submission      {submission_report['passes']}"
+            f"  ({submission_report['devices']} device(s),"
+            f" {submission_report['layers_drawn']} layer(s) named,"
+            f" {len(submission_report['failures'])} failed check(s))"
+        )
     core_report = result.drc_core.get("warnings", [])
     if core_report:
         print(f"  port pads       {len(core_report)} on the ingested core")
@@ -324,6 +332,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with the declared nets (default: layout_manifest.json)",
     )
+    submission_parser = subparsers.add_parser(
+        "submission",
+        help="write the layer map and the device list a fab asks for, and check them",
+        parents=[common],
+    )
+    submission_parser.add_argument(
+        "--map",
+        default=None,
+        help="layer map (default: configs/layer_map.yaml at the repository root)",
+    )
+    submission_parser.add_argument(
+        "--gds", default=None, help="GDS to describe (default: the chip GDS in the artifacts folder)"
+    )
+    submission_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the devices (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -476,7 +502,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "bundle":
         files = [cfg.path(name) for name in ("core_gds", "chip_gds", "lo_gds", "core_npz", "chip_npz",
                                              "layout", "drc_core", "drc_chip", "deck_drc",
-                                             "deck_lvs", "verify", "metrics", "t3d_design")]
+                                             "deck_lvs", "submission", "device_list",
+                                             "device_list_csv", "layer_map", "layer_map_csv",
+                                             "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
             # The export re-reads chip_smatrix.npz, so bundling it solves nothing; do it here
@@ -631,6 +659,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         for defect in result.lvs["defects"][:20]:
             print(f"    lvs {defect['kind']:<16} {deck_module.describe(defect)}")
+        return 0
+
+    if args.command == "submission":
+        from . import submission as submission_module
+
+        try:
+            result = submission_module.run(
+                cfg,
+                map_path=args.map,
+                gds_path=args.gds,
+                manifest_path=args.manifest,
+            )
+        except submission_module.SubmissionError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        for path in result.paths.values():
+            print(f"  {path}")
+        print("")
+        print(f"  {submission_module.summarize(result.report)}")
+        # The report line for every check, because a pass is a claim about the files this
+        # command just wrote, and a failure has to name what is wrong with them.
+        for check in result.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<16} {check['detail']}")
         return 0
 
     if args.command == "host-interface":

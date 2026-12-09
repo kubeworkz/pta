@@ -819,7 +819,7 @@ distance between a simulated design and a fabbed one.
 | EM-verified blocks | the freeform core is a reciprocal surrogate and the mux, MZM, hybrid and splitter are `analytic` (§5, §7) | an FDTD/EM solve has to replace each before the numbers mean a mask; `core_smatrix.npz` is the one already wired for a Tidy3D extraction |
 | Optical test structures | none | no ring monitors, no waveguide loss/kerf structures, no grating couplers or alignment marks, so nothing on the die reports what the process did |
 | Seal ring, fill, die frame | none — the GDS is design content only | reticle/MPW frame, seal ring, dummy fill and dicing features are added per shuttle |
-| Device list and layer map for the foundry | `portal_manifest.json` indexes the files with sizes and sha256 | a submission also needs the foundry's own layer-map file and a device list with dimensions per instance |
+| Device list and layer map for the foundry | `layer_map.json` and `device_list.json`, with `.csv` copies, name every layer and datatype the GDS draws and every instance with its position, size and port count; `submission_report.json` holds the checks; `portal_manifest.json` indexes the files with sizes and sha256 | the names and numbers are ours (`status: local`), not a foundry map, and the report fails today because the hybrid cell is instantiated once per lane under one name, so a device list cannot tell the four apart |
 
 What *is* in place for a submission: the layout itself (`pta_chip.gds`, `pta_core.gds`), the
 port/connection manifest, the solved chip S-matrix, the MVM verification report (§8) and the

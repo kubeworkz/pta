@@ -233,11 +233,15 @@ def _space_defects(
     return defects
 
 
-def _pad_size(top: gdstk.Cell, rule: LayerRule, center: tuple[float, float]) -> float | None:
-    """Smallest side of the pad square drawn at ``center``, or ``None`` if no metal is there.
+def _square_side(
+    top: gdstk.Cell, rule: LayerRule, center: tuple[float, float]
+) -> float | None:
+    """Smallest side of the square drawn at ``center`` on ``rule``'s layer, or ``None``.
 
-    The pad is the largest polygon of the layer that contains the point: the lead shapes
-    that meet it are smaller and lie on its edge, so this reads the pad and not the lead.
+    Asked of a metal layer, it reads the pad; asked of the opening layer, the window cut
+    over it. Both are drawn as one square and the question is the same, so one helper
+    answers it. The largest polygon containing the point is the square: the lead shapes
+    that meet a pad are smaller and lie on its edge.
     """
     candidates = [
         polygon
@@ -306,21 +310,6 @@ def _component_at(components: list[gdstk.Polygon], point: tuple[float, float]) -
     return None
 
 
-def _opening_size(
-    top: gdstk.Cell, rule: LayerRule, center: tuple[float, float]
-) -> float | None:
-    """Smallest side of the opening at ``center``, or ``None`` if the pad is covered."""
-    candidates = [
-        polygon
-        for polygon in _polygons(top, rule.gds)
-        if gdstk.inside([center], [polygon])[0]
-    ]
-    if not candidates:
-        return None
-    box = max(candidates, key=lambda polygon: polygon.area()).bounding_box()
-    return min(box[1][0] - box[0][0], box[1][1] - box[0][1])
-
-
 def lvs_report(
     gds_path: str | Path, deck: Deck, manifest: dict[str, Any]
 ) -> dict[str, Any]:
@@ -376,7 +365,7 @@ def lvs_report(
                     }
                 )
             if rule.min_pad_um is not None:
-                size = _pad_size(top, rule, center)
+                size = _square_side(top, rule, center)
                 if size is None or size < rule.min_pad_um - deck.resolution_um:
                     layer_defects.append(
                         {
@@ -387,7 +376,7 @@ def lvs_report(
                             "rule_um": rule.min_pad_um,
                         }
                     )
-            opening = _opening_size(top, opening_rule, center)
+            opening = _square_side(top, opening_rule, center)
             if opening is None:
                 layer_defects.append(
                     {"kind": "opening_missing", "layer": name, "pad": pad}

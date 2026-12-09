@@ -42,6 +42,11 @@ ARTIFACTS = {
     "drc_chip": "drc_chip.json",
     "deck_drc": "deck_drc.json",
     "deck_lvs": "deck_lvs.json",
+    "submission": "submission_report.json",
+    "device_list": "device_list.json",
+    "device_list_csv": "device_list.csv",
+    "layer_map": "layer_map.json",
+    "layer_map_csv": "layer_map.csv",
     "bundle": "pta_portal_bundle.zip",
 }
 

@@ -15,6 +15,7 @@ from . import (
     core as core_module,
     deck,
     drc,
+    submission as submission_module,
     io,
     layout,
     metrics,
@@ -366,6 +367,13 @@ def run_pipeline(
     artifacts["deck_drc"] = electrical.drc_path
     artifacts["deck_lvs"] = electrical.lvs_path
 
+    # -- 4c. submission tables ---------------------------------------------
+    # The layer map and the device list are derived from the same GDS and manifest, so they
+    # describe this drawing. The checks ride along: a layer no one mapped, or two instances
+    # under one name, is reported here rather than by the fab.
+    submission = submission_module.run(cfg)
+    artifacts.update(submission.paths)
+
     # -- 5. circuit solve --------------------------------------------------
     smatrix = layout_result.component.s_matrix(freqs_hz, show_progress=False)
     artifacts["chip_npz"] = io.save_smatrix(
@@ -397,6 +405,11 @@ def run_pipeline(
         "lvs": electrical.lvs["passes"],
         "defects": electrical.drc["count"] + electrical.lvs["count"],
         "status": electrical.drc["status"],
+    }
+    system["submission"] = {
+        "passes": submission.report["passes"],
+        "failures": [check["check"] for check in submission.report["failures"]],
+        **submission.report["counts"],
     }
     artifacts["metrics"] = layout.save_manifest(system, cfg.path("metrics"))
 

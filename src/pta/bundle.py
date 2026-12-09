@@ -49,12 +49,18 @@ power near 1 and weak backward/reflection power; the full checklist is in
 5. `deck_drc.json` and `deck_lvs.json` are the electrical deck's reports: width, space and
    pad size on the heater and RF layers, and the drawn netlist against the declared one.
    Their `status` field reads `local`: these are our rules, not a foundry deck.
+6. `layer_map.json` and `device_list.json` (with `.csv` copies and
+   `submission_report.json`) are the two tables a fab asks for: every layer and datatype the
+   GDS uses, and every instance with its position, size and port count. The report says
+   which checks passed and carries `status: local`.
 
 ## Sign-off checklist
 
 - [ ] DRC clean on both layers (see `drc_chip.json`)
 - [ ] Electrical DRC and LVS clean (see `deck_lvs.json`); the deck is local until the
       foundry's own rule file replaces it
+- [ ] Layer map and device list checked (see `submission_report.json`); its layer numbers
+      are ours until the foundry's map replaces `configs/layer_map.yaml`
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout

@@ -1,0 +1,41 @@
+# Layer map and device list for a foundry submission, derived from the build.
+#
+# A fab processes a GDS against two documents: the layer map, which says what each layer and
+# datatype mean, and the device list, which says what each drawn instance is and how big it
+# is. Neither is a note about the design -- both are files the shuttle's form asks for, and a
+# wrong or incomplete one sends the mask set back. This card holds the map; the device table
+# is read from the layout manifest and the GDS itself by `pta submission`.
+#
+# `status: local` says what it is: our own names, not a foundry's numbering. When a PDK
+# arrives, its map replaces this file and nothing else changes.
+version: 1
+name: PTA layer map
+status: local
+source: >-
+  local placeholder: the layer numbering src/pta/config.py draws, not a foundry map
+
+layers:
+  sin_core:
+    gds: [1, 0]
+    purpose: Etched SiN core, routing waveguide, tapers and pads
+  tfln_slab:
+    gds: [2, 0]
+    purpose: Bonded X-cut TFLN slab over the modulator arms
+  heater:
+    gds: [10, 0]
+    purpose: TiN thermo-optic heater, its leads and its bond pads
+  rf_metal:
+    gds: [12, 0]
+    purpose: Au travelling-wave electrode, its leads and its GSG pads
+  oxide_open:
+    gds: [70, 0]
+    purpose: Passivation opening over a bond pad
+  exclude:
+    gds: [99, 0]
+    purpose: Device marker; the freeform region exempt from the waveguide rules
+
+# Layers a shuttle's own reticle composition uses. A design that draws on one of these
+# collides with the frame the fab adds, so the check is that the GDS leaves them empty.
+reserved:
+  - gds: [0, 0]
+    purpose: reticle frame, scribe lane and alignment marks (added by the shuttle)
