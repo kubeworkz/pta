@@ -132,3 +132,5 @@ not what the window alone costs: both readings come from the one 2.5 µm source,
 belongs to the window and the launch together (step 3). The layout comparison is no cleaner —
 ≈0.83 on the full-core slab against 0.80 here changes the geometry as well as the window — and
 neither number is a window-only correction to carry onto another result.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.

@@ -3316,3 +3316,5 @@ W_tiles, digital_scales = load_quantized_layer_weights(my_torch_layer.weight.det
 Multiply the post-ADC balanced photocurrent vector by `digital_scales[k]` in software to recover the exact unnormalized floating-point layer output.
 
 3. **Run the Cross-Section Mode Check:** Call `compute_tfln_vpi_l_tidy3d(RFElectrodeSpec())` once locally (it runs on CPU in < 2 seconds without using cloud credits) to feed the exact $V_{\pi }L$ for our chosen `t_sin` and `t_gap` directly into `AcceleratorConfig.v_pi_l`.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.

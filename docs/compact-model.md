@@ -891,3 +891,5 @@ there is no within-die gradient in the model, and thermal crosstalk between the 
 the 14 trimmers is absent (§6, §7). Those two terms are what decide whether a real die works;
 the number above says the nominal design needs a thermal lock and roughly how much trim
 range that lock must cover, which is the question a fab partner asks first.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.

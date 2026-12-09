@@ -266,3 +266,5 @@ inverse-design loop) and `lo_splitter.gds`. The circuit model is reproducible fr
    hybrid column with ports facing the splitter).
 4. Add thermal crosstalk between neighbouring rings to the circuit model.
 5. Generate the foundry DRC/LVS deck run and a mask-layout review checklist.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.
