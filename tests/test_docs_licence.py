@@ -8,8 +8,9 @@ naming a different holder. That is the drift this file prevents.
 
 The first test compares each page's last line with one string. The second reads that line
 back and checks its three parts, so a failure says which part is wrong rather than only that
-the line differs. The third holds the string to ``LICENSE``, which is the file that grants
-the terms.
+the line differs. That string is not typed here: the year and the holder are read from the
+copyright line in ``LICENSE``, the file that grants the terms, so they are written in one
+place only and one edit cannot leave the notice and the file saying different things.
 
 The README states the licence in its own ``## Licence`` section rather than in a closing
 line, and links the file instead of naming it in prose, so it gets the same three checks
@@ -30,11 +31,37 @@ import pytest
 
 from conftest import DOCS, ROOT, doc_section
 
-#: The notice every page ends with. One string, so a page cannot paraphrase it and still pass.
-NOTICE = "MIT, © 2026 Dave Cook. See `LICENSE` in the repository root."
+LICENCE = ROOT / "LICENSE"
+
+#: The copyright line of ``LICENSE``: the one place the holder and the year are written.
+_COPYRIGHT = re.compile(r"^Copyright \(c\) (?P<year>\d{4}) (?P<holder>\S.*)$", re.M)
+
+
+def _copyright_line() -> re.Match[str]:
+    """The ``Copyright (c) <year> <holder>`` line of ``LICENSE``.
+
+    Read when this module is imported, so a licence file with no such line fails collection
+    instead of letting the notice fall back to a stale copy of the year or the name.
+    """
+    text = LICENCE.read_text(encoding="utf-8")
+    match = _COPYRIGHT.search(text)
+    assert match is not None, (
+        "LICENSE has no 'Copyright (c) <year> <holder>' line to derive the notice from: "
+        f"{text.splitlines()[:3]!r}"
+    )
+    return match
+
+
+_LICENCE = _copyright_line()
+YEAR = _LICENCE["year"]
+HOLDER_NAME = _LICENCE["holder"].strip()
 
 #: The holder and year the notice has to carry, in the form the pages use.
-HOLDER = "© 2026 Dave Cook"
+HOLDER = f"© {YEAR} {HOLDER_NAME}"
+
+#: The notice every page ends with. Built from ``LICENSE``, so a page cannot paraphrase it
+#: and still pass, and a new year or holder is one edit in the file that grants the terms.
+NOTICE = f"MIT, {HOLDER}. See `LICENSE` in the repository root."
 
 
 def _last_line(path: Path) -> str:
@@ -155,12 +182,14 @@ def test_the_notice_agrees_with_the_licence_file():
 
     A page can only be as right as the file it points at: if the licence line's holder or
     year changes, every page's notice is stale at once and no page is edited, which is a
-    failure the walk over ``docs/`` cannot see by itself.
+    failure the walk over ``docs/`` cannot see by itself. The year and the holder in
+    ``NOTICE`` are now read from this line, so what is left to hold is that the line is
+    still the MIT grant, in the one form the parse above accepts.
     """
-    licence = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    licence = LICENCE.read_text(encoding="utf-8")
 
     assert licence.startswith("MIT License"), "LICENSE is no longer the MIT licence"
-    assert "Copyright (c) 2026 Dave Cook" in licence, (
-        "LICENSE no longer names Dave Cook as the 2026 holder, so the notice at the foot of "
-        "each docs page points a reader at terms that say something else"
+    assert f"Copyright (c) {YEAR} {HOLDER_NAME}" in licence, (
+        f"LICENSE no longer names {HOLDER_NAME} as the {YEAR} holder, so the notice at the "
+        "foot of each docs page points a reader at terms that say something else"
     )
