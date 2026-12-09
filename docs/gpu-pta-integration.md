@@ -182,7 +182,7 @@ the row says so.
 | **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output** | — |
 | Lightmatter, four 128 × 128 cores | 65.5 TOPS | 0.82 TOPS/W (derived) | measured | [1] |
 | Lightelligence PACE, 64 × 64 | 8.19 TOPS | 2.38 TOPS/W with lasers | measured | [2] |
-| Taichi, 64 × 64 chiplets | 879 TMAC/s/mm² | 160 TOPS/W, on-chip | measured | [3] |
+| Taichi, 64 × 64 chiplets | — | 160 TOPS/W, on-chip | measured | [3] |
 | Xu et al., vector convolver | 11.3 TOPS vector, 3.8 matrix | — | measured | [4] |
 | Q.ANT NPU Gen 2 | 8 GOPS | — | **vendor spec, not measured** | [5] |
 
@@ -203,8 +203,10 @@ model gives 25.6 TOPS at the same 25 GBd. The gap is then one die against a pack
 networks; ours is an analog `snr_db` of 47.98 dB with no network run, and the 7.7 ENOB is
 that SNR restated, not a converter measurement. Taichi computes with diffraction and
 interference rather than wavelength-multiplied weights, so its 160 TOPS/W is a different
-kind of operation. Xu et al. spread the vector over a comb they generate off the chip, so
-their bench is not a chip area. Q.ANT's 8 GOPS is a data sheet.
+kind of operation; the paper's second figure is area efficiency, 879 TMAC/s/mm², not a
+throughput, so its row leaves the throughput column empty. Xu et al. spread the vector over
+a comb they generate off the chip, so their bench is not a chip area. Q.ANT's 8 GOPS is a
+data sheet.
 
 **What the ratios leave out.** The field's own papers warn that TOPS/W moves with what is
 counted. ROCKET, an RNS photonic design, finds the cost of data conversion a serious limit

@@ -1975,6 +1975,14 @@ def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
     scaled_tops = metrics.evaluate(scaled, variation=False)["tops"]
     assert f"At N = K = 8 the same model gives {scaled_tops:.1f} TOPS" in prose
 
+    # A density is not a throughput: no row may put an area figure in that column, and the
+    # one that used to is now stated in the prose where its unit is unambiguous.
+    for row in rows:
+        assert "/mm²" not in row[1], (
+            f"§6's {row[0]!r} row has a density in the throughput column: {row[1]!r}"
+        )
+    assert "879 TMAC/s/mm²" in prose, "§6 no longer states Taichi's area efficiency"
+
     # The converter budget and the trim power the new paragraph names are model quantities
     # too: ``evaluate`` charges ``electrical_pj_per_symbol`` per symbol and one trimmer's
     # ``trim_budget_mw`` per heater, so both are read back rather than quoted.
