@@ -1,4 +1,4 @@
-# Show the licence holder beside commits made under the account handle.
-# The licence line names Dave Cook; commits were authored as kubeworkz.
+# Show the licence holder beside every commit, under the name on the licence line.
+# History carries the handle kubeworkz, and AeroSLS on three early commits.
 Dave Cook <dave@gridworkz.com> kubeworkz <dave@gridworkz.com>
 Dave Cook <dave@gridworkz.com> AeroSLS <kubeworkz@gmail.com>
