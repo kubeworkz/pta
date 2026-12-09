@@ -345,3 +345,7 @@ tests/                  config, physics, DRC, pipeline regression tests
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for phases, gates, the
 decision log and the risk register.
+
+## Licence
+
+MIT, © 2026 Dave Cook. See [`LICENSE`](LICENSE).
