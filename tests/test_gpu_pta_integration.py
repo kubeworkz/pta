@@ -1974,3 +1974,11 @@ def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
     )
     scaled_tops = metrics.evaluate(scaled, variation=False)["tops"]
     assert f"At N = K = 8 the same model gives {scaled_tops:.1f} TOPS" in prose
+
+    # The converter budget and the trim power the new paragraph names are model quantities
+    # too: ``evaluate`` charges ``electrical_pj_per_symbol`` per symbol and one trimmer's
+    # ``trim_budget_mw`` per heater, so both are read back rather than quoted.
+    assert f"{metrics.link_parameters(cfg).electrical_pj_per_symbol:g} pJ per symbol" in prose, (
+        "§6 states the converter budget; the model's number is no longer the one in the text"
+    )
+    assert f"trim heaters' {cfg.trim_budget_mw:g} mW each" in prose

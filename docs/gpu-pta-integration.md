@@ -190,8 +190,8 @@ the row says so.
 systems: 0.92 TOPS/W against Lightmatter's 0.82 and PACE's 2.38, and both count their own
 lasers the way this writeup counts ours. Lightmatter's 0.82 is my division of its 65.5 TOPS
 by 79.6 W (78 W electrical plus 1.6 W optical), not a figure the paper states. Precision is
-also in the band: 7.7 ENOB against PACE's 7.6-bit matrix-vector product and Lightmatter's
-16-bit block format.
+also in the band: 7.7 ENOB against PACE's 7.6-bit matrix-vector product. Lightmatter counts
+its operations as 16-bit block floating point, though each weight cell stores only 7 bits.
 
 **Where it is behind, and why that is a port count.** 2.4 TOPS is 27× below Lightmatter's
 65.5 and 3.4× below PACE's 8.19. Throughput is `2·N²·K·baud`, so it grows as the square of
@@ -206,11 +206,19 @@ interference rather than wavelength-multiplied weights, so its 160 TOPS/W is a d
 kind of operation. Xu et al. spread the vector over a comb they generate off the chip, so
 their bench is not a chip area. Q.ANT's 8 GOPS is a data sheet.
 
+**What the ratios leave out.** The field's own papers warn that TOPS/W moves with what is
+counted. ROCKET, an RNS photonic design, finds the cost of data conversion a serious limit
+on the multiply the optics do for free [6]. Our 0.92 TOPS/W does carry a converter budget
+— 2 pJ per symbol, split 0.8 pJ DAC and 1.2 pJ ADC — and the trim heaters' 2.5 mW each, so
+it is not an optics-only figure. It is still a model's boundary, not a measured one.
+
 **The gap none of these numbers closes.** No rival row here states its throughput at an
 *assumed* rate with modulator bandwidth, skew and converter resolution still TBD. Ours does,
 and §3 says why: 2.4 TOPS is what the model gives at 25 GBd if that rate holds. A
 comparison against measured parts is only as good as that assumption, so read this table as
-the model's position among them, not as a result.
+the model's position among them, not as a result. The comparison that would settle it is a
+workload: one network with an accuracy number and a latency that both sides report. We have
+neither.
 
 [1] Ahmed et al., "Universal photonic artificial intelligence acceleration", Nature 640,
 368–374 (2025). https://doi.org/10.1038/s41586-025-08854-x
@@ -222,6 +230,9 @@ intelligence", Science 384, 202–209 (2024). https://doi.org/10.1126/science.ad
 Nature 589, 44–51 (2021). https://doi.org/10.1038/s41586-020-03063-0
 [5] Q.ANT, "The photonic AI accelerator", product page, accessed 2026.
 https://qant.com/photonic-computing
+[6] Zhang et al., "ROCKET: an RNS-based photonic accelerator for high-precision and
+energy-efficient DNN training", ICS '25, 1020–1033 (2025).
+https://doi.org/10.1145/3721145.3734529
 
 ## Confirming the speed
 
