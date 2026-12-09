@@ -15,10 +15,15 @@ The README states the licence in its own ``## Licence`` section rather than in a
 line, and links the file instead of naming it in prose, so it gets the same three checks
 over that section. It is the first page most readers open, so a section that lost the
 holder would be the most visible drift of all.
+
+``pyproject.toml`` is the one holder claim none of the walks above can see: it is not a
+docs page and not the licence file, but it is what a package manager shows as the author,
+so it is checked from the ``[project]`` table it actually writes.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -39,6 +44,7 @@ def _last_line(path: Path) -> str:
 
 
 README = ROOT / "README.md"
+PYPROJECT = ROOT / "pyproject.toml"
 
 
 def _pages() -> list[Path]:
@@ -96,6 +102,51 @@ def test_readme_licence_section_names_the_terms_and_the_holder():
     )
     assert "`LICENSE`" in section, (
         f"README's Licence section no longer points at LICENSE: {section!r}"
+    )
+
+
+def _project_table() -> str:
+    """The ``[project]`` table of ``pyproject.toml``, up to the next table header.
+
+    Read as text rather than parsed: ``tomllib`` arrived in Python 3.11 and this package
+    still allows 3.10, and the three lines that matter sit in one table, so slicing to the
+    next ``[`` header is enough to keep a name in ``[project.urls]`` from passing.
+    """
+    text = PYPROJECT.read_text(encoding="utf-8")
+    start = text.find("[project]")
+    assert start >= 0, "pyproject.toml has no [project] table"
+    rest = text[start + len("[project]") :]
+    end = rest.find("\n[")
+    return rest if end < 0 else rest[:end]
+
+
+def test_pyproject_names_the_holder_and_the_mit_licence():
+    """The package metadata names Dave Cook as author and MIT as the licence.
+
+    This is the claim a reader meets before any page: the author and licence a package
+    manager shows for an installed ``pta``. It is also the only holder claim the docs walk
+    and the ``LICENSE`` test cannot see, so a name dropped or swapped here would leave
+    every other guard green while the metadata said something else.
+    """
+    table = _project_table()
+    authors = re.search(r"^authors\s*=\s*\[(?P<block>.*?)\]", table, re.M | re.S)
+
+    assert authors is not None, f"pyproject.toml [project] has no authors list: {table!r}"
+    assert re.search(r'name\s*=\s*"Dave Cook"', authors["block"]), (
+        "pyproject.toml no longer names Dave Cook as an author, so an installed pta "
+        f"would credit someone else: {authors['block'].strip()!r}"
+    )
+    assert re.search(r'^license\s*=\s*"MIT"', table, re.M), (
+        "pyproject.toml [project] no longer declares license = \"MIT\"; the pages and "
+        "LICENSE still say MIT, so the metadata and the terms would disagree"
+    )
+    files = re.search(r"^license-files\s*=\s*\[(?P<block>.*?)\]", table, re.M | re.S)
+
+    assert files is not None, "pyproject.toml [project] has no license-files list"
+    assert '"LICENSE"' in files["block"], (
+        "pyproject.toml no longer ships LICENSE with the package, so an installed pta "
+        "would point a reader at terms that are not there: "
+        f"{files['block'].strip()!r}"
     )
 
 
