@@ -10,6 +10,11 @@ The first test compares each page's last line with one string. The second reads 
 back and checks its three parts, so a failure says which part is wrong rather than only that
 the line differs. The third holds the string to ``LICENSE``, which is the file that grants
 the terms.
+
+The README states the licence in its own ``## Licence`` section rather than in a closing
+line, and links the file instead of naming it in prose, so it gets the same three checks
+over that section. It is the first page most readers open, so a section that lost the
+holder would be the most visible drift of all.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import DOCS, ROOT
+from conftest import DOCS, ROOT, doc_section
 
 #: The notice every page ends with. One string, so a page cannot paraphrase it and still pass.
 NOTICE = "MIT, © 2026 Dave Cook. See `LICENSE` in the repository root."
@@ -31,6 +36,9 @@ def _last_line(path: Path) -> str:
     """The last non-empty line of a page, as written, with its line ending removed."""
     lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
     return next(line for line in reversed(lines) if line)
+
+
+README = ROOT / "README.md"
 
 
 def _pages() -> list[Path]:
@@ -70,6 +78,25 @@ def test_each_page_last_line_names_the_terms_and_the_holder(page: Path):
     assert last.startswith("MIT"), f"{page.name} no longer ends with the MIT terms: {last!r}"
     assert HOLDER in last, f"{page.name} no longer names the holder {HOLDER!r}: {last!r}"
     assert "`LICENSE`" in last, f"{page.name} no longer points at LICENSE: {last!r}"
+
+
+def test_readme_licence_section_names_the_terms_and_the_holder():
+    """The README's own licence section carries MIT, the holder and the file, as pages do.
+
+    Read from the section's text, not from ``NOTICE``: the README words the line for a
+    reader who is already on the page, so it links ``LICENSE`` where the docs name it, and
+    a comparison with the docs string would fail on that link alone. What must not change
+    is the three things a reader needs: the terms, who holds them, and where they are.
+    """
+    section = doc_section("## Licence", path=README, one_line=True)
+
+    assert "MIT" in section, f"README's Licence section no longer names the MIT terms: {section!r}"
+    assert HOLDER in section, (
+        f"README's Licence section no longer names the holder {HOLDER!r}: {section!r}"
+    )
+    assert "`LICENSE`" in section, (
+        f"README's Licence section no longer points at LICENSE: {section!r}"
+    )
 
 
 def test_the_notice_agrees_with_the_licence_file():
