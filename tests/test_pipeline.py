@@ -961,6 +961,40 @@ def test_plain_bundle_keeps_the_tidy3d_handoff_in_its_own_folder(tmp_path, monke
     assert sorted(entry["name"] for entry in manifest["files"]) == expected
 
 
+def test_bundle_packs_the_em_block_report(tmp_path, monkeypatch):
+    """`pta bundle` carries `em_block_report.json` and indexes it with the other reports.
+
+    The bundle's file list is the one place that decides what a reviewer receives, so a
+    report the pipeline writes but the list omits would leave the zip without it, and the
+    upload checklist would point at a file that is not there. The bytes are compared with
+    the artifact, so an entry that packs some other file is caught too.
+    """
+    import zipfile
+
+    monkeypatch.chdir(tmp_path)
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    report = {
+        "passes": True,
+        "status": "local",
+        "coverage": {"solved_kinds": [], "gaps": ["freeform_core"]},
+    }
+    source = artifacts / "em_block_report.json"
+    source.write_text(json.dumps(report), encoding="utf-8")
+
+    assert main(["bundle"]) == 0
+
+    with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
+        assert archive.namelist().count("em_block_report.json") == 1
+        assert json.loads(archive.read("em_block_report.json")) == report
+    manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
+    entry = next(
+        item for item in manifest["files"] if item["name"] == "em_block_report.json"
+    )
+    assert entry["bytes"] == source.stat().st_size
+    assert len(entry["sha256"]) == 64
+
+
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
     import tidy3d as td
 
