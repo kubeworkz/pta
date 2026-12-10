@@ -74,6 +74,11 @@ power near 1 and weak backward/reflection power; the full checklist is in
    passivity, and the chip matrix's backend), and the kinds still models are listed as
    gaps. Its numbers are ours (`status: local`); a foundry's card replaces
    `configs/em_blocks.yaml`.
+11. `em_solve_plan_report.json` orders the EM work that report leaves open: one ranked
+   step per block kind, with the reason for its place, the ports its solve monitors, the
+   solver and the acceptance line it has to meet, held to the manifest and the evidence
+   report. Its numbers are ours (`status: local`); a foundry's plan replaces
+   `configs/em_solve_plan.yaml`.
 
 ## Sign-off checklist
 
@@ -93,6 +98,8 @@ power near 1 and weak backward/reflection power; the full checklist is in
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Every block label backed by its artifact (see `em_block_report.json`): on this build
       0 of 4 kinds are solve-backed, and the report names the gaps
+- [ ] EM solve plan checked (see `em_solve_plan_report.json`): the ranked order covers every
+      kind the build places and its top step is still open
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
 - [ ] Layer map confirmed against the foundry DRM

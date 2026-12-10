@@ -17,6 +17,7 @@ from . import (
     drc,
     cells as cells_module,
     em_blocks as em_blocks_module,
+    em_plan as em_plan_module,
     frame as frame_module,
     submission as submission_module,
     teststruct as teststruct_module,
@@ -421,6 +422,13 @@ def run_pipeline(
     # It runs after the chip solve because the chip's meta is one of the things it checks.
     evidence = em_blocks_module.run(cfg)
     artifacts["em_blocks"] = evidence.report_path
+
+    # -- 5c. EM solve plan --------------------------------------------------
+    # The evidence report says how much is still a model; this orders the work, so the
+    # "0 of 4" line has a first step instead of only a gap. It reads that report, so the
+    # plan and the labels cannot disagree.
+    planned = em_plan_module.run(cfg)
+    artifacts["em_plan"] = planned.report_path
 
     # -- 6. verification and system model ----------------------------------
     verification = verify.verify_mvm(smatrix, cfg, core, inputs)

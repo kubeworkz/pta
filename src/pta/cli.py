@@ -426,6 +426,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="chip S-matrix (default: chip_smatrix.npz in the artifacts folder)",
     )
+    plan_parser = subparsers.add_parser(
+        "em-plan",
+        help="order the EM solves the build still needs",
+        parents=[common],
+    )
+    plan_parser.add_argument(
+        "--card",
+        default=None,
+        help="EM solve plan card (default: configs/em_solve_plan.yaml at the repository root)",
+    )
+    plan_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the block ports (default: layout_manifest.json)",
+    )
+    plan_parser.add_argument(
+        "--evidence",
+        default=None,
+        help="evidence report the plan is held to (default: em_block_report.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -581,7 +601,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "deck_lvs", "submission", "device_list",
                                              "device_list_csv", "layer_map", "layer_map_csv",
                                              "frame_gds", "frame", "test_gds", "test_structures",
-                                             "pdk", "em_blocks",
+                                             "pdk", "em_blocks", "em_plan",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -825,6 +845,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         gaps = checked.report["coverage"]["gaps"]
         if gaps:
             print(f"    gaps {', '.join(gaps)}: an EM solve has to replace each before tapeout")
+        return 0
+
+    if args.command == "em-plan":
+        from . import em_plan as em_plan_module
+
+        try:
+            planned = em_plan_module.run(
+                cfg,
+                card_path=args.card,
+                manifest_path=args.manifest,
+                evidence_path=args.evidence,
+            )
+        except em_plan_module.SolvePlanError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {planned.report_path}")
+        print("")
+        print(f"  {em_plan_module.summarize(planned.report)}")
+        # The order itself, because a rank in a JSON file is not what a reviewer acts on.
+        for row in planned.report["plan"]:
+            print(f"    {row['rank']}. {row['kind']:<15} {row['status']:<4} {row['solver']}")
+            print(f"       why:  {row['reason']}")
+            print(f"       pass: {row['acceptance']}")
+        for check in planned.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<8} {check['detail']}")
         return 0
 
     if args.command == "submission":

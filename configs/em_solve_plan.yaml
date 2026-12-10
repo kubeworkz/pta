@@ -1,0 +1,76 @@
+# The order in which an EM solve should replace the analytic block models.
+#
+# `em_block_report.json` says which kinds are still models; it does not say what to do
+# about it. This card is that plan: one step per block kind, ranked, with the reason the
+# kind comes at that rank and the acceptance line its solve has to meet. `pta em-plan`
+# holds the plan to the build and to the evidence report, so a stale order is reported
+# and not trusted.
+#
+# The rank is by error impact per solve cost, not by block area. The mux and the hybrid
+# decide which line and which sign reach a detector, and both are small FDTD regions; the
+# MZM needs an electro-optic sweep over 5 mm, and the core already has an extraction path
+# (`pta import-em`), so it is a run rather than a new model.
+#
+# `ports` are name patterns, because the channel count decides how many `CH_IN_k` a mux
+# has; the plan is held to whatever this build draws. The solvers a step may name are the
+# backends `configs/em_blocks.yaml` accepts, read from that card rather than listed here,
+# so the plan cannot order work on a backend the evidence report would refuse. This is a
+# local plan, not a foundry's, so `status: local` travels with the report.
+version: 1
+name: PTA EM solve plan
+status: local
+source: >-
+  local placeholder: our own order, reasons and acceptance lines, not a foundry's solve
+  plan; the solvers are the backends `configs/em_blocks.yaml` accepts
+
+steps:
+  - rank: 1
+    kind: wdm_mux
+    reason: >-
+      It decides which comb line lands on which bus, and it is the block that moves most
+      with process: a 77.5 pm linewidth against a 5 nm grid step, so a ring a few
+      linewidths off loses its channel. It is also the cheapest solve: a 4-port add-drop
+      at 12 um radius is a small FDTD region, and one run per input port covers the drop
+      and the through response.
+    solver: tidy3d
+    ports: [CH_IN_*, BUS_OUT]
+    acceptance: >-
+      Drop loss and through rejection per line, and each ring's resonance within 20 pm
+      (a quarter linewidth) of its comb line, at every comb wavelength this build draws.
+
+  - rank: 2
+    kind: homodyne_hybrid
+    reason: >-
+      It sets the sign of the beat: the minus on the LO arm is what makes a positive
+      target read positive. Imbalance and phase error go straight into every photocurrent
+      as a bias, and the block is two short couplers, so the solve is small.
+    solver: tidy3d
+    ports: [SIG_IN, LO_IN, PD_POS, PD_NEG]
+    acceptance: >-
+      Output imbalance within 0.2 dB, LO-to-signal phase within 2 degrees, and excess
+      loss within 0.05 dB of the card's 0.20 dB, at every comb wavelength.
+
+  - rank: 3
+    kind: tfln_mzm
+    reason: >-
+      It sets the kernel's loss and its sign, and the analytic model has no bandwidth and
+      no chirp. It is ranked after the two couplers because it is the expensive solve: a
+      5 mm travelling-wave section needs an electro-optic sweep, not one FDTD run, and its
+      linear kernel is a scalar per line that the calibration already absorbs.
+    solver: tidy3d
+    ports: [OPT_IN, OPT_OUT]
+    acceptance: >-
+      V_pi within 10 percent of 5.0 V, insertion loss 1.5 dB within 0.2 dB, and the
+      electro-optic response at 25 GHz from the same sweep, per comb line.
+
+  - rank: 4
+    kind: freeform_core
+    reason: >-
+      It is the block the whole matrix runs through, but it already has an extraction path:
+      `pta import-em` writes its S-matrix and its label follows the backend string. So the
+      work here is a run, not a new model, and it is last because it is the largest solve.
+    solver: tidy3d
+    ports: [IN_*, OUT_*]
+    acceptance: >-
+      Reciprocal to 1e-9, passive (largest singular value below 1.0), and the per-port
+      amplitudes and phases compared with the target kernel at every comb line.
