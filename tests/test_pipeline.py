@@ -961,38 +961,52 @@ def test_plain_bundle_keeps_the_tidy3d_handoff_in_its_own_folder(tmp_path, monke
     assert sorted(entry["name"] for entry in manifest["files"]) == expected
 
 
-def test_bundle_packs_the_em_block_report(tmp_path, monkeypatch):
-    """`pta bundle` carries `em_block_report.json` and indexes it with the other reports.
+def test_bundle_packs_the_em_reports(tmp_path, monkeypatch):
+    """`pta bundle` carries both EM reports and indexes each with the other files.
 
     The bundle's file list is the one place that decides what a reviewer receives, so a
     report the pipeline writes but the list omits would leave the zip without it, and the
     upload checklist would point at a file that is not there. The bytes are compared with
-    the artifact, so an entry that packs some other file is caught too.
+    each artifact, so an entry that packs some other file is caught too.
+
+    Both reports are covered: the evidence file and the plan that orders the work it
+    leaves open. They are separate entries in the list, so covering one would not catch the
+    other being dropped.
     """
     import zipfile
 
     monkeypatch.chdir(tmp_path)
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
-    report = {
-        "passes": True,
-        "status": "local",
-        "coverage": {"solved_kinds": [], "gaps": ["freeform_core"]},
+    reports = {
+        "em_block_report.json": {
+            "passes": True,
+            "status": "local",
+            "coverage": {"solved_kinds": [], "gaps": ["freeform_core"]},
+        },
+        "em_solve_plan_report.json": {
+            "passes": True,
+            "status": "local",
+            "order": ["wdm_mux", "homodyne_hybrid", "tfln_mzm", "freeform_core"],
+        },
     }
-    source = artifacts / "em_block_report.json"
-    source.write_text(json.dumps(report), encoding="utf-8")
+    sources = {}
+    for name, report in reports.items():
+        sources[name] = artifacts / name
+        sources[name].write_text(json.dumps(report), encoding="utf-8")
 
     assert main(["bundle"]) == 0
 
     with zipfile.ZipFile(tmp_path / "dist" / "pta_portal_bundle.zip") as archive:
-        assert archive.namelist().count("em_block_report.json") == 1
-        assert json.loads(archive.read("em_block_report.json")) == report
+        for name, report in reports.items():
+            assert archive.namelist().count(name) == 1, f"{name} is not in the zip once"
+            assert json.loads(archive.read(name)) == report
     manifest = json.loads((tmp_path / "dist" / "portal_manifest.json").read_text())
-    entry = next(
-        item for item in manifest["files"] if item["name"] == "em_block_report.json"
-    )
-    assert entry["bytes"] == source.stat().st_size
-    assert len(entry["sha256"]) == 64
+    listed = {entry["name"]: entry for entry in manifest["files"]}
+    for name in reports:
+        assert name in listed, f"portal_manifest.json does not index {name}"
+        assert listed[name]["bytes"] == sources[name].stat().st_size
+        assert len(listed[name]["sha256"]) == 64
 
 
 def test_tidy3d_handoff_is_portal_ready(pipeline_result):
