@@ -19,8 +19,12 @@ import numpy as np
 import pytest
 import yaml
 
+from conftest import CONFIG_PATH
 from pta import cells as cells_module
 from pta import em_blocks as em_blocks_module
+from pta.cli import main
+from pta.config import load_config
+from pta.core import build_core
 
 
 def _block(name: str, kind: str, ports: int, status: str = "analytic") -> dict:
@@ -279,3 +283,60 @@ def test_the_report_says_how_much_is_still_a_model(tmp_path):
     summary = em_blocks_module.summarize(payload)
     assert "0/2 kind(s) solve-backed" in summary
     assert "freeform_core" in summary
+
+
+def test_an_ingested_tidy3d_core_reads_em_verified_end_to_end(tmp_path, capsys):
+    """The path the gap item names: an extracted core, not only the analytic surrogate.
+
+    `pta import-em` writes `backend: tidy3d` into `core_smatrix.npz`, and that string is
+    what carries the block to `em_verified`. So the test runs the real pipeline on such a
+    core and then `pta em-blocks` on the build it wrote: the sample artifacts in the other
+    tests would only prove the check's arithmetic, and this proves the reporting path the
+    gap row describes. `freeform_core` has to leave the gap list; the other three kinds
+    stay there, because no extraction path exists for them.
+    """
+    cfg = load_config(
+        CONFIG_PATH,
+        N=2,
+        wavelengths_um=[1.55, 1.56],
+        # A small region keeps the build quick; the density below puts material 0.15 um
+        # inside each port boundary, which is what an extracted core has to present so
+        # the access stub lands instead of floating (the same recipe as the padding test).
+        design_lx=6.0,
+        design_ly=6.0,
+        artifacts_dir=tmp_path / "cfg",
+    )
+    density = np.zeros((cfg.nx, cfg.ny))
+    inner = int(round(0.15 / cfg.dl_opt))
+    for index in range(cfg.N):
+        low = int(round((cfg.port_y(index) + 0.45 + cfg.design_ly / 2) / cfg.dl_opt))
+        high = int(round((cfg.port_y(index) + 0.75 + cfg.design_ly / 2) / cfg.dl_opt))
+        density[inner:, low:high] = 1.0
+    core = build_core(cfg, density=density, backend="tidy3d")
+    core_path = core.save(tmp_path / "core_smatrix.npz")
+    config_path = cfg.save(tmp_path / "config.yaml")
+    run = tmp_path / "run"
+
+    exit_code = main(
+        ["all", "--config", str(config_path), "--core", str(core_path), "--out", str(run)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.err
+
+    exit_code = main(["em-blocks", "--config", str(config_path), "--out", str(run)])
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.err
+
+    payload = json.loads((run / "em_block_report.json").read_text(encoding="utf-8"))
+    assert payload["passes"], payload["failures"]
+    assert payload["core_backend"] == "tidy3d"
+    core_block = next(block for block in payload["blocks"] if block["kind"] == "freeform_core")
+    assert core_block["status"] == "em_verified"
+    assert payload["coverage"]["solved_kinds"] == ["freeform_core"]
+    assert "freeform_core" not in payload["coverage"]["gaps"]
+    assert set(payload["coverage"]["gaps"]) == {
+        "homodyne_hybrid",
+        "tfln_mzm",
+        "wdm_mux",
+    }
+    assert "1/4 kind(s) solve-backed" in captured.out
