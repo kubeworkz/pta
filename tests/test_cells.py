@@ -106,7 +106,8 @@ def test_a_chip_drawn_to_the_card_passes_every_check(tmp_path):
     report = cells_module.report(card, gds, manifest)
 
     assert report["passes"], [check for check in report["checks"] if not check["passes"]]
-    assert report["counts"]["kinds"] == len(card.cells)
+    assert report["counts"]["kinds"] == len({rule.kind for rule in card.cells})
+    assert report["counts"]["variants"] == len(card.cells)
     assert report["counts"]["devices"] == len(card.cells)
 
 
@@ -136,7 +137,7 @@ def test_a_card_that_drops_a_kind_reports_the_devices_it_leaves_out(tmp_path):
 
     cells = _check(report, "cells")
     assert not cells["passes"]
-    assert "WDM_MUX (wdm_mux)" in cells["detail"]
+    assert "WDM_MUX_2LINE (wdm_mux)" in cells["detail"]
 
 
 def test_a_cell_drawn_at_another_size_is_reported(tmp_path):
@@ -173,18 +174,31 @@ def test_a_cell_with_an_undeclared_layer_is_reported(tmp_path):
     assert "does not declare" in layers["detail"]
 
 
-def test_a_port_count_the_card_does_not_say_is_reported(tmp_path):
+def test_a_port_count_no_variant_covers_is_reported(tmp_path):
+    """A device whose port count matches no variant is a cell the library does not have."""
     card = cells_module.load_card()
     gds, manifest = _chip(tmp_path, card)
-    block = next(item for item in manifest["blocks"] if item["kind"] == "wdm_mux")
+    block = next(item for item in manifest["blocks"] if item["kind"] == "homodyne_hybrid")
     block["ports"].pop("P3")
 
     report = cells_module.report(card, gds, manifest)
 
-    ports = _check(report, "ports")
-    assert not ports["passes"]
-    assert "3 port(s)" in ports["detail"]
-    assert "the card says 4" in ports["detail"]
+    cells = _check(report, "cells")
+    assert not cells["passes"]
+    assert "HOMODYNE_HYBRID (homodyne_hybrid) has 3 port(s)" in cells["detail"]
+    assert "the card has 4" in cells["detail"]
+
+
+def test_a_card_with_two_variants_at_one_port_count_is_refused(tmp_path):
+    payload = yaml.safe_load(cells_module.CARD_PATH.read_text(encoding="utf-8"))
+    duplicate = dict(payload["cells"][2])
+    duplicate["name"] = "HOMODYNE_HYBRID_COPY"
+    payload["cells"] = payload["cells"] + [duplicate]
+    path = tmp_path / "pdk_cells.yaml"
+    path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(cells_module.CellLibraryError, match="one port count"):
+        cells_module.load_card(path)
 
 
 def test_a_port_off_the_metal_is_reported(tmp_path):
@@ -242,8 +256,30 @@ def test_the_summary_names_the_library_and_the_failed_checks(tmp_path):
 
     assert line.startswith("FAIL PDK cells (local):")
     assert "3 cell kind(s)" in line
-    assert "4 device(s)" in line
+    assert "4 variant(s)" in line
+    assert "6 device(s)" in line
     assert "1 failed check(s)" in line
+
+
+def test_the_shipped_card_covers_the_build_the_pipeline_writes(small_cfg, pipeline_result):
+    """The card is a claim about this repo's cells, so a layout change has to break the suite.
+
+    The tests above draw a chip to the card, which proves the checks work; this one reads the
+    chip the pipeline built, which proves the card still describes it. A cell that grew, moved
+    to another layer, gained a port or stopped being drawn fails here, and the report's detail
+    names the device and the figure — rather than the mismatch waiting in `pdk_report.json`
+    until someone opens it.
+    """
+    checked = cells_module.run(small_cfg)
+
+    assert checked.report["passes"], [
+        check for check in checked.report["checks"] if not check["passes"]
+    ]
+    card = cells_module.load_card()
+    assert checked.report["counts"]["kinds"] == len({rule.kind for rule in card.cells})
+    assert checked.report["counts"]["variants"] == len(card.cells)
+    assert checked.report["counts"]["devices"] > 0
+    assert checked.report_path.is_file()
 
 
 def test_run_writes_the_report(tmp_path, cfg):

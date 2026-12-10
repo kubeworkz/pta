@@ -1,9 +1,13 @@
-# The cell library a submission is built from: one entry per cell kind the chip draws.
+# The cell library a submission is built from: one entry per cell the chip draws.
 #
 # A fab does not accept a drawing made of unnamed shapes. Every device has to be a library
 # cell with a fixed layer set, a fixed size and fixed ports, so the fab can place it, check
 # it and connect it. This card is that library for this build: `pta pdk` holds the drawing to
 # it and reports every device whose cell is not the one the card names.
+#
+# A kind may have more than one variant, because a mux for three channels is not the cell for
+# two: a device picks its variant by its port count, which is what the manifest knows about
+# the cell it was built from. A build with a channel count no variant covers is reported.
 #
 # This is a local library, not a foundry PDK. No process has given us cells, so the entries
 # below are this repo's own, drawn by src/pta/layout.py, and `status: local` travels with the
@@ -21,7 +25,12 @@ port_layer: sin_core
 # `kind` is the manifest's name for the cell class, so a per-lane copy of a cell
 # (HOMODYNE_HYBRID_L0..L3) is held to one library entry.
 cells:
-  - name: FREEFORM_CORE
+  - name: FREEFORM_CORE_2LINE
+    kind: freeform_core
+    layers: [sin_core, tfln_slab, exclude]
+    size_um: [24.0, 26.0]
+    ports: 4
+  - name: FREEFORM_CORE_4LINE
     kind: freeform_core
     layers: [sin_core, tfln_slab, exclude]
     size_um: [24.0, 26.0]
@@ -31,7 +40,12 @@ cells:
     layers: [sin_core, heater]
     size_um: [140.0, 13.6]
     ports: 4
-  - name: WDM_MUX
+  - name: WDM_MUX_2LINE
+    kind: wdm_mux
+    layers: [sin_core, heater]
+    size_um: [584.0, 108.7]
+    ports: 3
+  - name: WDM_MUX_3LINE
     kind: wdm_mux
     layers: [sin_core, heater]
     size_um: [728.0, 148.7]

@@ -8,8 +8,9 @@ is which, or whether the drawing still matches the cell it claims to be.
 ``pta pdk`` reads ``configs/pdk_cells.yaml`` and the built chip, and checks the drawing
 against the library:
 
-* **cells** — every device's kind is a card entry, and every card entry is drawn: no unknown
-  cell and no stale one.
+* **cells** — every device finds a card entry for its kind and port count, and every entry is
+  drawn: no unknown cell, no cell for a channel count the library lacks, no stale entry. A
+  kind may hold several variants, because a mux for two channels is not the cell for three.
 * **layers** — each device draws exactly the layers its cell declares, named in the layer map.
 * **geometry** — each device's drawn size is its cell's size.
 * **ports** — each device has its cell's port count, and every port centre lands on the
@@ -143,11 +144,14 @@ def load_card(path: str | Path | None = None) -> CellLibraryCard:
         raise CellLibraryError(f"card {card} has no {exc.args[0]!r} entry") from exc
 
     names = [cell.name for cell in parsed.cells]
-    kinds = [cell.kind for cell in parsed.cells]
     if len(set(names)) != len(names):
         raise CellLibraryError(f"card {card} gives two cells one name: {sorted(names)}")
-    if len(set(kinds)) != len(kinds):
-        raise CellLibraryError(f"card {card} gives two cells one kind: {sorted(kinds)}")
+    pairs = [(cell.kind, cell.ports) for cell in parsed.cells]
+    if len(set(pairs)) != len(pairs):
+        raise CellLibraryError(
+            f"card {card} gives one kind two variants at one port count: "
+            f"{sorted(f'{kind} x{ports}' for kind, ports in pairs)}"
+        )
     for cell in parsed.cells:
         if parsed.port_layer not in cell.layers:
             raise CellLibraryError(
@@ -235,39 +239,68 @@ def report(
 
     # The cells a device can be are the ones the top cell references; nothing else is placed.
     cells = {str(reference.cell.name): reference.cell for reference in top.references}
-    by_kind = {rule.kind: rule for rule in card.cells}
+    # A kind may hold several variants (a mux for two channels is not the cell for three),
+    # and a device picks the one whose port count is its own.
+    by_kind: dict[str, list[CellRule]] = {}
+    for rule in card.cells:
+        by_kind.setdefault(rule.kind, []).append(rule)
 
-    # -- cells: every device is a card entry, and every entry is drawn -----------
-    used: dict[str, list[str]] = {}
+    def variant(block: dict[str, Any]) -> CellRule | None:
+        """The card entry for this device, by kind and port count, or ``None``."""
+        ports = len(block.get("ports") or {})
+        return next(
+            (rule for rule in by_kind.get(str(block.get("kind", "")), []) if rule.ports == ports),
+            None,
+        )
+
+    # -- cells: every device finds its variant, and every variant is drawn ------
+    used: dict[str, int] = {}
+    matched: list[tuple[dict[str, Any], CellRule]] = []
     unknown: list[str] = []
+    unmatched: list[str] = []
     absent: list[str] = []
     for block in blocks:
         kind = str(block.get("kind", ""))
         name = str(block["name"])
-        used.setdefault(kind, []).append(name)
+        rule = variant(block)
         if kind not in by_kind:
             unknown.append(f"{name} ({kind or 'no kind'})")
-        elif name not in cells:
-            absent.append(name)
-    stale = [
-        rule.kind
-        for rule in card.cells
-        if not any(str(block.get("kind", "")) == rule.kind for block in blocks)
-    ]
+        elif rule is None:
+            counts = ", ".join(str(entry.ports) for entry in by_kind[kind])
+            unmatched.append(
+                f"{name} ({kind}) has {len(block.get('ports') or {})} port(s); the card has "
+                f"{counts}"
+            )
+        else:
+            matched.append((block, rule))
+            used[rule.name] = used.get(rule.name, 0) + 1
+            if name not in cells:
+                absent.append(name)
+    # A library holds cells this build does not use: the 3-line mux is not drawn by a build
+    # with two channels. Those are listed in the report, not failed, because an unused cell is
+    # a cell a later build can pick up.
+    unused = [rule.name for rule in card.cells if rule.name not in used]
     cell_problems = []
     if unknown:
         cell_problems.append(f"devices whose kind is not in the card: {', '.join(unknown[:3])}")
+    if unmatched:
+        cell_problems.append(
+            "devices no variant covers: " + "; ".join(unmatched[:3])
+        )
     if absent:
         cell_problems.append(f"devices the GDS does not draw as a cell: {', '.join(absent[:3])}")
-    if stale:
-        cell_problems.append(f"card entries no device uses: {', '.join(stale)}")
+    per_kind = {
+        kind: sum(used.get(entry.name, 0) for entry in entries)
+        for kind, entries in sorted(by_kind.items())
+    }
     cell_check = _check(
         "cells",
         not cell_problems,
         "; ".join(cell_problems)
         if cell_problems
-        else f"{len(card.cells)} cell kind(s) cover {len(blocks)} device(s): "
-        + ", ".join(f"{kind} x{len(names)}" for kind, names in sorted(used.items())),
+        else f"{len(used)} of {len(card.cells)} variant(s) cover {len(blocks)} device(s) of "
+        f"{len(by_kind)} kind(s): "
+        + ", ".join(f"{kind} x{count}" for kind, count in per_kind.items()),
     )
 
     # -- layers: each device draws its cell's layers, and no others -------------
@@ -275,10 +308,9 @@ def report(
         name for rule in card.cells for name in rule.layers if name not in names
     )
     layer_problems: list[str] = []
-    for block in blocks:
-        rule = by_kind.get(str(block.get("kind", "")))
+    for block, rule in matched:
         cell = cells.get(str(block["name"]))
-        if rule is None or cell is None:
+        if cell is None:
             continue
         wanted = {names[name] for name in rule.layers if name in names}
         drawn = _drawn_layers(cell)
@@ -303,15 +335,15 @@ def report(
             + ([f"card layers the map does not name: {', '.join(unresolved)}"] if unresolved else [])
         )
         if layer_problems or unresolved
-        else f"{len(card.cells)} cell(s) draw only their declared layers, as the map names them",
+        else f"{len({rule.name for _, rule in matched})} variant(s) draw only their declared "
+        "layers, as the map names them",
     )
 
     # -- geometry: each device is its cell's size -------------------------------
     geometry_problems: list[str] = []
-    for block in blocks:
-        rule = by_kind.get(str(block.get("kind", "")))
+    for block, rule in matched:
         cell = cells.get(str(block["name"]))
-        if rule is None or cell is None:
+        if cell is None:
             continue
         box = cell.bounding_box()
         size = (box[1][0] - box[0][0], box[1][1] - box[0][1])
@@ -329,7 +361,7 @@ def report(
         not geometry_problems,
         "; ".join(geometry_problems[:3])
         if geometry_problems
-        else f"{len(blocks)} device(s) at their cell's size, {first.name} "
+        else f"{len(matched)} device(s) at their variant's size, {first.name} "
         f"{first.size_um[0]:.3f} x {first.size_um[1]:.3f} um",
     )
 
@@ -341,19 +373,11 @@ def report(
         )
     port_key = names[card.port_layer]
     port_problems: list[str] = []
-    for block in blocks:
-        rule = by_kind.get(str(block.get("kind", "")))
+    for block, rule in matched:
         cell = cells.get(str(block["name"]))
-        if rule is None or cell is None:
+        if cell is None:
             continue
-        ports = block.get("ports") or {}
-        if len(ports) != rule.ports:
-            port_problems.append(
-                f"{block['name']} ({rule.name}) has {len(ports)} port(s); the card says "
-                f"{rule.ports}"
-            )
-            continue
-        for port_name, port in sorted(ports.items()):
+        for port_name, port in sorted((block.get("ports") or {}).items()):
             if not _on_metal(cell, port.get("center") or (0.0, 0.0), port_key):
                 port_problems.append(
                     f"{block['name']}.{port_name} at "
@@ -365,7 +389,7 @@ def report(
         not port_problems,
         "; ".join(port_problems[:3])
         if port_problems
-        else f"every port of {len(blocks)} device(s) sits on {card.port_layer} "
+        else f"every port of {len(matched)} device(s) sits on {card.port_layer} "
         f"({port_key[0]}/{port_key[1]})",
     )
 
@@ -424,12 +448,14 @@ def report(
         "source": card.source,
         "port_layer": card.port_layer,
         "counts": {
-            "kinds": len(card.cells),
-            "kinds_drawn": len(used),
+            "kinds": len(by_kind),
+            "variants": len(card.cells),
+            "variants_drawn": len(used),
             "devices": len(blocks),
             "instances": len(top.references),
             "layers": len(library_layers),
         },
+        "unused_variants": unused,
         "cells": [
             {
                 "name": rule.name,
@@ -437,7 +463,7 @@ def report(
                 "layers": list(rule.layers),
                 "size_um": list(rule.size_um),
                 "ports": rule.ports,
-                "instances": len(used.get(rule.kind, [])),
+                "instances": used.get(rule.name, 0),
             }
             for rule in card.cells
         ],
@@ -491,6 +517,7 @@ def summarize(payload: dict[str, Any]) -> str:
     verdict = "PASS" if payload["passes"] else "FAIL"
     return (
         f"{verdict} PDK cells ({payload['status']}): {counts['kinds']} cell kind(s), "
-        f"{counts['devices']} device(s), {counts['layers']} layer(s), "
+        f"{counts['variants']} variant(s), {counts['devices']} device(s), "
+        f"{counts['layers']} layer(s), "
         f"{len(payload['failures'])} failed check(s)"
     )
