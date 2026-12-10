@@ -1,0 +1,43 @@
+# The cell library a submission is built from: one entry per cell kind the chip draws.
+#
+# A fab does not accept a drawing made of unnamed shapes. Every device has to be a library
+# cell with a fixed layer set, a fixed size and fixed ports, so the fab can place it, check
+# it and connect it. This card is that library for this build: `pta pdk` holds the drawing to
+# it and reports every device whose cell is not the one the card names.
+#
+# This is a local library, not a foundry PDK. No process has given us cells, so the entries
+# below are this repo's own, drawn by src/pta/layout.py, and `status: local` travels with the
+# report. A PDK replaces this card and that drawing together.
+version: 1
+name: PTA cell library
+status: local
+source: >-
+  local placeholder: our own cells and their numbers, not a foundry PDK; the cells are
+  gdstk drawings from src/pta/layout.py
+
+# The layer every cell's ports must land on. A port that sits on nothing is not a port.
+port_layer: sin_core
+
+# `kind` is the manifest's name for the cell class, so a per-lane copy of a cell
+# (HOMODYNE_HYBRID_L0..L3) is held to one library entry.
+cells:
+  - name: FREEFORM_CORE
+    kind: freeform_core
+    layers: [sin_core, tfln_slab, exclude]
+    size_um: [24.0, 26.0]
+    ports: 8
+  - name: HOMODYNE_HYBRID
+    kind: homodyne_hybrid
+    layers: [sin_core, heater]
+    size_um: [140.0, 13.6]
+    ports: 4
+  - name: WDM_MUX
+    kind: wdm_mux
+    layers: [sin_core, heater]
+    size_um: [728.0, 148.7]
+    ports: 4
+  - name: TFLN_MZM
+    kind: tfln_mzm
+    layers: [sin_core, tfln_slab, rf_metal]
+    size_um: [5000.0, 48.0]
+    ports: 2

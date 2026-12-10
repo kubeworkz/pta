@@ -15,6 +15,7 @@ from . import (
     core as core_module,
     deck,
     drc,
+    cells as cells_module,
     frame as frame_module,
     submission as submission_module,
     teststruct as teststruct_module,
@@ -391,6 +392,12 @@ def run_pipeline(
     tested = teststruct_module.run(cfg)
     artifacts["test_gds"] = tested.gds_path
     artifacts["test_structures"] = tested.report_path
+
+    # -- 4f. cell library ---------------------------------------------------
+    # Every device is held to the cell the library card names, so a device drawn at another
+    # size or on another layer is reported against the library rather than found by the fab.
+    library = cells_module.run(cfg)
+    artifacts["pdk"] = library.report_path
 
     # -- 5. circuit solve --------------------------------------------------
     smatrix = layout_result.component.s_matrix(freqs_hz, show_progress=False)

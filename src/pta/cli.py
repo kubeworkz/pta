@@ -383,6 +383,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layer map (default: configs/layer_map.yaml at the repository root)",
     )
+    pdk_parser = subparsers.add_parser(
+        "pdk",
+        help="check the chip's devices against the cell library",
+        parents=[common],
+    )
+    pdk_parser.add_argument(
+        "--card",
+        default=None,
+        help="cell library card (default: configs/pdk_cells.yaml at the repository root)",
+    )
+    pdk_parser.add_argument(
+        "--map",
+        default=None,
+        help="layer map (default: configs/layer_map.yaml at the repository root)",
+    )
+    pdk_parser.add_argument(
+        "--gds", default=None, help="GDS to check (default: the chip GDS in the artifacts folder)"
+    )
+    pdk_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the devices (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -538,6 +561,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "deck_lvs", "submission", "device_list",
                                              "device_list_csv", "layer_map", "layer_map_csv",
                                              "frame_gds", "frame", "test_gds", "test_structures",
+                                             "pdk",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -729,6 +753,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  {teststruct_module.summarize(tested.report)}")
         # Every check, because each one is a claim about how the block will be read out.
         for check in tested.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<10} {check['detail']}")
+        return 0
+
+    if args.command == "pdk":
+        from . import cells as cells_module
+
+        try:
+            checked = cells_module.run(
+                cfg,
+                card_path=args.card,
+                map_path=args.map,
+                gds_path=args.gds,
+                manifest_path=args.manifest,
+            )
+        except cells_module.CellLibraryError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {checked.report_path}")
+        print("")
+        print(f"  {cells_module.summarize(checked.report)}")
+        # Every check, because each one is a claim about a cell the fab will place.
+        for check in checked.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<10} {check['detail']}")
         return 0

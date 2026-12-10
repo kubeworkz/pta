@@ -51,6 +51,7 @@ ARTIFACTS = {
     "frame": "frame_report.json",
     "test_gds": "pta_test_structures.gds",
     "test_structures": "test_structure_report.json",
+    "pdk": "pdk_report.json",
     "bundle": "pta_portal_bundle.zip",
 }
 

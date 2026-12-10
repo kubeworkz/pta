@@ -63,6 +63,11 @@ power near 1 and weak backward/reflection power; the full checklist is in
    one block beside the die. The report checks each structure against its slot and the
    card, the block's layers and its fit in the field. Its numbers are ours
    (`status: local`); a foundry's card replaces `configs/test_structures.yaml`.
+9. `pdk_report.json` holds the cell library the layout is built from: `configs/pdk_cells.yaml`
+   names each cell kind with its layers, size and ports, and the report checks every device
+   against it — its kind, its layers, its size, its ports on metal, the layer map's names and
+   that each placement is the cell itself. These cells are ours (`status: local`), not a
+   foundry PDK; a PDK replaces the card and the drawing together.
 
 ## Sign-off checklist
 
@@ -77,6 +82,8 @@ power near 1 and weak backward/reflection power; the full checklist is in
 - [ ] Optical test structures checked (see `test_structure_report.json`): rings, cutbacks,
       kerf pairs and marks drawn beside the die and inside the field; the numbers are ours
       until a foundry's card replaces `configs/test_structures.yaml`
+- [ ] Cell library checked (see `pdk_report.json`): every device is its cell's kind, layers,
+      size and ports; the cells are ours until a foundry PDK replaces `configs/pdk_cells.yaml`
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
