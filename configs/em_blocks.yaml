@@ -1,0 +1,38 @@
+# Which block models came from an electromagnetic solve, and which are still models.
+#
+# A fab signs off on a solvable claim: the S-matrix of a block is either an extraction from
+# an EM solve or a model someone wrote down. The build already records that per block in
+# `layout_manifest.json` (`status`, and the core's raw `core_backend` string), but nothing
+# held the label to an artifact. `pta em-blocks` reads this card, the manifest and the two
+# S-matrices, and reports which labels are backed and which are not.
+#
+# `labels` is the whole status vocabulary the manifest may use. `solver_backends` is the
+# set of backend strings that may stand behind `em_verified`; the strings are what
+# `CoreModel.from_npz` writes into `core_smatrix.npz` and `layout.core_status` maps to a
+# status. `evidence` names the artifact that proves a solve for a block kind, or `null`
+# when the build has no extraction path for that kind yet: a label with no artifact behind
+# it is exactly what this report exists to refuse.
+#
+# This is a local card, not a foundry's sign-off. The tolerances are ours, and `status:
+# local` travels with the report.
+version: 1
+name: PTA EM block status
+status: local
+source: >-
+  local placeholder: our own labels, backends and tolerances, not a foundry's EM sign-off;
+  the labels are read from the S-matrix each block was built from
+labels: [analytic, em_verified, unverified]
+solver_backends: [tidy3d, meep, fdtd]
+
+# A freeform core can be extracted; the mux, MZM and hybrid have no extraction path, so
+# nothing can prove a solve for them and the report says so rather than accepting a label.
+evidence:
+  freeform_core: core_npz
+  wdm_mux: null
+  tfln_mzm: null
+  homodyne_hybrid: null
+
+# An extracted S-matrix is only usable if it is the one a passive, reciprocal block has.
+# The two numbers are the same anchors §8 quotes for the core.
+reciprocity_tol: 1.0e-9
+passivity_max: 1.0

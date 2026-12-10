@@ -16,6 +16,7 @@ from . import (
     deck,
     drc,
     cells as cells_module,
+    em_blocks as em_blocks_module,
     frame as frame_module,
     submission as submission_module,
     teststruct as teststruct_module,
@@ -413,6 +414,13 @@ def run_pipeline(
             "K": cfg.K,
         },
     )
+
+    # -- 5b. EM block status ------------------------------------------------
+    # The labels in the manifest are held to the S-matrices they came from, so a block that
+    # claims a solve with no extraction behind it is reported instead of read as sign-off.
+    # It runs after the chip solve because the chip's meta is one of the things it checks.
+    evidence = em_blocks_module.run(cfg)
+    artifacts["em_blocks"] = evidence.report_path
 
     # -- 6. verification and system model ----------------------------------
     verification = verify.verify_mvm(smatrix, cfg, core, inputs)

@@ -68,6 +68,12 @@ power near 1 and weak backward/reflection power; the full checklist is in
    against it — its kind, its layers, its size, its ports on metal, the layer map's names and
    that each placement is the cell itself. These cells are ours (`status: local`), not a
    foundry PDK; a PDK replaces the card and the drawing together.
+10. `em_block_report.json` holds which block models came from an EM solve and which are
+   still models: every block's label is held to the artifact that produced it (the core
+   npz's backend string, the per-kind summary, the matrix's port count, reciprocity and
+   passivity, and the chip matrix's backend), and the kinds still models are listed as
+   gaps. Its numbers are ours (`status: local`); a foundry's card replaces
+   `configs/em_blocks.yaml`.
 
 ## Sign-off checklist
 
@@ -85,6 +91,8 @@ power near 1 and weak backward/reflection power; the full checklist is in
 - [ ] Cell library checked (see `pdk_report.json`): every device is its cell's kind, layers,
       size and ports; the cells are ours until a foundry PDK replaces `configs/pdk_cells.yaml`
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
+- [ ] Every block label backed by its artifact (see `em_block_report.json`): on this build
+      0 of 4 kinds are solve-backed, and the report names the gaps
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
 - [ ] Layer map confirmed against the foundry DRM

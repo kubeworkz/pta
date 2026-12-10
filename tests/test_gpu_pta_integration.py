@@ -644,6 +644,7 @@ _SUBMISSION_FILES = {
     "pta_test_structures.gds": ("artifacts", "test_gds"),
     "test_structure_report.json": ("artifacts", "test_structures"),
     "pdk_report.json": ("artifacts", "pdk"),
+    "em_block_report.json": ("artifacts", "em_blocks"),
     "portal_manifest.json": ("bundle", "portal_manifest.json"),
 }
 _ARTIFACT_SUFFIXES = (".json", ".gds", ".npz", ".zip")

@@ -212,6 +212,7 @@ spending credits.
 | `pta_frame.gds`, `frame_report.json` | fab | The die frame drawn around the chip: the seal ring, the die edge and the dummy fill, on three layers of their own. The report checks the die against a shuttle's field, the ring's closure, the design's clearance, the scribe lane, the fill and the frame's layer set. Card is `configs/die_frame.yaml` and its `status` reads `local`. Written by `pta frame`, and by `pta all` too |
 | `pta_test_structures.gds`, `test_structure_report.json` | fab | Ring monitors, cutback loss guides, kerf pairs and four alignment marks, drawn on one block beside the die. The report checks each ring's radius, width and bus gap, each guide's length, each kerf pair's gap, the mark count and size, the slot grid, the block's layers and its fit in the field. Card is `configs/test_structures.yaml` and its `status` reads `local`. Written by `pta test-structures`, and by `pta all` too |
 | `pdk_report.json` | fab | The cell library the layout is built from: each cell kind's variants with their layers, size and ports, checked against every device: its kind, its layers, its size, its ports on metal, the layer map's names and that each placement is the cell itself. Card is `configs/pdk_cells.yaml` and its `status` reads `local`. Written by `pta pdk`, and by `pta all` too |
+| `em_block_report.json` | fab | Which block models came from an EM solve: every block's label held to the artifact that produced it — the core npz's backend string, the manifest's per-kind summary, the core matrix's port count, its reciprocity and its passivity, and the chip matrix's own backend — with the kinds still models listed as gaps. Card is `configs/em_blocks.yaml` and its `status` reads `local`. Written by `pta em-blocks`, and by `pta all` too |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
@@ -284,7 +285,9 @@ other machine — compile the sources where you run them.
 The core block carries `em_verified` only when a solve produced its S-matrix: the surrogate
 golden build labels it `analytic` like every other block, and after the Tidy3D run its
 extracted S-matrix replaces the surrogate and the label becomes accurate for the fabricated
-mask. `layout_manifest.json`'s `core_backend` records the raw backend either way.
+mask. `layout_manifest.json`'s `core_backend` records the raw backend either way. `pta em-blocks` holds those labels to the artifacts and writes `em_block_report.json`: on this
+build it reports 0 of 4 kinds solve-backed, so the gap is a number in a file and not a caveat in
+a paragraph.
 
 ## Configuration
 

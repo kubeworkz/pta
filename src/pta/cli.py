@@ -406,6 +406,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with the devices (default: layout_manifest.json)",
     )
+    em_parser = subparsers.add_parser(
+        "em-blocks",
+        help="check which block models came from an EM solve",
+        parents=[common],
+    )
+    em_parser.add_argument(
+        "--card",
+        default=None,
+        help="EM block card (default: configs/em_blocks.yaml at the repository root)",
+    )
+    em_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the block statuses (default: layout_manifest.json)",
+    )
+    em_parser.add_argument(
+        "--chip",
+        default=None,
+        help="chip S-matrix (default: chip_smatrix.npz in the artifacts folder)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -561,7 +581,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "deck_lvs", "submission", "device_list",
                                              "device_list_csv", "layer_map", "layer_map_csv",
                                              "frame_gds", "frame", "test_gds", "test_structures",
-                                             "pdk",
+                                             "pdk", "em_blocks",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -778,6 +798,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         for check in checked.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<10} {check['detail']}")
+        return 0
+
+    if args.command == "em-blocks":
+        from . import em_blocks as em_blocks_module
+
+        try:
+            checked = em_blocks_module.run(
+                cfg,
+                card_path=args.card,
+                manifest_path=args.manifest,
+                # ``--core`` comes from the common options, so it is absent unless given.
+                core_path=getattr(args, "core", None),
+                chip_path=args.chip,
+            )
+        except em_blocks_module.EmBlockError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {checked.report_path}")
+        print("")
+        print(f"  {em_blocks_module.summarize(checked.report)}")
+        # Every check, because each one is a claim about how far the model is from a mask.
+        for check in checked.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<12} {check['detail']}")
+        gaps = checked.report["coverage"]["gaps"]
+        if gaps:
+            print(f"    gaps {', '.join(gaps)}: an EM solve has to replace each before tapeout")
         return 0
 
     if args.command == "submission":
