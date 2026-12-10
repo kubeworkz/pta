@@ -49,6 +49,8 @@ ARTIFACTS = {
     "layer_map_csv": "layer_map.csv",
     "frame_gds": "pta_frame.gds",
     "frame": "frame_report.json",
+    "test_gds": "pta_test_structures.gds",
+    "test_structures": "test_structure_report.json",
     "bundle": "pta_portal_bundle.zip",
 }
 

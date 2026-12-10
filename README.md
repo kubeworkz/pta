@@ -61,6 +61,7 @@ pta cpo                      # the in-package optical link to the host GPU chipl
 pta deck                     # electrical DRC and LVS deck on the chip GDS (no solve)
 pta submission               # layer map and device list for a fab, checked (no solve)
 pta frame                    # die frame: seal ring, die edge and fill, checked (no solve)
+pta test-structures          # optical test structures: rings, cutbacks, kerf, marks (no solve)
 pytest                       # regression suite
 ```
 
@@ -208,6 +209,7 @@ spending credits.
 | `layer_map.json`, `device_list.json` (+ `.csv`) | fab | Every layer and datatype `pta_chip.gds` draws, and every instance with its position, size, port count and layers, as the two tables a submission asks for. `submission_report.json` holds the checks (a layer no one mapped, a name two instances share, a drawn box that is not the manifest's). Written by `pta submission`, and by `pta all` too |
 | `deck_drc.json`, `deck_lvs.json` | fab | The electrical deck on the built chip: heater and RF width, space and pad size, and the drawn nets against the ones in `layout_manifest.json` (pad on no metal, pad not wired to its device, short, floating metal, opening). The deck file is `configs/electrical_deck.yaml` and its `status` reads `local`: these are our rules, not a foundry deck. Written by `pta deck`, and by `pta all` too |
 | `pta_frame.gds`, `frame_report.json` | fab | The die frame drawn around the chip: the seal ring, the die edge and the dummy fill, on three layers of their own. The report checks the die against a shuttle's field, the ring's closure, the design's clearance, the scribe lane, the fill and the frame's layer set. Card is `configs/die_frame.yaml` and its `status` reads `local`. Written by `pta frame`, and by `pta all` too |
+| `pta_test_structures.gds`, `test_structure_report.json` | fab | Ring monitors, cutback loss guides, kerf pairs and four alignment marks, drawn on one block beside the die. The report checks each ring's radius, width and bus gap, each guide's length, each kerf pair's gap, the mark count and size, the slot grid, the block's layers and its fit in the field. Card is `configs/test_structures.yaml` and its `status` reads `local`. Written by `pta test-structures`, and by `pta all` too |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |

@@ -17,6 +17,7 @@ from . import (
     drc,
     frame as frame_module,
     submission as submission_module,
+    teststruct as teststruct_module,
     io,
     layout,
     metrics,
@@ -382,6 +383,14 @@ def run_pipeline(
     framed = frame_module.run(cfg)
     artifacts["frame_gds"] = framed.gds_path
     artifacts["frame"] = framed.report_path
+
+    # -- 4e. optical test structures ----------------------------------------
+    # The ring, cutback, kerf and mark block goes beside the die the frame just drew, so the
+    # fit check is against this build's die and not a guessed one. A block that does not fit
+    # the field is what the report exists to say, so the run goes on.
+    tested = teststruct_module.run(cfg)
+    artifacts["test_gds"] = tested.gds_path
+    artifacts["test_structures"] = tested.report_path
 
     # -- 5. circuit solve --------------------------------------------------
     smatrix = layout_result.component.s_matrix(freqs_hz, show_progress=False)

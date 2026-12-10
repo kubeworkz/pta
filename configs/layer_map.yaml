@@ -33,6 +33,9 @@ layers:
   exclude:
     gds: [99, 0]
     purpose: Device marker; the freeform region exempt from the waveguide rules
+  align_mark:
+    gds: [20, 0]
+    purpose: Alignment marks on the test-structure block; the chip GDS does not draw it
 
 # Layers a shuttle's own reticle composition uses. A design that draws on one of these
 # collides with the frame the fab adds, so the check is that the GDS leaves them empty.

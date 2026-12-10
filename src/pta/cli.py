@@ -363,6 +363,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     frame_parser.add_argument(
         "--gds", default=None, help="design GDS to frame (default: the chip GDS)"
     )
+    test_parser = subparsers.add_parser(
+        "test-structures",
+        help="draw the optical test structures (rings, cutbacks, kerf, marks) and check them",
+        parents=[common],
+    )
+    test_parser.add_argument(
+        "--card",
+        default=None,
+        help="test structure card (default: configs/test_structures.yaml at the repository root)",
+    )
+    test_parser.add_argument(
+        "--frame-report",
+        default=None,
+        help="frame report holding the die box (default: frame_report.json)",
+    )
+    test_parser.add_argument(
+        "--map",
+        default=None,
+        help="layer map (default: configs/layer_map.yaml at the repository root)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -517,7 +537,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "layout", "drc_core", "drc_chip", "deck_drc",
                                              "deck_lvs", "submission", "device_list",
                                              "device_list_csv", "layer_map", "layer_map_csv",
-                                             "frame_gds", "frame",
+                                             "frame_gds", "frame", "test_gds", "test_structures",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -689,6 +709,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  {frame_module.summarize(framed.report)}")
         # Every check, because a frame is six claims about the drawing just written.
         for check in framed.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<10} {check['detail']}")
+        return 0
+
+    if args.command == "test-structures":
+        from . import teststruct as teststruct_module
+
+        try:
+            tested = teststruct_module.run(
+                cfg, card_path=args.card, frame_report=args.frame_report, map_path=args.map
+            )
+        except teststruct_module.TestStructureError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {tested.gds_path}")
+        print(f"  {tested.report_path}")
+        print("")
+        print(f"  {teststruct_module.summarize(tested.report)}")
+        # Every check, because each one is a claim about how the block will be read out.
+        for check in tested.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<10} {check['detail']}")
         return 0

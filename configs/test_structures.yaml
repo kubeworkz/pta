@@ -1,0 +1,87 @@
+# Optical test structures: the pattern that reports what the process did.
+#
+# A design that only holds circuitry cannot say whether the process came out as drawn: no
+# ring to read a resonance shift from, no pair of waveguides long enough to give a loss
+# number, no kerf to see whether the etch stopped short, and no mark for a mask aligner.
+# `pta test-structures` draws those on one block beside the die and checks the drawing
+# against this card.
+#
+# This is a local card, not a foundry's test-structure rules. No fab has given us its
+# numbers, so the values below are the ones this build draws to, and `status: local` travels
+# with the report. A foundry's card replaces this file and nothing else changes.
+version: 1
+name: PTA optical test structures
+status: local
+source: >-
+  local placeholder: the ring, cutback, kerf and mark numbers src/pta/teststruct.py draws
+  to, not a foundry's test-structure rules
+
+# The block the structures are drawn in, um, and the lane it keeps to the die edge. The
+# block is placed to the right of the die, centred on it, so die + lane + block is what has
+# to fit the shuttle's field.
+block_um: [7100.0, 3900.0]
+lane_um: 300.0
+
+# One structure per slot, filled left to right and top to bottom. The margin is the block
+# edge to the first slot, and it also clears the alignment marks in the corners.
+slot:
+  width_um: 3200.0
+  height_um: 700.0
+  gap_um: 200.0
+  columns: 2
+  margin_um: 250.0
+
+# Waveguide width of the rings' buses, the cutback guides and the kerf lines, um.
+width_um: 0.8
+# Bus length each side of a ring monitor's centre, um: a monitor needs a way in and a way on.
+bus_um: 300.0
+
+# Ring monitors: radius to the ring's centreline, the ring's width, and the gap from the
+# ring to each bus. Three radii, because one ring cannot separate a width shift from a
+# thickness shift.
+rings:
+  - name: RING_MONITOR_10UM
+    radius_um: 10.0
+    width_um: 1.2
+    gap_um: 0.3
+  - name: RING_MONITOR_15UM
+    radius_um: 15.0
+    width_um: 1.2
+    gap_um: 0.3
+  - name: RING_MONITOR_20UM
+    radius_um: 20.0
+    width_um: 1.2
+    gap_um: 0.3
+
+# Cutback guides: one length each. Loss against length has a slope only if the lengths
+# differ, so the check holds them to increasing order.
+cutbacks:
+  - name: CUTBACK_1MM
+    length_um: 1000.0
+  - name: CUTBACK_2MM
+    length_um: 2000.0
+  - name: CUTBACK_3MM
+    length_um: 3000.0
+
+# Kerf pairs: two lines this far apart, for the etch that stops short of the drawn gap.
+kerfs:
+  - name: KERF_500NM
+    length_um: 500.0
+    gap_um: 0.5
+  - name: KERF_2UM
+    length_um: 500.0
+    gap_um: 2.0
+
+# Alignment marks: a cross at each corner of the block, inset from the block edge.
+marks:
+  count: 4
+  cross_um: 100.0
+  line_um: 5.0
+  inset_um: 50.0
+
+# The structures' own layers. Each one has to be named in configs/layer_map.yaml, or the
+# fab etches a layer nobody described, and none may be a layer the shuttle reserves for its
+# own frame (0/0).
+layers:
+  core: [1, 0]
+  mark: [20, 0]

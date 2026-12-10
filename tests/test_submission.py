@@ -212,12 +212,30 @@ def test_a_map_that_names_one_layer_twice_is_an_error(tmp_path):
 
 
 def test_the_map_names_the_layers_the_config_draws():
+    """The map covers the chip's layers, and may also name a layer the chip does not draw.
+
+    A submission is more than one GDS: the optical test-structure block draws its alignment
+    marks on 20/0, so the map names that layer while the chip leaves it empty. What the map
+    may not do is leave a layer the chip draws unnamed, or give one a different number. The
+    extra names are listed here, so a layer that joins them has to be argued for in a test
+    rather than slipping in with a card.
+    """
     from pta.config import AcceleratorConfig
 
     cfg = AcceleratorConfig()
     layer_map = submission_module.load_map()
-    names = {entry.name for entry in layer_map.layers.values()}
 
-    assert names == set(cfg.layers)
     for name, gds in cfg.layers.items():
+        assert tuple(gds) in layer_map.layers, (
+            f"the chip draws {name} on {list(gds)}; the map does not name that layer"
+        )
         assert layer_map.layers[tuple(gds)].name == name
+
+    drawn = set(cfg.layers.values())
+    extra = {
+        layer_map.layers[key].name for key in layer_map.layers if key not in drawn
+    }
+    assert extra <= {"align_mark"}, (
+        f"the map names layers the chip does not draw: {sorted(extra)}; the test-structure "
+        "block's alignment marks are the one such layer this build has"
+    )

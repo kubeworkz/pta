@@ -58,6 +58,11 @@ power near 1 and weak backward/reflection power; the full checklist is in
    checks the die against a shuttle's field, the ring's closure, the design's clearance,
    the scribe lane and the fill. Its numbers are ours (`status: local`); a shuttle's frame
    card replaces `configs/die_frame.yaml`.
+8. `pta_test_structures.gds` and `test_structure_report.json` are the optical test
+   structures: ring monitors, cutback loss guides, kerf pairs and four alignment marks on
+   one block beside the die. The report checks each structure against its slot and the
+   card, the block's layers and its fit in the field. Its numbers are ours
+   (`status: local`); a foundry's card replaces `configs/test_structures.yaml`.
 
 ## Sign-off checklist
 
@@ -69,6 +74,9 @@ power near 1 and weak backward/reflection power; the full checklist is in
 - [ ] Die frame checked (see `frame_report.json`): die fits the shuttle's field, seal ring
       closed, scribe lane and fill drawn; the numbers are ours until a shuttle's card
       replaces `configs/die_frame.yaml`
+- [ ] Optical test structures checked (see `test_structure_report.json`): rings, cutbacks,
+      kerf pairs and marks drawn beside the die and inside the field; the numbers are ours
+      until a foundry's card replaces `configs/test_structures.yaml`
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
