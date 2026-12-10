@@ -47,6 +47,8 @@ ARTIFACTS = {
     "device_list_csv": "device_list.csv",
     "layer_map": "layer_map.json",
     "layer_map_csv": "layer_map.csv",
+    "frame_gds": "pta_frame.gds",
+    "frame": "frame_report.json",
     "bundle": "pta_portal_bundle.zip",
 }
 

@@ -15,6 +15,7 @@ from . import (
     core as core_module,
     deck,
     drc,
+    frame as frame_module,
     submission as submission_module,
     io,
     layout,
@@ -373,6 +374,14 @@ def run_pipeline(
     # under one name, is reported here rather than by the fab.
     submission = submission_module.run(cfg)
     artifacts.update(submission.paths)
+
+    # -- 4d. die frame ------------------------------------------------------
+    # The frame is drawn around the design's own bounds, so it follows the floorplan and
+    # the report says whether the die fits a shuttle's field. A frame that does not fit is
+    # exactly what this step exists to report, so the run goes on.
+    framed = frame_module.run(cfg)
+    artifacts["frame_gds"] = framed.gds_path
+    artifacts["frame"] = framed.report_path
 
     # -- 5. circuit solve --------------------------------------------------
     smatrix = layout_result.component.s_matrix(freqs_hz, show_progress=False)

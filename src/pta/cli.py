@@ -350,6 +350,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with the devices (default: layout_manifest.json)",
     )
+    frame_parser = subparsers.add_parser(
+        "frame",
+        help="draw the die frame (seal ring, die edge, fill) and check it",
+        parents=[common],
+    )
+    frame_parser.add_argument(
+        "--card",
+        default=None,
+        help="die frame card (default: configs/die_frame.yaml at the repository root)",
+    )
+    frame_parser.add_argument(
+        "--gds", default=None, help="design GDS to frame (default: the chip GDS)"
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -504,6 +517,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "layout", "drc_core", "drc_chip", "deck_drc",
                                              "deck_lvs", "submission", "device_list",
                                              "device_list_csv", "layer_map", "layer_map_csv",
+                                             "frame_gds", "frame",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -659,6 +673,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         for defect in result.lvs["defects"][:20]:
             print(f"    lvs {defect['kind']:<16} {deck_module.describe(defect)}")
+        return 0
+
+    if args.command == "frame":
+        from . import frame as frame_module
+
+        try:
+            framed = frame_module.run(cfg, card_path=args.card, gds_path=args.gds)
+        except frame_module.FrameError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {framed.gds_path}")
+        print(f"  {framed.report_path}")
+        print("")
+        print(f"  {frame_module.summarize(framed.report)}")
+        # Every check, because a frame is six claims about the drawing just written.
+        for check in framed.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<10} {check['detail']}")
         return 0
 
     if args.command == "submission":

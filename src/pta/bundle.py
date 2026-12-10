@@ -53,6 +53,11 @@ power near 1 and weak backward/reflection power; the full checklist is in
    `submission_report.json`) are the two tables a fab asks for: every layer and datatype the
    GDS uses, and every instance with its position, size and port count. The report says
    which checks passed and carries `status: local`.
+7. `pta_frame.gds` and `frame_report.json` are the die frame drawn around the design: the
+   seal ring, the die edge and the dummy fill, on three layers of their own. The report
+   checks the die against a shuttle's field, the ring's closure, the design's clearance,
+   the scribe lane and the fill. Its numbers are ours (`status: local`); a shuttle's frame
+   card replaces `configs/die_frame.yaml`.
 
 ## Sign-off checklist
 
@@ -61,6 +66,9 @@ power near 1 and weak backward/reflection power; the full checklist is in
       foundry's own rule file replaces it
 - [ ] Layer map and device list checked (see `submission_report.json`); its layer numbers
       are ours until the foundry's map replaces `configs/layer_map.yaml`
+- [ ] Die frame checked (see `frame_report.json`): die fits the shuttle's field, seal ring
+      closed, scribe lane and fill drawn; the numbers are ours until a shuttle's card
+      replaces `configs/die_frame.yaml`
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout

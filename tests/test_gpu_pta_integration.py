@@ -639,6 +639,8 @@ _SUBMISSION_FILES = {
     "layer_map.json": ("artifacts", "layer_map"),
     "device_list.json": ("artifacts", "device_list"),
     "submission_report.json": ("artifacts", "submission"),
+    "pta_frame.gds": ("artifacts", "frame_gds"),
+    "frame_report.json": ("artifacts", "frame"),
     "portal_manifest.json": ("bundle", "portal_manifest.json"),
 }
 _ARTIFACT_SUFFIXES = (".json", ".gds", ".npz", ".zip")

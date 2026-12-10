@@ -1,0 +1,46 @@
+# Die frame for a shuttle submission: seal ring, die edge and dummy fill.
+#
+# A shuttle places many designs in one reticle and saws them apart. It needs to know where
+# this die ends, it needs a seal ring between the saw and the circuitry, and it needs the
+# empty area filled so the layer density stays inside the process window. `pta frame` draws
+# that geometry around the design's own bounding box and checks the drawing against this
+# card.
+#
+# This is a local card, not a shuttle's composition rules. No shuttle has given us its
+# numbers, so the values below are the ones this build draws to, and `status: local` travels
+# with the report. A shuttle's card replaces this file and nothing else changes.
+version: 1
+name: PTA die frame
+status: local
+source: >-
+  local placeholder: the seal, scribe and fill numbers src/pta/frame.py draws to, not a
+  shuttle's composition rules
+
+# The field a shuttle places a design in, um: a 26 x 33 mm reticle.
+block_um: [26000.0, 33000.0]
+
+# Scribe lane between two dies, um. The die edge sits half of it past the seal ring, so two
+# neighbouring dies leave this much between their edges.
+scribe_um: 100.0
+
+seal:
+  # Metal band of the ring, um.
+  width_um: 30.0
+  # Design content to the ring's inner edge, um.
+  gap_um: 20.0
+
+# Width of the drawn die edge, um. The edge is a line on its own layer, not a filled border.
+outline_um: 1.0
+
+fill:
+  tile_um: 10.0     # side of one fill square
+  space_um: 10.0    # gap between two tiles
+  margin_um: 5.0    # fill to design content, and fill to the seal ring
+
+# The frame's own layers. None of them may be a layer the design draws on, and none may be
+# the layer a shuttle reserves for its frame and alignment marks (0/0, see
+# configs/layer_map.yaml): the shuttle composes those itself.
+layers:
+  seal: [15, 0]
+  outline: [16, 0]
+  fill: [17, 0]
