@@ -178,6 +178,12 @@ like-for-like: the workload, the precision and the power boundary differ from on
 the next, and where an efficiency is the division of two published figures the row says
 so.
 
+**One operation per MAC.** A photonic paper's TOPS counts one operation per
+multiply-accumulate; this model's TOPS counts the multiply and the add separately,
+the convention a vendor's TFLOPS column uses. `configs/throughput_options.yaml`
+says which each borrowed figure counts and halves this model's before comparing, so
+the ratios below are the only place the two bases are mixed.
+
 | Design | Throughput | Efficiency | Measured? | Ref |
 |---|---|---|---|---|
 | **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output at the assumed 25 GBd** | — |
@@ -205,8 +211,10 @@ by 79.6 W (78 W electrical plus 1.6 W optical), not a figure the paper states. P
 also in the band: 7.7 ENOB against PACE's 7.6-bit matrix-vector product. Lightmatter counts
 its operations as 16-bit block floating point, though each weight cell stores only 7 bits.
 
-**Where it is behind, and why that is a port count.** 2.4 TOPS is 27× below Lightmatter's
-65.5 and 3.4× below PACE's 8.19. Throughput is `2·N²·K·baud`, so it grows as the square of
+**Where it is behind, and why that is a port count.** On one operation per MAC, 1.2 GMAC/s is
+55× below Lightmatter's 65.5 and 6.8× below PACE's 8.19; the throughput column here
+counts a multiply and an add separately, so comparing 2.4 TOPS with either figure
+directly would halve the gap. Throughput is `2·N²·K·baud`, so it grows as the square of
 the lane count: the 4 × 4 build is small by design, not by arithmetic. At N = K = 8 the same
 model gives 25.6 TOPS at the same 25 GBd. The gap is then one die against a package of four
 128 × 128 cores [1] — scale, not efficiency.

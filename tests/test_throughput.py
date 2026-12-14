@@ -11,6 +11,7 @@ lever, not just raise a count.
 from __future__ import annotations
 
 import json
+import re
 
 import yaml
 
@@ -281,6 +282,270 @@ def test_run_holds_the_baseline_to_the_manifest_it_finds(tmp_path):
     )
     second = throughput_module.run(cfg)
     assert _failed(second.report) == {"floorplan"}
+
+
+def _section_6() -> str:
+    """§6 of the comparison writeup: the table and the prose the field section quotes."""
+    text = (throughput_module.REPO_ROOT / "docs" / "gpu-pta-integration.md").read_text(
+        encoding="utf-8"
+    )
+    start = text.index("## 6.")
+    return text[start : text.index("## Confirming the speed")]
+
+
+def _figure(section: str, pattern: str) -> float:
+    match = re.search(pattern, section)
+    assert match is not None, f"docs/gpu-pta-integration.md no longer states {pattern!r}"
+    return float(match.group(1))
+
+
+def test_the_field_section_quotes_the_documented_figures():
+    """The card copies someone else's numbers, so a copy that drifts from §6 has to fail.
+
+    The field check compares the model with these figures; if the card quoted a stale or
+    mistyped one, every target would be measured against the wrong part and nothing would
+    say so. This reads the table and the prose of §6 itself and holds the card to them.
+    """
+    section = _section_6()
+    card = throughput_module.load_card()
+    references = {reference.name: reference for reference in card.references}
+
+    lightmatter = references["lightmatter"]
+    assert lightmatter.tops == _figure(section, r"Lightmatter[^|]*\| ([\d.]+) TOPS")
+    assert lightmatter.power_w == _figure(section, r"by ([\d.]+) W \(78 W electrical")
+    assert lightmatter.tops == _figure(section, r"its ([\d.]+) TOPS")
+    assert round(lightmatter.tops / lightmatter.power_w, 2) == _figure(
+        section, r"Lightmatter[^|]*\| [^|]*\| ([\d.]+) TOPS/W"
+    )
+
+    pace = references["pace"]
+    assert pace.tops == _figure(section, r"PACE[^|]*\| ([\d.]+) TOPS")
+    assert pace.tops_per_w == _figure(section, r"PACE[^|]*\| [^|]*\| ([\d.]+) TOPS/W")
+    assert pace.power_w is None  # §6 states no watts for this part, only the ratio
+
+    h100 = references["h100"]
+    assert h100.tops == _figure(section, r"H100[^|]*\| ([\d.]+) TFLOPS")
+    assert h100.power_w == _figure(section, r"by the ([\d.]+) W TDP")
+    assert h100.tops / h100.power_w == pytest.approx(
+        _figure(section, r"about ([\d.]+) TFLOPS/W"), abs=0.02
+    )
+
+
+def test_the_two_targets_are_measured_against_the_published_field():
+    """Both sides are counted in MACs, and the report says which basis it used.
+
+    This model's TOPS counts a multiply and an add as two operations, the GPU vendors'
+    FLOPS convention; a photonic paper's TOPS counts one operation per MAC. The field check
+    halves ours and leaves theirs alone, so the two figures can be compared one-to-one.
+    """
+    cfg = AcceleratorConfig()
+    payload = throughput_module.report(throughput_module.load_card(), cfg)
+    targets = {entry["name"]: entry for entry in payload["field"]["targets"]}
+    assert set(targets) == {"compatible", "gpu_league"}
+    assert "multiply-accumulate" in payload["field"]["basis"]
+
+    compatible = targets["compatible"]
+    assert compatible["reference"] == "pace"
+    assert compatible["tops_mac"] == pytest.approx(compatible["tops"] / 2.0)
+    assert compatible["tops_ratio"] == pytest.approx(compatible["tops_mac"] / 8.19)
+    # It answers the part it names on both figures by the margin the card states, or it is
+    # not a target for that part: a lead of a few per cent would not survive the next
+    # estimate of the laser wall-plug or the trimmer budget.
+    assert compatible["margin"] == pytest.approx(0.10)
+    assert compatible["required_ratio"] == pytest.approx(1.10)
+    assert compatible["beats_tops"] is True
+    assert compatible["beats_efficiency"] is True
+    assert compatible["clears_margin"] is True
+    assert compatible["meets"] is True
+    assert compatible["tops_ratio"] >= compatible["required_ratio"]
+    assert compatible["tops_per_w_ratio"] >= compatible["required_ratio"]
+    assert compatible["dominated"] is False
+    assert compatible["within_limits"] is True
+
+    # The GPU figure is a FLOPS count, so it is halved before the ratio: the 1.04x this
+    # comparison always had, now stated on one basis.
+    league = targets["gpu_league"]
+    assert league["reference_tops_published"] == pytest.approx(989.0)
+    assert league["reference_tops"] == pytest.approx(989.0 / 2.0)
+    assert league["tops_ratio"] == pytest.approx(league["tops_mac"] / (989.0 / 2.0))
+    assert league["meets"] is True
+    assert league["within_limits"] is False
+    assert league["over_area_mm2"] > 0.0
+    # A target outside the limits cannot be the card's best, however efficient it is.
+    assert payload["best"] == "lanes_32"
+
+
+def test_the_compatible_target_is_the_lane_bank_the_report_finds():
+    """The lane count the card carries is the one the model found, and it is the smallest.
+
+    The card does not pick a lane count and let a test complain about it later. The report
+    searches for the smallest bank that clears the margin, states it beside the ratios, and
+    fails the card when its own `N` is not that number, naming the setting to use. This holds
+    the two together: the number the report found clears the margin, one lane fewer does not,
+    and the card carries exactly that number.
+    """
+    from pta import metrics as metrics_module
+
+    cfg = AcceleratorConfig()
+    payload = throughput_module.report(throughput_module.load_card(), cfg)
+    assert payload["passes"], payload["failures"]
+    target = next(
+        entry for entry in payload["field"]["targets"] if entry["name"] == "compatible"
+    )
+    bank = target["lane_bank"]
+    assert bank is not None and "model output" in bank["model"]
+    option = next(
+        entry
+        for entry in throughput_module.load_card().options
+        if entry.name == "compatible"
+    )
+    assert option.overrides == {"N": bank["lanes"]}
+    required = 1.0 + option.margin
+    assert bank["tops_ratio"] >= required
+    assert bank["tops_per_w_ratio"] >= required
+    assert option.needs is None  # nothing it claims sits behind an unmeasured gate
+
+    # One lane fewer has to miss the margin, or the reported number is not the smallest.
+    pace = next(
+        reference
+        for reference in throughput_module.load_card().references
+        if reference.name == "pace"
+    )
+    per_mac = throughput_module.OPS_PER_MAC[pace.counts]
+    required_tops = required * pace.tops / per_mac
+    required_efficiency = required * (pace.tops_per_w or 0.0) / per_mac
+    smaller = metrics_module.evaluate(
+        AcceleratorConfig(**{**cfg.to_dict(), "N": bank["lanes"] - 1}), variation=False
+    )
+    smaller_macs = smaller["macs_per_symbol"] * cfg.baud_ghz * 1e9 / 1e12
+    assert smaller_macs >= required_tops  # throughput is clear either way
+    assert smaller_macs / smaller["power_w"]["total"] < required_efficiency
+
+
+def test_a_stale_lane_count_names_the_setting_it_should_be(tmp_path):
+    """A card change moves the lane count a margin needs; the report should say which one.
+
+    The number is the model's to find, so a card that carries an older one is not a mystery
+    for whoever reads the failed build: the finding states the bank that clears the margin
+    and the override to write, and the same number appears in the passing line.
+    """
+    cfg = AcceleratorConfig()
+    found = next(
+        entry["lane_bank"]["lanes"]
+        for entry in throughput_module.report(throughput_module.load_card(), cfg)["field"][
+            "targets"
+        ]
+        if entry["name"] == "compatible"
+    )
+    payload = _payload()
+    stale = found - 4
+    _option(payload, "compatible")["overrides"]["N"] = stale
+    report = throughput_module.report(
+        throughput_module.load_card(_write(tmp_path, payload)), cfg
+    )
+    assert _failed(report) == {"field"}
+    detail = _detail(report, "field")
+    assert f"N: {stale}" in detail
+    assert f"set N: {found}" in detail
+
+
+def test_a_margin_on_an_option_that_moves_more_than_lanes_fails_field(tmp_path):
+    """A margin is a lead lanes can be searched for; another lever makes that question unclear."""
+    payload = _payload()
+    _option(payload, "compatible")["overrides"]["K"] = 8
+    card = throughput_module.load_card(_write(tmp_path, payload))
+    report = throughput_module.report(card, AcceleratorConfig())
+    assert _failed(report) == {"field"}
+    assert "K" in _detail(report, "field")
+
+
+def test_a_target_short_of_its_stated_margin_fails_field(tmp_path):
+    """A margin the option does not hold on both figures is the card claiming a lead it lacks."""
+    payload = _payload()
+    _option(payload, "compatible")["margin"] = 0.50
+    card = throughput_module.load_card(_write(tmp_path, payload))
+    report = throughput_module.report(card, AcceleratorConfig())
+    assert _failed(report) == {"field"}
+    detail = _detail(report, "field")
+    assert "compatible" in detail
+    assert "50%" in detail
+
+
+def test_a_margin_on_a_non_target_option_is_refused(tmp_path):
+    """A lever option is not held to a published part, so it has no lead to claim."""
+    payload = _payload()
+    _option(payload, "lanes_8")["margin"] = 0.10
+    with pytest.raises(throughput_module.ThroughputError, match="only a target"):
+        throughput_module.load_card(_write(tmp_path, payload))
+
+
+def test_a_card_with_no_target_fails_the_field_check_only():
+    """One owner per requirement: no target is the field check's finding, not the levers'."""
+    card = throughput_module.load_card()
+    kept = tuple(
+        option for option in card.options if option.lever != throughput_module.TARGET_LEVER
+    )
+    thinner = throughput_module.ThroughputCard(
+        name=card.name,
+        status=card.status,
+        source=card.source,
+        power_limit_w=card.power_limit_w,
+        area_limit_mm2=card.area_limit_mm2,
+        best=card.best,
+        options=kept,
+        references=card.references,
+        field_source=card.field_source,
+    )
+    payload = throughput_module.report(thinner, AcceleratorConfig())
+    assert _failed(payload) == {"field"}
+    assert "target" in _detail(payload, "field")
+
+
+def test_a_target_behind_a_part_on_both_counts_fails_field(tmp_path):
+    """A target that is slower and less efficient than its part answers nothing."""
+    payload = _payload()
+    payload["field"]["references"].append(
+        {"name": "unattainable", "counts": "mac", "tops": 200.0, "tops_per_w": 4.0}
+    )
+    # No margin, so the rule under test is the one for a target that claims no lead.
+    _option(payload, "compatible").pop("margin")
+    _option(payload, "compatible")["reference"] = "unattainable"
+    card = throughput_module.load_card(_write(tmp_path, payload))
+    report = throughput_module.report(card, AcceleratorConfig())
+    assert "field" in _failed(report)
+    detail = _detail(report, "field")
+    assert "compatible" in detail
+    assert "unattainable" in detail
+    assert "both counts" in detail
+
+
+def test_a_reference_ratio_that_disagrees_with_its_watts_fails_field(tmp_path):
+    """A quoted ratio sits beside its own watts in the card, so the division is checked."""
+    payload = _payload()
+    reference = next(
+        entry for entry in payload["field"]["references"] if entry["name"] == "h100"
+    )
+    reference["tops_per_w"] = 2.0
+    card = throughput_module.load_card(_write(tmp_path, payload))
+    report = throughput_module.report(card, AcceleratorConfig())
+    assert "field" in _failed(report)
+    assert "h100" in _detail(report, "field")
+
+
+def test_a_target_with_no_reference_is_refused(tmp_path):
+    """A target with nothing to be measured against is a goal without a number."""
+    payload = _payload()
+    _option(payload, "gpu_league").pop("reference")
+    with pytest.raises(throughput_module.ThroughputError, match="names no reference"):
+        throughput_module.load_card(_write(tmp_path, payload))
+
+
+def test_only_a_target_may_name_a_published_part(tmp_path):
+    """The other options move a lever; a reference on one of them would mean nothing."""
+    payload = _payload()
+    _option(payload, "lanes_8")["reference"] = "lightmatter"
+    with pytest.raises(throughput_module.ThroughputError, match="only a target"):
+        throughput_module.load_card(_write(tmp_path, payload))
 
 
 def test_a_best_name_that_is_not_an_option_is_refused(tmp_path):

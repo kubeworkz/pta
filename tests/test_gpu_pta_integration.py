@@ -1972,9 +1972,11 @@ def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
     assert f"{report['enob_bits']:.1f} ENOB" in prose
     assert f"snr_db` of {report['snr_db']:.2f} dB" in prose
 
-    # The two multipliers are this row against two published throughputs.
-    assert f"{65.5 / report['tops']:.0f}× below Lightmatter" in prose
-    assert f"{8.19 / report['tops']:.1f}× below PACE" in prose
+    # The two multipliers are this build against two published throughputs, both counted in
+    # MACs: the model's TOPS counts a multiply and an add separately, so it is halved first.
+    macs = report["macs_per_symbol"] * report["baud_ghz"] / 1e3
+    assert f"{65.5 / macs:.0f}× below Lightmatter" in prose
+    assert f"{8.19 / macs:.1f}× below PACE" in prose
 
     # The scaled build the section offers instead of a bigger die: eight lanes at eight
     # lines and the same baud, so the model's own 2·N²·K·baud product and not a figure

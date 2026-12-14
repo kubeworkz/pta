@@ -25,6 +25,18 @@ the card against the numbers it just produced:
   the model, not the card, decides which one that is.
 * **marks** — every figure carries the rate it was computed at and the words "model
   output", so a reader of the JSON cannot take it for a measurement.
+* **field** — every option with the ``target`` lever names a published part in the card's
+  ``field`` section, and the report states how far that option is from it in throughput and
+  in efficiency, and how far outside the card's limits its die sits. Both sides are counted
+  in MACs first: this model's TOPS counts a multiply and an add separately, so it is halved
+  against a reference that counts one operation per MAC. A target may state a ``margin``:
+  the lead it has to hold on both figures, which is the honest answer to a part when the
+  power terms behind the efficiency are assumptions. A target that states a margin fails
+  unless it clears that margin on both; one that states none fails only when it is behind
+  its part on both, and behind on one is a trade the report states in full. When a target
+  with a margin moves nothing but the lane count, the check also searches for the smallest
+  lane bank that clears that margin and reports it: a card whose lane count has gone stale
+  is then told the setting it should carry, instead of a test elsewhere failing with it.
 
 The card carries no figures of its own. An option that states a ``tops``, ``power_w`` or
 any other number the model computes is refused when the card is read: that number would
@@ -59,8 +71,26 @@ ALLOWED_OVERRIDES = frozenset(
     {"N", "K", "baud_ghz", "laser_wpe", "mod_length_mm", "lo_boost_db"}
 )
 
-#: The levers the card has to cover. A missing one is a question nobody wrote down.
+#: The scaling levers the card has to cover. A missing one is a question nobody wrote down.
+#: ``target`` is not here: a target is not a lever, it is an option held against a published
+#: part, and the ``field`` check is the one that demands one. Each requirement has one owner,
+#: so a card with no target is reported once, by the check that reads the field.
 LEVERS = ("baseline", "lanes", "comb", "baud", "laser", "modulator")
+
+#: The lever a target option carries: no config field of its own, a reference it is held to.
+TARGET_LEVER = "target"
+
+#: What one operation counts as. Ours is one multiply-accumulate; a vendor that quotes FLOPS
+#: counts the multiply and the add separately, so its figure is twice ours and is halved
+#: before a comparison. A reference has to say which it is: a silent assumption here would
+#: overstate or understate the gap by a factor of two without anything reporting it.
+OPS_PER_MAC = {"mac": 1.0, "flop": 2.0}
+OUR_OPS_PER_MAC = OPS_PER_MAC["flop"]
+
+#: How far the ``field`` check looks for the lane count a target's margin asks for. A card
+#: that needs more lanes than this to clear its margin is a card whose margin the model
+#: cannot meet by lanes alone, and the report says so rather than searching forever.
+LANE_SEARCH_LIMIT = 128
 
 #: Numbers the model produces. An option may not state one: it would be a note, and it
 #: would sit in the same table as numbers that came from ``metrics.evaluate``.
@@ -101,6 +131,21 @@ class ScaleOption:
     why: str
     overrides: dict[str, float | int]
     needs: str | None
+    reference: str | None = None
+    #: The lead a target has to hold on both figures, as a fraction: ``0.10`` is 10 %.
+    margin: float | None = None
+
+
+@dataclass(frozen=True)
+class FieldReference:
+    """A published part a target option is held against, quoted from its source."""
+
+    name: str
+    tops: float
+    power_w: float | None
+    tops_per_w: float | None
+    counts: str
+    note: str
 
 
 @dataclass(frozen=True)
@@ -114,6 +159,8 @@ class ThroughputCard:
     area_limit_mm2: float
     best: str
     options: tuple[ScaleOption, ...]
+    references: tuple[FieldReference, ...] = ()
+    field_source: str = ""
 
 
 def _text(entry: dict[str, Any], key: str, where: str) -> str:
@@ -151,6 +198,44 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
         raise ThroughputError(f"card {card_path} is not a mapping")
 
     try:
+        field_payload = payload.get("field") or {}
+        if not isinstance(field_payload, dict):
+            raise ThroughputError("field must be a mapping")
+        references: list[FieldReference] = []
+        for entry in field_payload.get("references") or []:
+            if not isinstance(entry, dict):
+                raise ThroughputError("every field.references entry must be a mapping")
+            name = _text(entry, "name", "field.references")
+            where = f"field.references.{name}"
+            if any(reference.name == name for reference in references):
+                raise ThroughputError(f"card {card_path} lists reference {name!r} twice")
+            counts = _text(entry, "counts", where)
+            if counts not in OPS_PER_MAC:
+                raise ThroughputError(
+                    f"{where}.counts is {counts!r}; it has to be one of "
+                    f"{sorted(OPS_PER_MAC)} so the figure is compared on one basis"
+                )
+            power_w = entry.get("power_w")
+            tops_per_w = entry.get("tops_per_w")
+            if power_w is None and tops_per_w is None:
+                raise ThroughputError(
+                    f"{where} states neither power_w nor tops_per_w; one of them is how "
+                    "the efficiency is read"
+                )
+            references.append(
+                FieldReference(
+                    name=name,
+                    tops=_number(entry, "tops", where),
+                    power_w=None if power_w is None else _number(entry, "power_w", where),
+                    tops_per_w=(
+                        None if tops_per_w is None else _number(entry, "tops_per_w", where)
+                    ),
+                    counts=counts,
+                    note=str(entry.get("note", "")).strip(),
+                )
+            )
+        field_names = {reference.name for reference in references}
+
         limits = payload["limits"]
         if not isinstance(limits, dict):
             raise ThroughputError("limits must be a mapping")
@@ -170,9 +255,10 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
                 raise ThroughputError(f"card {card_path} lists one option twice: {name!r}")
             names.add(name)
             lever = _text(entry, "lever", where)
-            if lever not in LEVERS:
+            if lever not in (*LEVERS, TARGET_LEVER):
                 raise ThroughputError(
-                    f"{where}.lever is {lever!r}; the card names {list(LEVERS)}"
+                    f"{where}.lever is {lever!r}; the card names "
+                    f"{list(LEVERS)} or {TARGET_LEVER}"
                 )
             stated = [key for key in entry if key in MODEL_FIGURES]
             if stated:
@@ -210,6 +296,37 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
             needs = entry.get("needs")
             if needs is not None:
                 needs = _text(entry, "needs", where)
+            reference = entry.get("reference")
+            if reference is not None:
+                reference = _text(entry, "reference", where)
+            if lever == TARGET_LEVER and reference is None:
+                raise ThroughputError(
+                    f"{where} is a target, and it names no reference; the published part "
+                    f"is what the option is held to (the card names {sorted(field_names)})"
+                )
+            if reference is not None and lever != TARGET_LEVER:
+                raise ThroughputError(
+                    f"{where}.reference is {reference!r}; only a target option is measured "
+                    "against a published part"
+                )
+            if reference is not None and reference not in field_names:
+                raise ThroughputError(
+                    f"{where}.reference is {reference!r}; the card's field section names "
+                    f"{sorted(field_names)}"
+                )
+            margin = entry.get("margin")
+            if margin is not None:
+                if lever != TARGET_LEVER:
+                    raise ThroughputError(
+                        f"{where}.margin is {margin!r}; only a target option is held to a "
+                        "lead over a published part"
+                    )
+                margin = _number(entry, "margin", where)
+                if not 0.0 < margin < 1.0:
+                    raise ThroughputError(
+                        f"{where}.margin is {margin!r}; it is the lead over the part as a "
+                        "fraction, so 0.10 is 10 % and it has to be above 0 and below 1"
+                    )
             options.append(
                 ScaleOption(
                     name=name,
@@ -217,6 +334,8 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
                     why=_text(entry, "why", where),
                     overrides={str(k): v for k, v in overrides.items()},
                     needs=needs,
+                    reference=reference,
+                    margin=margin,
                 )
             )
         card = ThroughputCard(
@@ -227,6 +346,8 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
             area_limit_mm2=area_limit,
             best=str(payload["best"]),
             options=tuple(options),
+            references=tuple(references),
+            field_source=str(field_payload.get("source", "")).strip(),
         )
     except KeyError as exc:
         raise ThroughputError(f"card {card_path} has no {exc.args[0]!r} entry") from exc
@@ -301,6 +422,47 @@ def _check(name: str, passes: bool, detail: str) -> dict[str, Any]:
     return {"check": name, "passes": bool(passes), "detail": detail}
 
 
+def _lane_bank_for_margin(
+    cfg: AcceleratorConfig,
+    option: ScaleOption,
+    required: float,
+    reference: dict[str, Any],
+    card: ThroughputCard,
+) -> dict[str, Any] | None:
+    """The smallest lane count that clears ``required`` on both figures, moving only lanes.
+
+    Lanes are the one lever that buys throughput and efficiency together, so the smallest
+    lane bank a margin asks for is a number the model can find rather than a number someone
+    picked. The search starts from one lane and stops at the first count that clears both
+    figures, so the answer is the smallest one and not merely a working one.
+    """
+    probe = replace(option, overrides={"N": 1})
+    for lanes in range(1, LANE_SEARCH_LIMIT + 1):
+        probe = replace(probe, overrides={"N": lanes})
+        scaled = _scaled(cfg, probe)
+        evaluated = metrics_module.evaluate(scaled, variation=False)
+        macs = float(evaluated["macs_per_symbol"]) * float(evaluated["baud_ghz"]) * 1e9 / 1e12
+        efficiency = macs / float(evaluated["power_w"]["total"])
+        tops_ratio = macs / reference["tops"]
+        efficiency_ratio = efficiency / reference["tops_per_w"] if reference["tops_per_w"] else 0.0
+        if tops_ratio >= required and efficiency_ratio >= required:
+            area_mm2, _ = _die(scaled)
+            power_w = float(evaluated["power_w"]["total"])
+            return {
+                "lanes": lanes,
+                "tops_ratio": tops_ratio,
+                "tops_per_w_ratio": efficiency_ratio,
+                "area_mm2": area_mm2,
+                "power_w": power_w,
+                "within_limits": bool(
+                    power_w <= card.power_limit_w and area_mm2 <= card.area_limit_mm2
+                ),
+                "search_limit": LANE_SEARCH_LIMIT,
+                "model": f"{MODEL_MARK} at the assumed {float(evaluated['baud_ghz']):.0f} GBd",
+            }
+    return None
+
+
 def _row(cfg: AcceleratorConfig, option: ScaleOption, baseline_tops: float) -> dict[str, Any]:
     """One option evaluated by the model, with every figure marked for what it is."""
     scaled = _scaled(cfg, option)
@@ -317,6 +479,7 @@ def _row(cfg: AcceleratorConfig, option: ScaleOption, baseline_tops: float) -> d
         "K": int(report["K"]),
         "baud_ghz": baud,
         "tops": float(report["tops"]),
+        "tops_mac": float(report["macs_per_symbol"]) * baud * 1e9 / 1e12,
         "tops_per_w": float(report["tops_per_w"]),
         "energy_per_mac_fj": float(report["energy_per_mac_fj"]),
         "enob_bits": float(report["enob_bits"]),
@@ -487,7 +650,8 @@ def report(
         not missing_levers,
         f"no option moves {missing_levers}; every lever needs one"
         if missing_levers
-        else f"{len(LEVERS)} lever(s) covered by {len(card.options)} option(s): "
+        else f"{len(LEVERS)} lever(s) covered by "
+        f"{sum(1 for option in card.options if option.lever in LEVERS)} option(s): "
         + ", ".join(LEVERS),
     )
 
@@ -582,6 +746,214 @@ def report(
         else f"all {len(rows)} row(s) name their baud rate and say '{MODEL_MARK}'",
     )
 
+    # -- field: each target option against the published part it names ------------------
+    # The card's `field` section is the only place this report holds someone else's number.
+    # Those numbers are not always counted the way ours are: a vendor quoting FLOPS counts a
+    # multiply and an add as two operations, and our TOPS counts one per MAC. Every reference
+    # says which it is, and is brought to one operation per MAC before a ratio is taken; the
+    # report states the basis, so a reader can see the GPU row was halved rather than wonder.
+    field_block: dict[str, Any] = {
+        "source": card.field_source,
+        "basis": (
+            "one operation per multiply-accumulate, on both sides: this model's TOPS counts "
+            "a multiply and an add separately, so its figures are halved here, and a "
+            "reference that already counts MACs is not"
+        ),
+        "references": [],
+        "targets": [],
+    }
+    field_problems: list[str] = []
+    reference_by_name: dict[str, dict[str, Any]] = {}
+    for reference in card.references:
+        derived = reference.tops / reference.power_w if reference.power_w else None
+        stated = reference.tops_per_w
+        if derived is not None and stated is not None:
+            if abs(derived - stated) > 1e-2 * stated:
+                field_problems.append(
+                    f"reference {reference.name!r} states {stated:.2f} TOPS/W and its "
+                    f"{reference.tops:.1f} TOPS over {reference.power_w:.1f} W is "
+                    f"{derived:.2f}; one of the two is wrong"
+                )
+        published_efficiency = float(stated if stated is not None else derived or 0.0)
+        per_mac = OPS_PER_MAC[reference.counts]
+        entry = {
+            "name": reference.name,
+            "counts": reference.counts,
+            "counts_per_mac": per_mac,
+            "tops_published": reference.tops,
+            "tops": reference.tops / per_mac,
+            "power_w": reference.power_w,
+            "tops_per_w_published": published_efficiency,
+            "tops_per_w": published_efficiency / per_mac,
+            "tops_per_w_derived": stated is None,
+            "note": reference.note,
+        }
+        reference_by_name[reference.name] = entry
+        field_block["references"].append(entry)
+
+    for option in card.options:
+        if option.lever != TARGET_LEVER:
+            continue
+        row = by_name[option.name]
+        reference = reference_by_name.get(option.reference or "")
+        if reference is None:  # the loader refuses this; keep the report honest anyway
+            field_problems.append(
+                f"{option.name} names reference {option.reference!r}, which the card's "
+                "field section does not describe"
+            )
+            continue
+        # Both sides in MACs: ours through `tops_mac`, the reference through `counts`.
+        ours_tops = row["tops_mac"]
+        ours_efficiency = ours_tops / row["power_w"]["total"]
+        tops_ratio = ours_tops / reference["tops"]
+        efficiency_ratio = (
+            ours_efficiency / reference["tops_per_w"] if reference["tops_per_w"] else 0.0
+        )
+        over_area = max(0.0, row["area_mm2"] - card.area_limit_mm2)
+        over_power = max(0.0, row["power_w"]["total"] - card.power_limit_w)
+        # The lead the card asks for. A margin is the card's own answer to a part whose power
+        # terms are assumptions: a target that only just clears it would lose the lead to the
+        # next estimate, so the card states the lead it claims and the report holds it there.
+        required = 1.0 + (option.margin or 0.0)
+        clears_tops = tops_ratio >= required
+        clears_efficiency = efficiency_ratio >= required
+        # The margin is a lead, and the lane count that buys it is the model's to find. Only
+        # a target that moves nothing but lanes is searchable: with another lever in the
+        # overrides, "the smallest lane count" would not describe the option being set.
+        lane_bank = None
+        if option.margin is not None:
+            if set(option.overrides) == {"N"}:
+                lane_bank = _lane_bank_for_margin(cfg, option, required, reference, card)
+            else:
+                field_problems.append(
+                    f"{option.name} states a margin and moves {sorted(option.overrides)}; the "
+                    "model can only say which lane count clears that margin when lanes are "
+                    "the only thing the option moves"
+                )
+        field_block["targets"].append(
+            {
+                "name": option.name,
+                "reference": reference["name"],
+                "basis": field_block["basis"],
+                "counts": reference["counts"],
+                "tops": row["tops"],
+                "tops_mac": ours_tops,
+                "tops_per_w": row["tops_per_w"],
+                "tops_per_w_mac": ours_efficiency,
+                "reference_tops": reference["tops"],
+                "reference_tops_published": reference["tops_published"],
+                "reference_tops_per_w": reference["tops_per_w"],
+                "reference_tops_per_w_published": reference["tops_per_w_published"],
+                "tops_ratio": tops_ratio,
+                "tops_per_w_ratio": efficiency_ratio,
+                "margin": option.margin,
+                "required_ratio": required,
+                "lane_bank": lane_bank,
+                "beats_tops": bool(tops_ratio >= 1.0),
+                "beats_efficiency": bool(efficiency_ratio >= 1.0),
+                "clears_margin": bool(clears_tops and clears_efficiency),
+                "meets": bool(tops_ratio >= required and efficiency_ratio >= required),
+                "dominated": bool(tops_ratio < 1.0 and efficiency_ratio < 1.0),
+                "area_mm2": row["area_mm2"],
+                "area_limit_mm2": card.area_limit_mm2,
+                "over_area_mm2": over_area,
+                "over_power_w": over_power,
+                "within_limits": row["within_limits"],
+                "model": row["model"],
+            }
+        )
+        # A lane count the model did not pick is a number that goes stale the moment a config
+        # field moves. The report names the setting the margin asks for, so a card that has
+        # drifted is fixed from this line rather than from a test that failed elsewhere.
+        if lane_bank is not None and lane_bank["lanes"] != int(option.overrides["N"]):
+            field_problems.append(
+                f"{option.name} sets N: {int(option.overrides['N'])} and the smallest lane bank "
+                f"that clears {reference['name']!r} by {option.margin:.0%} is "
+                f"{lane_bank['lanes']} lanes ({lane_bank['tops_ratio']:.2f}x throughput, "
+                f"{lane_bank['tops_per_w_ratio']:.2f}x efficiency); set N: {lane_bank['lanes']}"
+            )
+        elif option.margin is not None and set(option.overrides) == {"N"} and lane_bank is None:
+            field_problems.append(
+                f"{option.name} states a {option.margin:.0%} margin over {reference['name']!r} "
+                f"and no lane count up to {LANE_SEARCH_LIMIT} clears it on both figures, so "
+                "lanes alone do not buy that lead"
+            )
+        # A target is a claim about a part it intends to answer. With a margin stated, the
+        # claim is the lead, so anything short of it on either figure fails. Without one, being
+        # behind on one figure is a trade worth reading and being behind on both answers
+        # nothing. Both ratios are printed either way.
+        if option.margin is not None:
+            short = []
+            if not clears_tops:
+                short.append(
+                    f"throughput {tops_ratio:.2f}x ({ours_tops:.1f} against "
+                    f"{reference['tops']:.1f} MAC/s)"
+                )
+            if not clears_efficiency:
+                short.append(
+                    f"efficiency {efficiency_ratio:.2f}x ({ours_efficiency:.2f} against "
+                    f"{reference['tops_per_w']:.2f} MAC/W)"
+                )
+            if short:
+                field_problems.append(
+                    f"{option.name} states a {option.margin:.0%} margin over "
+                    f"{reference['name']!r} and misses it on " + " and ".join(short)
+                )
+        elif tops_ratio < 1.0 and efficiency_ratio < 1.0:
+            field_problems.append(
+                f"{option.name} is behind {reference['name']!r} on both counts: "
+                f"{tops_ratio:.2f}x its throughput ({ours_tops:.1f} against "
+                f"{reference['tops']:.1f} MAC/s) and {efficiency_ratio:.2f}x its efficiency "
+                f"({ours_efficiency:.2f} against {reference['tops_per_w']:.2f} MAC/W)"
+            )
+
+    if field_problems:
+        field_detail = "; ".join(field_problems[:3])
+    elif not field_block["targets"]:
+        field_detail = (
+            "the card names no target option, so nothing is measured against the published "
+            "field this report exists for"
+        )
+        field_problems.append(field_detail)
+    else:
+        parts = []
+        for target in field_block["targets"]:
+            line = (
+                f"{target['name']} is {target['tops_ratio']:.2f}x {target['reference']} on "
+                f"throughput and {target['tops_per_w_ratio']:.2f}x on efficiency, in MACs"
+            )
+            if target["margin"] is not None:
+                line += (
+                    f", clear of the {target['margin']:.0%} margin the card asks for on both "
+                    "figures"
+                )
+            if target["lane_bank"] is not None:
+                line += (
+                    f", and {target['lane_bank']['lanes']} lanes is the smallest bank the "
+                    "model finds at that margin"
+                )
+            if target["counts"] != "mac":
+                line += (
+                    f" (the {target['reference']} figure counts {target['counts']}, so its "
+                    f"{target['reference_tops_published']:.0f} is "
+                    f"{target['reference_tops']:.0f} MAC/s)"
+                )
+            if target["over_area_mm2"] > 0.0:
+                line += (
+                    f", and its die is {target['over_area_mm2']:.1f} mm2 over the "
+                    f"{card.area_limit_mm2:.0f} mm2 limit"
+                )
+            elif target["over_power_w"] > 0.0:
+                line += (
+                    f", and it draws {target['over_power_w']:.1f} W over the "
+                    f"{card.power_limit_w:.0f} W limit"
+                )
+            else:
+                line += ", inside both limits"
+            parts.append(line)
+        field_detail = "; ".join(parts)
+    field_check = _check("field", not field_problems, field_detail)
+
     checks = [
         baseline_check,
         floorplan_check,
@@ -590,6 +962,7 @@ def report(
         limit_check,
         best_check,
         mark_check,
+        field_check,
     ]
     failures = [check for check in checks if not check["passes"]]
     return {
@@ -617,6 +990,7 @@ def report(
         },
         "best": card.best,
         "best_row": best_row,
+        "field": field_block,
         "options": rows,
         "checks": checks,
         "failures": failures,

@@ -6,9 +6,12 @@
 # every option with `metrics.evaluate` on the build's own config and holds the card to the
 # numbers it just produced.
 #
-# The card carries no figures. `tops`, `power_w`, `area_mm2` and the rest are refused here
-# and computed by the model, so the report cannot print a hand-written number beside a
-# computed one. Only `overrides` move a config field, and only the fields below may move.
+# The card carries no figures of its own. `tops`, `power_w`, `area_mm2` and the rest are
+# refused in an option and computed by the model, so the report cannot print a
+# hand-written number beside a computed one. The one exception is `field`: it quotes
+# published figures for the parts the `target` options are measured against, says whose
+# they are, and the report divides them rather than trusting a ratio. Only `overrides`
+# move a config field, and only the fields below may move.
 #
 # `K` is a line count, not a field: the option rebuilds the comb on the build's own grid,
 # so a wider comb keeps the 5 nm pitch the build draws.
@@ -44,6 +47,52 @@ best: lanes_32
 limits:
   power_w: 150.0
   area_mm2: 600.0
+
+# `field` is what a target option is measured against: the published figures for the parts
+# this build would be compared with, quoted as `docs/gpu-pta-integration.md` sect. 6 states
+# them. `tops_per_w` may be quoted or derived from `power_w`; when a reference gives both,
+# `pta throughput` checks the division agrees, so a copied ratio cannot drift from its own
+# watts. `counts` says what the published figure counts: `mac` if one operation is a
+# multiply-accumulate, `flop` if it counts the multiply and the add separately, which is
+# twice ours. A `flop` reference is halved before any ratio, and the report says so.
+# These are the only numbers the card carries, and they are someone else's: the model's
+# figures are still computed.
+#
+# A target option may state a `margin`: the lead it has to hold over its part on throughput
+# and on efficiency, as a fraction (0.10 is 10 %). It is there because the efficiency figure
+# rests on assumptions — the laser wall-plug, the trimmer budget, the drive power — and a
+# target that only just clears its part would lose that lead to the next estimate. With a
+# margin stated, the `field` check fails the target unless both figures clear it; the report
+# prints the ratios and the margin it was held to. When the option moves lanes and nothing
+# else, the check also searches for the smallest lane bank that clears that margin and says
+# so, so the `N` below is the model's number and a stale one is reported with the setting it
+# should carry rather than left for a test to find.
+field:
+  status: local
+  source: >-
+    published figures, quoted from the sources in `docs/gpu-pta-integration.md` sect. 6;
+    an entry that states watts is divided here rather than trusted as a ratio
+  references:
+    - name: lightmatter
+      counts: mac
+      tops: 65.5
+      power_w: 79.6
+      note: >-
+        four 128 x 128 cores, measured; 79.6 W is the paper's 78 W electrical plus 1.6 W
+        optical
+    - name: pace
+      counts: mac
+      tops: 8.19
+      tops_per_w: 2.38
+      note: 64 x 64, measured, lasers counted
+    - name: h100
+      counts: flop
+      tops: 989.0
+      power_w: 700.0
+      note: >-
+        dense fp16 tensor figure, vendor spec, not measured here; sect. 6 quotes it in
+        TFLOPS, where a multiply and an add count as two operations, and the sparsity
+        figure beside it is the doubled one
 
 options:
   - name: baseline
@@ -151,3 +200,37 @@ options:
     needs: >-
       the 40 GBd EO S21 gate on the longer electrode, and a V_pi measured at that rate
       rather than the DC V_pi·L the model scales from
+
+  - name: compatible
+    lever: target
+    why: >-
+      The smallest lane bank the model finds that clears the measured 64 x 64 part on both its
+      figures by the margin stated here, at the assumed rate and with nothing else moved: the
+      comb, the laser, the electrode and the rate stay at what the drawing already accepts, so
+      only lanes and the die that goes with them are asked for. The margin is there because
+      the efficiency side rests on a laser wall-plug efficiency and a trimmer budget that are
+      assumptions, and a lead of a few per cent would be lost to the first estimate that moved.
+      More lanes buy throughput as N squared and power as N, so efficiency is the figure the
+      lane count has to carry. The faster measured part stays in the field section as the
+      scale above it.
+    reference: pace
+    margin: 0.10
+    overrides:
+      N: 23
+
+  - name: gpu_league
+    lever: target
+    why: >-
+      Forty lanes on eight lines at 40 GBd, the narrowest setting whose throughput reaches
+      the fastest part in the comparison rather than the measured photonic field. The die it
+      costs is past the area limit the card sets: the gap to a GPU is closed by silicon and
+      by a measured rate, not by a knob that costs nothing.
+    reference: h100
+    overrides:
+      N: 40
+      K: 8
+      baud_ghz: 40.0
+    needs: >-
+      the 40 GBd EO S21 gate, plus a lane bank and a core of twice the drawn lane count: the
+      freeform core in this build is solved for the lanes it has, and nothing here has placed
+      or solved the wider bank

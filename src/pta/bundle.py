@@ -87,9 +87,13 @@ power near 1 and weak backward/reflection power; the full checklist is in
    every option above the assumed rate naming what has to be measured first,
    every figure marked as a model output at its rate, the baseline die and its lane and
    line counts against `layout_manifest.json` (the manifest `em_solve_plan.yaml` is held
-   to), and the best option inside the card's power and area limits. Its numbers are
-   ours (`status: local`); a foundry's requirements replace
-   `configs/throughput_options.yaml`.
+   to), and the best option inside the card's power and area limits. Two of the options are
+   targets: they name a published part in the card's `field` section, and the report says
+   how far each sits from that part in throughput and efficiency and how far its die is
+   outside the limits. Both sides are counted in MACs first — this model's TOPS counts a
+   multiply and an add separately — and the report names that basis; a target behind its
+   part on both figures fails. Its numbers are ours (`status: local`); a foundry's
+   requirements replace `configs/throughput_options.yaml`.
 
 ## Sign-off checklist
 
