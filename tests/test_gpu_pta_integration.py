@@ -1437,15 +1437,11 @@ def test_the_bench_section_still_names_the_fields_its_rows_read():
 _CORNER_WORDS = {4: "four", 6: "six", 9: "nine", 12: "twelve"}
 
 
-def _compatible_parts(cfg):
-    """The sweep and field entries §6's power-range paragraphs are written against."""
+def _target_parts(cfg, name: str):
+    """The sweep and field entries §6's target paragraphs are written against."""
     report = throughput.report(throughput.load_card(), cfg)
-    sweep = next(
-        entry for entry in report["sweep"]["targets"] if entry["name"] == "compatible"
-    )
-    field = next(
-        entry for entry in report["field"]["targets"] if entry["name"] == "compatible"
-    )
+    sweep = next(entry for entry in report["sweep"]["targets"] if entry["name"] == name)
+    field = next(entry for entry in report["field"]["targets"] if entry["name"] == name)
     return report["sweep"], sweep, field
 
 
@@ -1457,7 +1453,7 @@ def test_the_section_6_power_range_is_the_one_the_sweep_runs(cfg):
     a doc that keeps the old range fails beside the range that produced it.
     """
     prose = doc_section(_SECTION_6, DOC, one_line=True)
-    sweep, target, _ = _compatible_parts(cfg)
+    sweep, target, _ = _target_parts(cfg, "compatible")
     wall_plug = sweep["laser_wpe"]
     trim = sweep["trim_budget_mw"]
 
@@ -1494,7 +1490,7 @@ def test_the_section_6_power_range_is_the_one_the_sweep_runs(cfg):
 def test_the_section_6_ratios_are_the_ones_the_report_prints(cfg):
     """The margin and the three figures beside it, held to the field entry they come from."""
     prose = doc_section(_SECTION_6, DOC, one_line=True)
-    _, _, field = _compatible_parts(cfg)
+    _, _, field = _target_parts(cfg, "compatible")
 
     margin = f"a margin of {field['margin'] * 100:.0f} % over"
     tops = f"{round(field['tops'])} TOPS"
@@ -1504,6 +1500,35 @@ def test_the_section_6_ratios_are_the_ones_the_report_prints(cfg):
     efficiency_ratio = f"{field['tops_per_w_ratio']:.1f}×"
     for stated in (margin, tops, efficiency, throughput_ratio, efficiency_ratio):
         assert stated in prose, f"§6 states {stated!r}, which the field entry does not give"
+
+
+def test_the_section_6_lightmatter_figures_are_the_ones_the_report_prints(cfg):
+    """The bank over the faster measured part and the two ratios beside it, held to the report.
+
+    §6 states what the card's lightmatter target found, and those figures are the report's,
+    so they are rebuilt from it the way the power-range paragraphs are: a moved lane count,
+    a moved margin or a moved reference fails here beside the values that produced the
+    sentence. The bank is the sweep's number on both checks, which is what makes the
+    paragraph a claim about the card rather than about one evaluation.
+    """
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    _, target, field = _target_parts(cfg, "lightmatter_target")
+
+    assert field["reference"] == "lightmatter"
+    bank = target["lane_bank"]["lanes"]
+    assert field["lane_bank"]["lanes"] == bank
+    assert target["required_lanes"] == bank
+    assert target["card_lanes"] == bank
+
+    stated = (
+        f"{bank} lanes",
+        f"{round(field['tops'])} TOPS",
+        f"{field['tops_per_w']:.2f} TOPS/W",
+        f"{field['tops_ratio']:.2f}×",
+        f"{field['tops_per_w_ratio']:.2f}×",
+    )
+    for figure in stated:
+        assert figure in prose, f"§6 does not state {figure!r}, which the report prints"
 
 
 def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):

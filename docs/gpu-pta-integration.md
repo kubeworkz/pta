@@ -257,6 +257,20 @@ has a written basis, and the build fails when the card's lane count does not hol
 every corner. What neither has is a measured one: the two terms stay unmeasured until the
 bench in the next section reports a wall-plug efficiency and a trim power at temperature.
 
+**The faster measured part, answered by the same rule.** The table's first measured row is
+Lightmatter at 65.5 TOPS and 0.82 TOPS/W, and the card now carries a target for it beside
+the PACE target, on the same lane-only lever. `configs/throughput_options.yaml`'s
+lightmatter target holds that published four-core part by the same 10 % margin, across the
+same nine corners of the assumed range. The bank it finds is 31 lanes, the same number at
+every corner, because throughput is the figure this part asks for and lanes are the only
+thing the option moves; at that bank the model gives 144 TOPS at 7.10 TOPS/W, which is
+1.10× its throughput and 4.31× its efficiency on one operation per MAC, inside the card's
+power and area limits. The build fails when the card carries fewer lanes than the hardest
+corner needs, which is the rule the PACE target is held to as well. Read the bank and both
+ratios as the model's, like every other figure here: they are what the system model and
+the card's sweep print at the assumed 25 GBd, the part has not been measured, and a ratio
+to a chip someone else measured is not a measurement of this one.
+
 **The gap none of these numbers closes.** No rival row here states its throughput at an
 *assumed* rate with modulator bandwidth, skew and converter resolution still TBD. Ours does,
 and §3 says why: 2.4 TOPS is what the model gives at 25 GBd if that rate holds. A
