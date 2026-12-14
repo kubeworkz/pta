@@ -1630,6 +1630,50 @@ def test_the_section_6_table_row_for_the_gpu_league_target_is_the_report_one(cfg
     )
     assert row[4] == "—", "§6's GPU row names a reference; the model has none"
 
+def test_the_section_6_gpu_league_paragraph_is_the_one_the_report_prints(cfg):
+    """The paragraph beside the GPU row states what its lanes buy and what its die costs.
+
+    The row stated those figures on its own, so a reader met the overrun only in the table.
+    Every number in the paragraph is rebuilt here from the report's field entry and the
+    option's own row: a moved area, limit, margin or rate fails beside the sentence that
+    states it. Unlike the two margin targets the field entry carries no lane bank, because
+    the card sets this rate and count itself, so the bank asserted here is the override.
+    """
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    card = throughput.load_card()
+    option = next(entry for entry in card.options if entry.name == "gpu_league")
+    report = throughput.report(card, cfg)
+    field = next(
+        entry for entry in report["field"]["targets"] if entry["name"] == "gpu_league"
+    )
+    row = next(entry for entry in report["options"] if entry["name"] == "gpu_league")
+
+    assert field["lane_bank"] is None, "the GPU target found a bank; the card sets the count"
+    lanes = int(option.overrides["N"])
+    lines = int(option.overrides["K"])
+    baud = float(option.overrides["baud_ghz"])
+
+    stated = (
+        f"{lanes} lanes on {lines} lines at {baud:g} GBd",
+        f"{field['tops']:.1f} TOPS ({field['tops_mac']:.1f} on one operation per MAC)",
+        f"{field['tops_per_w']:.2f} TOPS/W ({field['tops_per_w_mac']:.2f} on one operation "
+        "per MAC)",
+        f"{field['tops_ratio']:.2f}× the H100's throughput",
+        f"{field['tops_per_w_ratio']:.2f}×",
+        f"draws {row['power_w']['total']:.1f} W, inside the card's {card.power_limit_w:.0f} W "
+        "limit",
+        f"{field['area_mm2']:.1f} mm² against the {field['area_limit_mm2']:.0f} mm² limit, "
+        f"{field['over_area_mm2']:.1f} mm² over",
+        f"{field['area_mm2'] / lanes:.1f} mm² for each of the {lanes} lanes",
+    )
+    for figure in stated:
+        assert figure in prose, f"§6 does not state {figure!r}, which the report prints"
+
+    # The overrun is real, and it is the area limit rather than the power one.
+    assert field["within_limits"] is False
+    assert field["over_area_mm2"] > 0.0
+    assert field["over_power_w"] == 0.0, "the GPU row is over the area limit, not the power one"
+
 def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):
     """§4 accepts on ``thermal.headroom_derated``, and §2 states every figure at ``baud_ghz``.
 

@@ -274,6 +274,18 @@ ratios as the model's, like every other figure here: they are what the system mo
 the card's sweep print at the assumed 25 GBd, the part has not been measured, and a ratio
 to a chip someone else measured is not a measurement of this one.
 
+**The GPU target, and the die it costs.** The card's third target answers the fastest row
+in the table rather than the measured photonic field: 40 lanes on 8 lines at 40 GBd, which
+the model puts at 1024.0 TOPS (512.0 on one operation per MAC) and 12.97 TOPS/W (6.48 on
+one operation per MAC). That is 1.04× the H100's throughput on the shared basis and 9.18×
+its derived efficiency, and it draws 79.0 W, inside the card's 150 W limit. The cost is the
+die: 631.6 mm² against the 600 mm² limit, 31.6 mm² over, which is 15.8 mm² for each of the
+40 lanes at that rate. Nothing in the tree has placed or solved the wider bank, so read the
+row as the bound the lanes buy, not as a layout: the throughput follows from `2·N²·K·baud`
+and the area follows the same lanes. Where the PACE and Lightmatter targets state a margin
+and a bank the sweep holds them to, this one states a rate and a lane count the card
+carries, and the build guards its die against the limit instead.
+
 **The gap none of these numbers closes.** No rival row here states its throughput at an
 *assumed* rate with modulator bandwidth, skew and converter resolution still TBD. Ours does,
 and §3 says why: 2.4 TOPS is what the model gives at 25 GBd if that rate holds. A
