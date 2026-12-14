@@ -1542,7 +1542,9 @@ def test_the_section_6_table_rows_for_the_margin_targets_are_the_report_ones(cfg
     """
     section = doc_section(_SECTION_6, DOC)
     rows = [row for row in _table(section, "Design") if row[0].startswith("**This PTA**")]
-    assert len(rows) == 3, "the table has the golden build and one row per margin target"
+    assert len(rows) == 4, (
+        "the table has the golden build, one row per margin target and the GPU row"
+    )
 
     caveat = "**no — model output at the assumed 25 GBd**"
     for name, part, row in (
@@ -1564,6 +1566,69 @@ def test_the_section_6_table_rows_for_the_margin_targets_are_the_report_ones(cfg
         assert row[3] == caveat, f"§6's {name} row drops the model-output caveat"
         assert row[4] == "—", f"§6's {name} row names a reference; the model has none"
 
+
+def test_the_section_6_table_row_for_the_gpu_league_target_is_the_report_one(cfg):
+    """The GPU row is the one comparison whose die is over the card's area limit.
+
+    The card's third target answers the fastest part in the table, and it is the only one
+    that cannot be met inside the limits the card sets: the lane bank and the 40 GBd rate
+    that reach the H100's throughput cost a die past the 600 mm² limit. That is the row's
+    point, so the area cell is rebuilt here from the report's own `area_mm2`,
+    `area_limit_mm2` and `over_area_mm2`, and the row fails if the die comes back inside
+    the limit without the sentence changing.
+
+    The bank is the card's own override rather than a sweep's, because this target states
+    no margin: it is a rate and a lane count the card carries, not a bank the sweep found.
+    """
+    section = doc_section(_SECTION_6, DOC)
+    rows = [row for row in _table(section, "Design") if row[0].startswith("**This PTA**")]
+    assert len(rows) == 4, "the table has the golden build and one row per target"
+    row = rows[3]
+
+    card = throughput.load_card()
+    option = next(entry for entry in card.options if entry.name == "gpu_league")
+    report = throughput.report(card, cfg)
+    field = next(
+        entry for entry in report["field"]["targets"] if entry["name"] == "gpu_league"
+    )
+
+    assert field["reference"] == "h100"
+    assert field["margin"] is None, "the GPU row states a margin the card does not set"
+    assert field["within_limits"] is False
+    assert field["over_area_mm2"] > 0.0
+    assert field["over_power_w"] == 0.0, "the GPU row is over the area limit, not the power one"
+
+    lanes = int(option.overrides["N"])
+    lines = int(option.overrides["K"])
+    baud = float(option.overrides["baud_ghz"])
+    assert f"{lanes} lanes on {lines} lines at {baud:g} GBd" in row[0], (
+        f"§6's GPU row does not name the {lanes} lanes on {lines} lines at {baud:g} GBd "
+        "the card carries"
+    )
+    assert f"{field['tops_ratio']:.2f}× the H100's throughput" in row[0], (
+        f"§6's GPU row does not state the {field['tops_ratio']:.2f}× ratio the report gives"
+    )
+
+    # The die against the limit, and the excess as the difference between them.
+    area = (
+        f"**{field['area_mm2']:.1f} mm² — {field['over_area_mm2']:.1f} mm² over the card's "
+        f"{field['area_limit_mm2']:.0f} mm² limit**"
+    )
+    assert area in row[0], (
+        f"§6's GPU row does not state the die against the area limit: {area}"
+    )
+
+    assert row[1] == (
+        f"{field['tops']:.1f} TOPS ({field['tops_mac']:.1f} on one operation per MAC)"
+    ), "§6's throughput cell for gpu_league is not the report's"
+    assert row[2] == (
+        f"{field['tops_per_w']:.2f} TOPS/W "
+        f"({field['tops_per_w_mac']:.2f} on one operation per MAC)"
+    ), "§6's efficiency cell for gpu_league is not the report's"
+    assert row[3] == f"**no — model output at the assumed {baud:g} GBd**", (
+        "§6's GPU row drops the model-output caveat, or states a rate the card does not"
+    )
+    assert row[4] == "—", "§6's GPU row names a reference; the model has none"
 
 def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):
     """§4 accepts on ``thermal.headroom_derated``, and §2 states every figure at ``baud_ghz``.
