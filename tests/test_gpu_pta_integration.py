@@ -2352,3 +2352,74 @@ def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
         "§6 states the converter budget; the model's number is no longer the one in the text"
     )
     assert f"trim heaters' {cfg.trim_budget_mw:g} mW each" in prose
+
+
+def test_the_section_6_figures_in_the_reference_notes_are_the_prose_ones():
+    """Three published figures in §6's prose are read back from the card's reference notes.
+
+    The rival rows are held to the card's numbers, but the prose beside them adds figures
+    from the same papers: Lightmatter's 79.6 W split into 78 W electrical and 1.6 W
+    optical, Taichi's 879 TMAC/s/mm² area efficiency and Xu et al.'s 3.8 TOPS matrix
+    figure. Each is parsed out of the reference's own `note` and looked for in the
+    paragraph or row that states it, so a prose figure the card does not record fails
+    beside the note that would have to change with it.
+
+    Not checked, because no field carries them: the H100's 3.35 TB/s of HBM3 bandwidth,
+    its 1,979 TFLOPS with sparsity and PACE's 7.6-bit matrix-vector product. The card
+    rounds the GPU to its 989 TFLOPS dense count, so the sparsity figure is not twice a
+    number it holds; all three come from the cited paper and data sheet alone, and the
+    asserts at the end only hold that §6 still states them.
+    """
+    section = doc_section(_SECTION_6, DOC)
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    references = {reference.name: reference for reference in throughput.load_card().references}
+    rows = _table(section, "Design")
+
+    # Lightmatter's power, as the paper's two parts and as their sum.
+    lightmatter = references["lightmatter"]
+    split = re.search(
+        r"([\d.]+) W is the paper's ([\d.]+) W electrical plus ([\d.]+) W optical",
+        lightmatter.note,
+    )
+    assert split is not None, f"the card no longer records Lightmatter's split: {lightmatter.note!r}"
+    total, electrical, optical = (float(value) for value in split.groups())
+    assert total == pytest.approx(lightmatter.power_w), (
+        "the card's note and its `power_w` state two different totals for Lightmatter"
+    )
+    assert electrical + optical == pytest.approx(lightmatter.power_w, abs=1e-9), (
+        f"Lightmatter's split, {electrical} W plus {optical} W, does not sum to its {total} W"
+    )
+    assert f"by {total:.1f} W (" in prose, (
+        f"§6 does not state the {total:.1f} W the card records for Lightmatter"
+    )
+    assert f"({electrical:.0f} W electrical plus {optical:.1f} W optical)" in prose, (
+        f"§6 does not state Lightmatter's {electrical:.0f} W and {optical:.1f} W split"
+    )
+
+    # Taichi's area efficiency, the figure its note says is not a throughput.
+    taichi = references["taichi"]
+    area = re.search(r"([\d.]+) TMAC/s/mm2", taichi.note)
+    assert area is not None, f"the card no longer records Taichi's area efficiency: {taichi.note!r}"
+    area_efficiency = float(area.group(1))
+    assert f"{area_efficiency:,.0f} TMAC/s/mm²" in prose, (
+        f"§6 does not state Taichi's {area_efficiency:,.0f} TMAC/s/mm²"
+    )
+
+    # Xu et al.'s matrix figure, in the throughput cell beside the vector one.
+    xu = references["xu"]
+    matrix = re.search(r"and ([\d.]+) for the matrix", xu.note)
+    assert matrix is not None, f"the card no longer records Xu's matrix figure: {xu.note!r}"
+    matrix_tops = float(matrix.group(1))
+    xu_row = next(row for row in rows if row[0].startswith("Xu et al., vector"))
+    assert f"{matrix_tops:.1f} matrix" in xu_row[1], (
+        f"§6's Xu row does not state the card's {matrix_tops:.1f} TOPS matrix figure: "
+        f"{xu_row[1]!r}"
+    )
+
+    # The three figures the card does not carry stay stated, so a reader is not left with
+    # a row that quietly dropped them; the docstring says why nothing guards their value.
+    assert "3.35 TB/s" in prose, "§6 no longer states the H100's HBM3 bandwidth"
+    assert "1,979 with structured sparsity" in prose, (
+        "§6 no longer states the H100's sparsity figure"
+    )
+    assert "PACE's 7.6-bit" in prose, "§6 no longer states PACE's converter precision"
