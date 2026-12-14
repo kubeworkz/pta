@@ -28,6 +28,7 @@ from . import (
     polygons,
     smodels,
     t3d,
+    throughput as throughput_module,
     verify,
 )
 from .config import AcceleratorConfig
@@ -453,6 +454,13 @@ def run_pipeline(
         **submission.report["counts"],
     }
     artifacts["metrics"] = layout.save_manifest(system, cfg.path("metrics"))
+
+    # -- 6b. throughput options --------------------------------------------
+    # metrics.json says what this build gives; the card says what the next TOPS cost
+    # and what they cost in power and die. It reads the payload just computed, so the
+    # baseline row is this build and not a copy of it.
+    scale = throughput_module.run(cfg, metrics=system)
+    artifacts["scaling"] = scale.report_path
 
     # -- 7. Tidy3D hand-off ------------------------------------------------
     artifacts["t3d_design"] = t3d.write_design_spec(cfg, core.weights, cfg.path("t3d_design"))

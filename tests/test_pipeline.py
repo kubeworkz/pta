@@ -989,6 +989,12 @@ def test_bundle_packs_the_em_reports(tmp_path, monkeypatch):
             "status": "local",
             "order": ["wdm_mux", "homodyne_hybrid", "tfln_mzm", "freeform_core"],
         },
+        "throughput_report.json": {
+            "passes": True,
+            "status": "local",
+            "best": "lanes_32",
+            "assumed_baud_ghz": 25.0,
+        },
     }
     sources = {}
     for name, report in reports.items():

@@ -54,6 +54,7 @@ ARTIFACTS = {
     "pdk": "pdk_report.json",
     "em_blocks": "em_block_report.json",
     "em_plan": "em_solve_plan_report.json",
+    "scaling": "throughput_report.json",
     "bundle": "pta_portal_bundle.zip",
 }
 

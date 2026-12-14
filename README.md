@@ -63,6 +63,9 @@ pta submission               # layer map and device list for a fab, checked (no 
 pta frame                    # die frame: seal ring, die edge and fill, checked (no solve)
 pta test-structures          # optical test structures: rings, cutbacks, kerf, marks (no solve)
 pta pdk                      # cell library: every device against its cell, checked (no solve)
+pta em-blocks                # which block models came from an EM solve, checked (no solve)
+pta em-plan                  # the order the EM solves the build still needs (no solve)
+pta throughput               # scaling options: TOPS, power and die per lever, checked (no solve)
 pytest                       # regression suite
 ```
 
@@ -214,6 +217,7 @@ spending credits.
 | `pdk_report.json` | fab | The cell library the layout is built from: each cell kind's variants with their layers, size and ports, checked against every device: its kind, its layers, its size, its ports on metal, the layer map's names and that each placement is the cell itself. Card is `configs/pdk_cells.yaml` and its `status` reads `local`. Written by `pta pdk`, and by `pta all` too |
 | `em_block_report.json` | fab | Which block models came from an EM solve: every block's label held to the artifact that produced it — the core npz's backend string, the manifest's per-kind summary, the core matrix's port count, its reciprocity and its passivity, and the chip matrix's own backend — with the kinds still models listed as gaps. Card is `configs/em_blocks.yaml` and its `status` reads `local`. Written by `pta em-blocks`, and by `pta all` too |
 | `em_solve_plan_report.json` | fab | The order in which an EM solve should replace the models: one ranked step per block kind, with the reason for its place, the ports the solve monitors, the solver and the acceptance line the solve has to meet. It is checked against the manifest and the evidence report: a kind with no step, a rank gap, a port pattern the block does not have, or a top step already solved fails. Card is `configs/em_solve_plan.yaml` and its `status` reads `local`. Written by `pta em-plan`, and by `pta all` too |
+| `throughput_report.json` | — | What the next TOPS cost: one option per lever (lanes, comb lines, baud, laser efficiency, electrode length), each evaluated by the system model on this build's config with its power, die area and dies per wafer, held to the card's power and area limits and to its own ranking of the best option. Every figure is a model output at that option's baud rate, not a measurement. Card is `configs/throughput_options.yaml` and its `status` reads `local`. Written by `pta throughput`, and by `pta all` too |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
@@ -336,6 +340,7 @@ src/pta/
   drc.py                width, gap, spacing, opening, shorts, connectivity
   verify.py             homodyne reconstruction, calibration, signed MVM
   metrics.py            TOPS, power, SNR, ENOB, Pareto sweep
+  throughput.py         scaling options: TOPS, power and die per lever
   variation.py          process-variation margin, closed form from the process card
   t3d.py                Tidy3D design spec, inverse-design chain, verification sims
   em_import.py          solved-core import from density + monitor data

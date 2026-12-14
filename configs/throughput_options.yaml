@@ -1,0 +1,153 @@
+# How the build's throughput scales: one option per lever, decided by the model.
+#
+# The build's metrics report says what the golden build gives and stops there. This card
+# is the next question: which knob buys the next TOPS, what it costs in power and in die,
+# and which option a designer would actually pick. `pta throughput` evaluates
+# every option with `metrics.evaluate` on the build's own config and holds the card to the
+# numbers it just produced.
+#
+# The card carries no figures. `tops`, `power_w`, `area_mm2` and the rest are refused here
+# and computed by the model, so the report cannot print a hand-written number beside a
+# computed one. Only `overrides` move a config field, and only the fields below may move.
+#
+# `K` is a line count, not a field: the option rebuilds the comb on the build's own grid,
+# so a wider comb keeps the 5 nm pitch the build draws.
+#
+# Throughput is 2·N²·K·baud, so the lane count is the squared lever and the others are
+# linear. Power is not: the laser and the converters scale with N·K while the MACs scale
+# with N², which is why more lanes also buy efficiency and a wider comb does not.
+#
+# `needs` is what would have to be measured before an option's rate means anything. The
+# build's own 25 GBd is an assumption, not a measurement, so every option above it names
+# the gate it sits behind; the EO S21 row in `docs/gpu-pta-integration.md` §2.1.1 is where
+# that gate lands.
+#
+# `limits` is the boundary a die has to fit: a 700 W GPU neighbour leaves no power budget
+# for a large die beside it, and a die over ~600 mm2 stops being a chiplet. An option over
+# a limit stays in the report — that is the cost of its lever — and cannot be the best.
+#
+# The `why` and `needs` lines carry no figures the model computes. A reason that quoted
+# TOPS, a gain or a die count would drift the moment a config field moved, and the card
+# would then disagree with the report it is checked against; the report is where those
+# numbers live, and `tests/test_throughput.py` holds the prose to that.
+#
+# Every figure in the report is a model output at the option's baud rate. Nothing here is
+# measured, and no part of this chip exists; `status: local` travels with the report.
+version: 1
+name: PTA throughput options
+status: local
+source: >-
+  local placeholder: our own lever list, limits and reasons, not a foundry's or a
+  customer's requirement; every figure is the model's, at an assumed baud rate
+best: lanes_32
+
+limits:
+  power_w: 150.0
+  area_mm2: 600.0
+
+options:
+  - name: baseline
+    lever: baseline
+    why: >-
+      The golden build, unchanged: four lanes, three comb lines, 25 GBd. Every gain in this
+      report is read against this row, and the row is held to the build's metrics report, so
+      the comparison column cannot drift from the build it claims to describe.
+
+  - name: lanes_8
+    lever: lanes
+    why: >-
+      Eight lanes on eight lines at the assumed rate. The first squared step: throughput
+      goes as N² while the laser and the converter budget go as N·K, so a wider bank buys
+      throughput and efficiency together.
+    overrides:
+      N: 8
+      K: 8
+
+  - name: lanes_16_baud_40
+    lever: lanes
+    why: >-
+      Sixteen lanes at 40 GBd, the option the comparison writeup quotes. It moves two
+      levers at once — lanes and rate — so its gain is not the lane count's alone, and the
+      rate is the half of it nothing here has measured.
+    overrides:
+      N: 16
+      K: 8
+      baud_ghz: 40.0
+    needs: >-
+      the EO S21 of a standalone MZM with its 3 dB point at or above 40 GBd, and an open
+      1e-12 BER eye with all twelve differential pairs driven at once (§2.1.1)
+
+  - name: lanes_32
+    lever: lanes
+    why: >-
+      Thirty-two lanes on eight lines at 40 GBd: the widest lane bank the card's area
+      limit allows. It is the largest die in this report, which is what the limits check
+      trades against its efficiency — and it is one die, not a package of cores.
+    overrides:
+      N: 32
+      K: 8
+      baud_ghz: 40.0
+    needs: >-
+      the same 40 GBd EO S21 gate as the sixteen-lane option, and a core of 32 lanes and 32 lines
+      whose freeform region has no design or solve behind it yet
+
+  - name: comb_16
+    lever: comb
+    why: >-
+      Sixteen lines at sixteen lanes: a wider comb than `lanes_16_baud_40`. The extra lines
+      carry throughput and laser power together, so efficiency stays where it was and the
+      die grows in height. It buys throughput at the same efficiency and pays in area, so
+      the model does not rank it first.
+    overrides:
+      N: 16
+      K: 16
+      baud_ghz: 40.0
+    needs: >-
+      the 40 GBd EO S21 gate, and sixteen comb lines with enough laser power: the model
+      charges 4 mW per line and nothing here has built a source of that width
+
+  - name: baud_100
+    lever: baud
+    why: >-
+      Sixteen lanes on eight lines at 100 GBd. The rate is the one lever that asks nothing
+      of the laser or the heaters — the MACs simply arrive more often — so it is the
+      cheapest efficiency here, and the least credible, because no modulator in this
+      writeup has shown a rate approaching it.
+    overrides:
+      N: 16
+      K: 8
+      baud_ghz: 100.0
+    needs: >-
+      the EO S21 gate at 100 GBd, a DAC and ADC at 100 GS/s whose measured ENOB is at least
+      the link model's, and pair-to-pair skew inside a tenth of a 10 ps unit interval
+
+  - name: laser_40
+    lever: laser
+    why: >-
+      Sixteen lanes on eight lines at 40 GBd with wall-plug efficiency moved from 20 % to
+      40 %. The laser is charged directly as a power term, so this is the one lever that
+      buys efficiency without touching the optics — and the one that depends on a part
+      nobody has bought.
+    overrides:
+      N: 16
+      K: 8
+      baud_ghz: 40.0
+      laser_wpe: 0.40
+    needs: >-
+      the 40 GBd EO S21 gate, and a wall-plug efficiency measured at the operating point:
+      the model states 20 % as an assumption and this option doubles it
+
+  - name: modulator_10mm
+    lever: modulator
+    why: >-
+      Sixteen lanes on eight lines at 40 GBd with 10 mm electrodes instead of 5 mm. V_pi
+      falls with length, so the RF drive falls with it and efficiency rises; the die grows
+      by the longer electrode and the wafer holds fewer of them.
+    overrides:
+      N: 16
+      K: 8
+      baud_ghz: 40.0
+      mod_length_mm: 10.0
+    needs: >-
+      the 40 GBd EO S21 gate on the longer electrode, and a V_pi measured at that rate
+      rather than the DC V_pi·L the model scales from

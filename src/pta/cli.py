@@ -446,6 +446,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="evidence report the plan is held to (default: em_block_report.json)",
     )
+    scale_parser = subparsers.add_parser(
+        "throughput",
+        help="evaluate the throughput options the card lists",
+        parents=[common],
+    )
+    scale_parser.add_argument(
+        "--card",
+        default=None,
+        help="throughput card (default: configs/throughput_options.yaml at the repository root)",
+    )
+    scale_parser.add_argument(
+        "--metrics",
+        default=None,
+        help="build metrics the baseline is held to (default: metrics.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -602,6 +617,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "device_list_csv", "layer_map", "layer_map_csv",
                                              "frame_gds", "frame", "test_gds", "test_structures",
                                              "pdk", "em_blocks", "em_plan",
+                                             "scaling",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -869,6 +885,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"       why:  {row['reason']}")
             print(f"       pass: {row['acceptance']}")
         for check in planned.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<8} {check['detail']}")
+        return 0
+
+    if args.command == "throughput":
+        from . import throughput as throughput_module
+
+        try:
+            scaled = throughput_module.run(
+                cfg, card_path=args.card, metrics_path=args.metrics
+            )
+        except throughput_module.ThroughputError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {scaled.report_path}")
+        print("")
+        print(f"  {throughput_module.summarize(scaled.report)}")
+        print("")
+        print("    option              TOPS      W  TOPS/W    mm2  dies")
+        for row in scaled.report["options"]:
+            print(
+                f"    {row['name']:<18} {row['tops']:7.1f} {row['power_w']['total']:6.2f} "
+                f"{row['tops_per_w']:7.2f} {row['area_mm2']:6.1f} {row['dies_per_200mm_wafer']:5d}"
+            )
+        for check in scaled.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<8} {check['detail']}")
         return 0

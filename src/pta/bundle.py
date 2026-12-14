@@ -79,6 +79,15 @@ power near 1 and weak backward/reflection power; the full checklist is in
    solver and the acceptance line it has to meet, held to the manifest and the evidence
    report. Its numbers are ours (`status: local`); a foundry's plan replaces
    `configs/em_solve_plan.yaml`.
+12. `throughput_report.json` asks what the next TOPS cost: one option per lever
+   (lanes, comb lines, baud rate, laser efficiency, electrode length), each
+   evaluated by the system model on this build's config, with its power, die
+   area and dies per 200 mm wafer. It is held to the report's own checks: the
+   baseline row against the build's metrics, every lever covered by an option,
+   every option above the assumed rate naming what has to be measured first,
+   every figure marked as a model output at its rate, and the best option inside
+   the card's power and area limits. Its numbers are ours (`status: local`); a
+   foundry's requirements replace `configs/throughput_options.yaml`.
 
 ## Sign-off checklist
 
@@ -100,6 +109,9 @@ power near 1 and weak backward/reflection power; the full checklist is in
       0 of 4 kinds are solve-backed, and the report names the gaps
 - [ ] EM solve plan checked (see `em_solve_plan_report.json`): the ranked order covers every
       kind the build places and its top step is still open
+- [ ] Throughput options checked (see `throughput_report.json`): every lever has an
+      option, the baseline row is the build's own metrics, the figures are the model's at
+      each option's rate, and the best one fits the card's power and area limits
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
 - [ ] Layer map confirmed against the foundry DRM
