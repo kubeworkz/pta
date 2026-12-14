@@ -331,7 +331,7 @@ def test_the_field_section_quotes_the_documented_figures():
     )
 
 
-def test_the_two_targets_are_measured_against_the_published_field():
+def test_the_targets_are_measured_against_the_published_field():
     """Both sides are counted in MACs, and the report says which basis it used.
 
     This model's TOPS counts a multiply and an add as two operations, the GPU vendors'
@@ -341,7 +341,7 @@ def test_the_two_targets_are_measured_against_the_published_field():
     cfg = AcceleratorConfig()
     payload = throughput_module.report(throughput_module.load_card(), cfg)
     targets = {entry["name"]: entry for entry in payload["field"]["targets"]}
-    assert set(targets) == {"compatible", "gpu_league"}
+    assert set(targets) == {"compatible", "lightmatter_target", "gpu_league"}
     assert "multiply-accumulate" in payload["field"]["basis"]
 
     compatible = targets["compatible"]
@@ -361,6 +361,33 @@ def test_the_two_targets_are_measured_against_the_published_field():
     assert compatible["tops_per_w_ratio"] >= compatible["required_ratio"]
     assert compatible["dominated"] is False
     assert compatible["within_limits"] is True
+
+    # The faster measured part, on the same lane-only lever: the card's lane count is the
+    # bank the sweep found, and both figures clear the card's margin there.
+    lightmatter = targets["lightmatter_target"]
+    assert lightmatter["reference"] == "lightmatter"
+    assert lightmatter["margin"] == pytest.approx(0.10)
+    assert lightmatter["clears_margin"] is True
+    assert lightmatter["meets"] is True
+    assert lightmatter["within_limits"] is True
+    assert lightmatter["lane_bank"] is not None
+    carried = next(
+        option
+        for option in throughput_module.load_card().options
+        if option.name == "lightmatter_target"
+    )
+    assert carried.overrides == {"N": lightmatter["lane_bank"]["lanes"]}
+    assert lightmatter["lane_bank"]["corner"] == {
+        "laser_wpe": min(payload["sweep"]["laser_wpe"]),
+        "trim_budget_mw": max(payload["sweep"]["trim_budget_mw"]),
+    }
+    swept_lm = next(
+        entry
+        for entry in payload["sweep"]["targets"]
+        if entry["name"] == "lightmatter_target"
+    )
+    assert swept_lm["required_lanes"] == lightmatter["lane_bank"]["lanes"]
+    assert swept_lm["covers_every_corner"] is True
 
     # The GPU figure is a FLOPS count, so it is halved before the ratio: the 1.04x this
     # comparison always had, now stated on one basis.

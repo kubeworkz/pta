@@ -236,6 +236,23 @@ options:
     overrides:
       N: 35
 
+  - name: lightmatter_target
+    lever: target
+    why: >-
+      The smallest lane bank the model finds that holds the measured four-core part in the
+      field section by the margin stated here, at the assumed rate and with nothing else
+      moved. The bank is the hardest corner of the assumed range again, so the lead is
+      claimed across the range rather than at one guess of the laser wall-plug efficiency
+      and the trimmer budget. Its bank sits below the compatible target's because the
+      efficiency it has to answer is the smaller one: that part's efficiency is well under
+      PACE's, so the lane count here is set by throughput, and lanes are the only lever
+      moved. The faster measured part is the scale above it, not a second bank to prove.
+    reference: lightmatter
+    margin: 0.10
+    # The worst corner of the range above: 10 % wall-plug and 5 mW trim.
+    overrides:
+      N: 31
+
   - name: gpu_league
     lever: target
     why: >-

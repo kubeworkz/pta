@@ -596,11 +596,27 @@ def _sweep_target(
             )
             banks.append(bank if held else None)
     held_indexes = [index for index, bank in enumerate(banks) if bank is not None]
+    # A corner that is short of lanes is the harder one, and a tie is broken by the terms
+    # themselves: the lowest wall-plug and the highest trim are the hardest guess, so a bank
+    # that holds where every corner needs the same count still names the corner the card
+    # calls the worst rather than whichever corner the list happens to start with.
     hardest_index = max(
-        held_indexes, key=lambda index: corners[index]["lanes"], default=None
+        held_indexes,
+        key=lambda index: (
+            corners[index]["lanes"],
+            -corners[index]["laser_wpe"],
+            corners[index]["trim_budget_mw"],
+        ),
+        default=None,
     )
     easiest_index = min(
-        held_indexes, key=lambda index: corners[index]["lanes"], default=None
+        held_indexes,
+        key=lambda index: (
+            corners[index]["lanes"],
+            -corners[index]["laser_wpe"],
+            corners[index]["trim_budget_mw"],
+        ),
+        default=None,
     )
     card_lanes = int(option.overrides["N"])
     covered = [index for index in held_indexes if corners[index]["lanes"] <= card_lanes]
