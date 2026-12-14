@@ -310,17 +310,21 @@ def test_the_field_section_quotes_the_documented_figures():
     card = throughput_module.load_card()
     references = {reference.name: reference for reference in card.references}
 
+    # Each pattern keys off the rival row's own label: the PTA rows name the parts they
+    # answer, so a bare `Lightmatter[^|]*` would read the model's row instead of the rival's.
     lightmatter = references["lightmatter"]
-    assert lightmatter.tops == _figure(section, r"Lightmatter[^|]*\| ([\d.]+) TOPS")
+    assert lightmatter.tops == _figure(section, r"\| Lightmatter[^|]*\| ([\d.]+) TOPS")
     assert lightmatter.power_w == _figure(section, r"by ([\d.]+) W \(78 W electrical")
     assert lightmatter.tops == _figure(section, r"its ([\d.]+) TOPS")
     assert round(lightmatter.tops / lightmatter.power_w, 2) == _figure(
-        section, r"Lightmatter[^|]*\| [^|]*\| ([\d.]+) TOPS/W"
+        section, r"\| Lightmatter[^|]*\| [^|]*\| ([\d.]+) TOPS/W"
     )
 
     pace = references["pace"]
-    assert pace.tops == _figure(section, r"PACE[^|]*\| ([\d.]+) TOPS")
-    assert pace.tops_per_w == _figure(section, r"PACE[^|]*\| [^|]*\| ([\d.]+) TOPS/W")
+    assert pace.tops == _figure(section, r"\| Lightelligence PACE[^|]*\| ([\d.]+) TOPS")
+    assert pace.tops_per_w == _figure(
+        section, r"\| Lightelligence PACE[^|]*\| [^|]*\| ([\d.]+) TOPS/W"
+    )
     assert pace.power_w is None  # §6 states no watts for this part, only the ratio
 
     h100 = references["h100"]

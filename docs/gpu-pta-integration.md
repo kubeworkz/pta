@@ -187,6 +187,8 @@ the ratios below are the only place the two bases are mixed.
 | Design | Throughput | Efficiency | Measured? | Ref |
 |---|---|---|---|---|
 | **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output at the assumed 25 GBd** | — |
+| **This PTA**, 35 lanes at 25 GBd, 10 % clear of PACE | 183.8 TOPS (91.9 on one operation per MAC) | 8.01 TOPS/W (4.01 on one operation per MAC) | **no — model output at the assumed 25 GBd** | — |
+| **This PTA**, 31 lanes at 25 GBd, 10 % clear of Lightmatter | 144.2 TOPS (72.1 on one operation per MAC) | 7.10 TOPS/W (3.55 on one operation per MAC) | **no — model output at the assumed 25 GBd** | — |
 | **NVIDIA H100 SXM**, 80 GB HBM3 | 989 TFLOPS fp16 tensor, dense (1,979 with sparsity); 3.35 TB/s memory bandwidth | 1.4 TFLOPS/W (derived) | vendor spec, not measured here | [7] |
 | Lightmatter, four 128 × 128 cores | 65.5 TOPS | 0.82 TOPS/W (derived) | measured | [1] |
 | Lightelligence PACE, 64 × 64 | 8.19 TOPS | 2.38 TOPS/W with lasers | measured | [2] |

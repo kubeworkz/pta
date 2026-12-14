@@ -1531,6 +1531,40 @@ def test_the_section_6_lightmatter_figures_are_the_ones_the_report_prints(cfg):
         assert figure in prose, f"§6 does not state {figure!r}, which the report prints"
 
 
+def test_the_section_6_table_rows_for_the_margin_targets_are_the_report_ones(cfg):
+    """Each margin target has its own table row, and every cell is the report's figure.
+
+    The table compared only the golden build, so a reader had to join the prose paragraphs
+    to the measured rows they answer. Each target row is rebuilt here from the report: the
+    design cell names the bank the sweep sets and the part the row answers, the two figure
+    cells carry the model's number with the one-per-MAC number beside it, and the measured
+    column keeps the caveat every model row in this table carries.
+    """
+    section = doc_section(_SECTION_6, DOC)
+    rows = [row for row in _table(section, "Design") if row[0].startswith("**This PTA**")]
+    assert len(rows) == 3, "the table has the golden build and one row per margin target"
+
+    caveat = "**no — model output at the assumed 25 GBd**"
+    for name, part, row in (
+        ("compatible", "PACE", rows[1]),
+        ("lightmatter_target", "Lightmatter", rows[2]),
+    ):
+        _, target, field = _target_parts(cfg, name)
+        bank = target["lane_bank"]["lanes"]
+        assert field["lane_bank"]["lanes"] == bank
+        assert f"{bank} lanes" in row[0], f"§6's {name} row does not name its {bank} lanes"
+        assert part in row[0], f"§6's {name} row does not name the part it answers"
+        assert row[1] == (
+            f"{field['tops']:.1f} TOPS ({field['tops_mac']:.1f} on one operation per MAC)"
+        ), f"§6's throughput cell for {name} is not the report's"
+        assert row[2] == (
+            f"{field['tops_per_w']:.2f} TOPS/W "
+            f"({field['tops_per_w_mac']:.2f} on one operation per MAC)"
+        ), f"§6's efficiency cell for {name} is not the report's"
+        assert row[3] == caveat, f"§6's {name} row drops the model-output caveat"
+        assert row[4] == "—", f"§6's {name} row names a reference; the model has none"
+
+
 def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):
     """§4 accepts on ``thermal.headroom_derated``, and §2 states every figure at ``baud_ghz``.
 
@@ -2028,8 +2062,8 @@ _SECTION_6 = "## 6. How the PTA compares with published accelerators"
 def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
     """§6's first row is the model, and every rival row carries its own source.
 
-    The section adds figures this repository does not compute, so it cannot be rebuilt from
-    a model the way §2–§4 are. What can be held is the split: the row marked *this PTA* is
+        The section adds figures this repository does not compute, so it cannot be rebuilt from
+    a model the way §2–§4 are. What can be held is the split: every row marked *this PTA* is
     `metrics.evaluate`'s report and says out loud that it is a model output with no
     measurement; each rival row cites a numbered reference that resolves to a block with a
     URL, and says whether its figure is measured or not. A row that borrows a published
@@ -2039,14 +2073,19 @@ def test_the_comparison_table_is_the_model_and_a_link_per_rival(cfg):
     rows = _table(section, "Design")
     report = metrics.evaluate(cfg, variation=False)
 
-    ours, rivals = rows[0], rows[1:]
-    assert ours[0].startswith("**This PTA**"), f"§6's first row is {ours[0]!r}, not the PTA"
-    assert ours[1] == f"{report['tops']:.1f} TOPS"
-    assert ours[2] == f"{report['tops_per_w']:.2f} TOPS/W"
-    assert "model output" in ours[3], (
-        f"§6's PTA row reads {ours[3]!r}; the column must say this is a model output, "
-        "because nothing here is measured"
-    )
+    ours = [row for row in rows if row[0].startswith("**This PTA**")]
+    rivals = [row for row in rows if not row[0].startswith("**This PTA**")]
+    assert rows[0] is ours[0], f"§6's first row is {rows[0][0]!r}, not the PTA"
+    assert ours[0][1] == f"{report['tops']:.1f} TOPS"
+    assert ours[0][2] == f"{report['tops_per_w']:.2f} TOPS/W"
+    for row in ours:
+        assert "model output" in row[3], (
+            f"§6's {row[0]!r} row reads {row[3]!r}; the column must say this is a model "
+            "output, because nothing here is measured"
+        )
+        assert row[4] == "—", (
+            f"§6's {row[0]!r} row is the model's and cites a part: {row[4]!r}"
+        )
 
     # The reference list, one block per [n], each with a URL a reader can follow.
     blocks = [
