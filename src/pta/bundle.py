@@ -92,8 +92,14 @@ power near 1 and weak backward/reflection power; the full checklist is in
    how far each sits from that part in throughput and efficiency and how far its die is
    outside the limits. Both sides are counted in MACs first — this model's TOPS counts a
    multiply and an add separately — and the report names that basis; a target behind its
-   part on both figures fails. Its numbers are ours (`status: local`); a foundry's
-   requirements replace `configs/throughput_options.yaml`.
+   part on both figures fails. A target may state the margin it has to hold, which is the
+   honest answer when the efficiency rests on a laser wall-plug and a trimmer budget nobody
+   has measured; the card states the range those two are swept over, the sweep check reports
+   the lane count every corner of it needs to hold that margin, and the card carries the bank
+   the hardest corner needs, so the lead is claimed of the part rather than of one guess. A
+   card whose lane count has gone stale fails both checks and each names the setting to
+   write. Its numbers are ours (`status: local`); a foundry's requirements
+   replace `configs/throughput_options.yaml`.
 
 ## Sign-off checklist
 
@@ -117,7 +123,8 @@ power near 1 and weak backward/reflection power; the full checklist is in
       kind the build places and its top step is still open
 - [ ] Throughput options checked (see `throughput_report.json`): every lever has an
       option, the baseline row is the build's own metrics, the figures are the model's at
-      each option's rate, and the best one fits the card's power and area limits
+      each option's rate, the best one fits the card's power and area limits, and the target's
+      margin is swept over the stated range of the laser wall-plug and trimmer budget
 - [ ] Freeform core S-matrix replaced by the Tidy3D extraction (`core_smatrix.npz`)
 - [ ] Mux, MZM and hybrid models replaced by EM/EO sweeps before tapeout
 - [ ] Layer map confirmed against the foundry DRM

@@ -376,13 +376,13 @@ def test_the_two_targets_are_measured_against_the_published_field():
 
 
 def test_the_compatible_target_is_the_lane_bank_the_report_finds():
-    """The lane count the card carries is the one the model found, and it is the smallest.
+    """The card's `N` is the bank the report found, and it is the smallest that holds the range.
 
     The card does not pick a lane count and let a test complain about it later. The report
-    searches for the smallest bank that clears the margin, states it beside the ratios, and
+    searches every corner of the assumed range, states the bank the hardest corner needs, and
     fails the card when its own `N` is not that number, naming the setting to use. This holds
-    the two together: the number the report found clears the margin, one lane fewer does not,
-    and the card carries exactly that number.
+    the two checks together: the field check's bank is the sweep's, one lane fewer misses the
+    margin at the hardest corner, and the card carries exactly that number.
     """
     from pta import metrics as metrics_module
 
@@ -405,7 +405,18 @@ def test_the_compatible_target_is_the_lane_bank_the_report_finds():
     assert bank["tops_per_w_ratio"] >= required
     assert option.needs is None  # nothing it claims sits behind an unmeasured gate
 
-    # One lane fewer has to miss the margin, or the reported number is not the smallest.
+    # Both checks read one number: the field check's bank is the bank the sweep found, and it
+    # is the hardest corner of the range that sets it.
+    swept = next(
+        entry for entry in payload["sweep"]["targets"] if entry["name"] == "compatible"
+    )
+    assert swept["required_lanes"] == bank["lanes"]
+    assert swept["hardest"]["lanes"] == bank["lanes"]
+    assert swept["covers_every_corner"] is True
+    assert swept["covered_corners"] == swept["corner_count"]
+
+    # One lane fewer has to miss the margin where it is hardest, or the number is not the
+    # smallest bank that holds the whole stated range.
     pace = next(
         reference
         for reference in throughput_module.load_card().references
@@ -414,8 +425,17 @@ def test_the_compatible_target_is_the_lane_bank_the_report_finds():
     per_mac = throughput_module.OPS_PER_MAC[pace.counts]
     required_tops = required * pace.tops / per_mac
     required_efficiency = required * (pace.tops_per_w or 0.0) / per_mac
+    corner = bank["corner"]
     smaller = metrics_module.evaluate(
-        AcceleratorConfig(**{**cfg.to_dict(), "N": bank["lanes"] - 1}), variation=False
+        AcceleratorConfig(
+            **{
+                **cfg.to_dict(),
+                "N": bank["lanes"] - 1,
+                "laser_wpe": corner["laser_wpe"],
+                "trim_budget_mw": corner["trim_budget_mw"],
+            }
+        ),
+        variation=False,
     )
     smaller_macs = smaller["macs_per_symbol"] * cfg.baud_ghz * 1e9 / 1e12
     assert smaller_macs >= required_tops  # throughput is clear either way
@@ -443,10 +463,11 @@ def test_a_stale_lane_count_names_the_setting_it_should_be(tmp_path):
     report = throughput_module.report(
         throughput_module.load_card(_write(tmp_path, payload)), cfg
     )
-    assert _failed(report) == {"field"}
-    detail = _detail(report, "field")
-    assert f"N: {stale}" in detail
-    assert f"set N: {found}" in detail
+    # Both checks name the same setting: the stale card fails the field check and the sweep.
+    assert _failed(report) == {"field", "sweep"}
+    assert f"set N: {found}" in _detail(report, "field")
+    assert f"set N: {found}" in _detail(report, "sweep")
+    assert f"N: {stale}" in _detail(report, "field")
 
 
 def test_a_margin_on_an_option_that_moves_more_than_lanes_fails_field(tmp_path):
@@ -459,13 +480,129 @@ def test_a_margin_on_an_option_that_moves_more_than_lanes_fails_field(tmp_path):
     assert "K" in _detail(report, "field")
 
 
+def test_the_sweep_reports_the_lane_count_every_corner_needs():
+    """The margin rests on two assumptions, so the report says what each guess of them costs.
+
+    The card states a range for the laser wall-plug and the trimmer budget. This holds the
+    report to covering every corner of it and to stating the smallest bank each corner needs,
+    so a card whose margin only survives the nominal guess is a line in the report: the lane
+    count it carries covers some corners and not others, and the check says how many.
+    """
+    cfg = AcceleratorConfig()
+    payload = throughput_module.report(throughput_module.load_card(), cfg)
+    range_ = throughput_module.load_card().assumptions
+    assert range_ is not None
+    # The range has to bracket the model's own values, or the sweep avoids the guess it is
+    # meant to test.
+    assert min(range_.laser_wpe) < cfg.laser_wpe < max(range_.laser_wpe)
+    assert min(range_.trim_budget_mw) < cfg.trim_budget_mw < max(range_.trim_budget_mw)
+
+    sweep = payload["sweep"]
+    assert sweep["laser_wpe"] == list(range_.laser_wpe)
+    target = next(entry for entry in sweep["targets"] if entry["name"] == "compatible")
+    assert target["corner_count"] == len(range_.laser_wpe) * len(range_.trim_budget_mw)
+    assert len(target["corners"]) == target["corner_count"]
+    # Every corner needs a lane count, and the count moves with the assumptions.
+    assert all(isinstance(corner["lanes"], int) for corner in target["corners"])
+    assert target["lanes_min"] < target["lanes_max"]
+    assert target["card_lanes"] == next(
+        option.overrides["N"]
+        for option in throughput_module.load_card().options
+        if option.name == "compatible"
+    )
+    # The card's own lane count covers the whole range, and that is what the sweep demands.
+    assert target["required_lanes"] == target["card_lanes"]
+    assert target["covered_corners"] == target["corner_count"]
+    assert "corners" in next(
+        check["detail"] for check in payload["checks"] if check["check"] == "sweep"
+    )
+
+
+def test_the_bisection_finds_the_same_bank_as_a_scan():
+    """The lane count is bisected now, so a test holds it to the scan it replaced.
+
+    Lanes are the one lever that buys throughput and efficiency together, so once a bank
+    clears the margin every wider bank clears it too, and the first count that clears can be
+    bisected instead of walked. That argument is the only thing standing between the report
+    and a wrong lane count: this walks every corner and holds the bisection to the walk.
+    """
+    from pta import metrics as metrics_module
+
+    cfg = AcceleratorConfig()
+    card = throughput_module.load_card()
+    option = next(entry for entry in card.options if entry.name == "compatible")
+    reference = next(entry for entry in card.references if entry.name == "pace")
+    per_mac = throughput_module.OPS_PER_MAC[reference.counts]
+    required_tops = (1.0 + option.margin) * reference.tops / per_mac
+    required_efficiency = (1.0 + option.margin) * (reference.tops_per_w or 0.0) / per_mac
+    swept = next(
+        entry
+        for entry in throughput_module.report(card, cfg)["sweep"]["targets"]
+        if entry["name"] == "compatible"
+    )
+    walked = []
+    for corner in swept["corners"]:
+        for lanes in range(1, throughput_module.LANE_SEARCH_LIMIT + 1):
+            evaluated = metrics_module.evaluate(
+                AcceleratorConfig(
+                    **{
+                        **cfg.to_dict(),
+                        "N": lanes,
+                        "laser_wpe": corner["laser_wpe"],
+                        "trim_budget_mw": corner["trim_budget_mw"],
+                    }
+                ),
+                variation=False,
+            )
+            macs = evaluated["macs_per_symbol"] * cfg.baud_ghz * 1e9 / 1e12
+            if (
+                macs >= required_tops
+                and macs / evaluated["power_w"]["total"] >= required_efficiency
+            ):
+                walked.append(lanes)
+                break
+    assert walked == [corner["lanes"] for corner in swept["corners"]]
+    assert swept["required_lanes"] == max(walked)
+
+
+def test_a_margin_with_no_stated_range_fails_the_sweep(tmp_path):
+    """A margin over assumptions with no range is the card's guess presented as the answer."""
+    payload = _payload()
+    payload.pop("assumptions")
+    card = throughput_module.load_card(_write(tmp_path, payload))
+    report = throughput_module.report(card, AcceleratorConfig())
+    assert _failed(report) == {"sweep"}
+    assert "compatible" in _detail(report, "sweep")
+
+
+def test_a_corner_the_margin_cannot_reach_fails_the_sweep(tmp_path):
+    """A guess of the assumptions no lane count answers is a margin that does not hold there."""
+    payload = _payload()
+    payload["assumptions"]["laser_wpe"] = [0.01, 0.20]
+    card = throughput_module.load_card(_write(tmp_path, payload))
+    report = throughput_module.report(card, AcceleratorConfig())
+    assert "sweep" in _failed(report)
+    assert "field" in _failed(report)  # no bank holds the margin there either
+    detail = _detail(report, "sweep")
+    assert "1%" in detail
+    assert "no lane count" in detail
+
+
+def test_a_range_with_one_value_is_refused(tmp_path):
+    """One value is the card's guess: a sweep of one corner tests nothing."""
+    payload = _payload()
+    payload["assumptions"]["trim_budget_mw"] = [2.5]
+    with pytest.raises(throughput_module.ThroughputError, match="at least two values"):
+        throughput_module.load_card(_write(tmp_path, payload))
+
+
 def test_a_target_short_of_its_stated_margin_fails_field(tmp_path):
     """A margin the option does not hold on both figures is the card claiming a lead it lacks."""
     payload = _payload()
     _option(payload, "compatible")["margin"] = 0.50
     card = throughput_module.load_card(_write(tmp_path, payload))
     report = throughput_module.report(card, AcceleratorConfig())
-    assert _failed(report) == {"field"}
+    assert "field" in _failed(report)
     detail = _detail(report, "field")
     assert "compatible" in detail
     assert "50%" in detail
@@ -505,7 +642,7 @@ def test_a_target_behind_a_part_on_both_counts_fails_field(tmp_path):
     """A target that is slower and less efficient than its part answers nothing."""
     payload = _payload()
     payload["field"]["references"].append(
-        {"name": "unattainable", "counts": "mac", "tops": 200.0, "tops_per_w": 4.0}
+        {"name": "unattainable", "counts": "mac", "tops": 300000.0, "tops_per_w": 4000.0}
     )
     # No margin, so the rule under test is the one for a target that claims no lead.
     _option(payload, "compatible").pop("margin")

@@ -94,6 +94,22 @@ field:
         TFLOPS, where a multiply and an add count as two operations, and the sparsity
         figure beside it is the doubled one
 
+# `assumptions` is the range the two unmeasured power terms are swept over: the laser
+# wall-plug efficiency and the trimmer budget per heater. The energy model charges both, and
+# nobody has measured either, so the efficiency side of a target is only as good as the
+# guess behind it. The `sweep` check evaluates every corner of this range and reports the
+# lane count each one needs to hold the card's margin: a target whose lead survives only the
+# nominal guess is then a line in the report rather than a surprise later. The range is
+# local — 10 % is a poor laser and 40 % is a good one, 1 mW is a lean trimmer and 5 mW is a
+# thirsty one — and it has to bracket the model's own 20 % and 2.5 mW.
+assumptions:
+  status: local
+  source: >-
+    local placeholder: a range around the model's own 20 % wall-plug efficiency and 2.5 mW
+    trimmer budget, not a measured bound on either part
+  laser_wpe: [0.10, 0.20, 0.40]
+  trim_budget_mw: [1.0, 2.5, 5.0]
+
 options:
   - name: baseline
     lever: baseline
@@ -204,19 +220,21 @@ options:
   - name: compatible
     lever: target
     why: >-
-      The smallest lane bank the model finds that clears the measured 64 x 64 part on both its
-      figures by the margin stated here, at the assumed rate and with nothing else moved: the
-      comb, the laser, the electrode and the rate stay at what the drawing already accepts, so
-      only lanes and the die that goes with them are asked for. The margin is there because
-      the efficiency side rests on a laser wall-plug efficiency and a trimmer budget that are
-      assumptions, and a lead of a few per cent would be lost to the first estimate that moved.
-      More lanes buy throughput as N squared and power as N, so efficiency is the figure the
-      lane count has to carry. The faster measured part stays in the field section as the
-      scale above it.
+      The smallest lane bank the model finds that holds the measured 64 x 64 part by the margin
+      stated here at every corner of the assumed range, at the assumed rate and with nothing
+      else moved: the comb, the laser, the electrode and the rate stay at what the drawing
+      already accepts, so only lanes and the die that goes with them are asked for. The margin
+      is there because the efficiency side rests on a laser wall-plug efficiency and a trimmer
+      budget that are assumptions, and a lead of a few per cent would be lost to the first
+      estimate that moved; the bank is the one the hardest corner of that range needs, so the
+      lead is claimed of the part rather than of one guess of those two terms. More lanes buy
+      throughput as N squared and power as N, so efficiency is the figure the lane count has to
+      carry. The faster measured part stays in the field section as the scale above it.
     reference: pace
     margin: 0.10
+    # The worst corner of the range above: 10 % wall-plug and 5 mW trim.
     overrides:
-      N: 23
+      N: 35
 
   - name: gpu_league
     lever: target

@@ -34,9 +34,16 @@ the card against the numbers it just produced:
   power terms behind the efficiency are assumptions. A target that states a margin fails
   unless it clears that margin on both; one that states none fails only when it is behind
   its part on both, and behind on one is a trade the report states in full. When a target
-  with a margin moves nothing but the lane count, the check also searches for the smallest
-  lane bank that clears that margin and reports it: a card whose lane count has gone stale
-  is then told the setting it should carry, instead of a test elsewhere failing with it.
+  with a margin moves nothing but the lane count, the check holds the card's ``N`` to the
+  smallest lane bank that holds that margin across the assumed range and reports it: a card
+  whose lane count has gone stale is told the setting it should carry, instead of a test
+  elsewhere failing with it.
+* **sweep** — the margin rests on power terms nobody has measured: the laser wall-plug
+  efficiency and the trimmer budget per heater. The card states a range for both, and the
+  check evaluates every corner of it and reports the lane count each corner needs to hold
+  the margin. The card's own lane count has to hold the margin at every corner, so a lead
+  that survives only the card's own guess of those two terms is a failed build and an ``N``
+  to write, not a discovery made after the card was published.
 
 The card carries no figures of its own. An option that states a ``tops``, ``power_w`` or
 any other number the model computes is refused when the card is read: that number would
@@ -149,6 +156,15 @@ class FieldReference:
 
 
 @dataclass(frozen=True)
+class AssumptionRange:
+    """The corners the unmeasured power terms are swept over, and where the range is from."""
+
+    source: str
+    laser_wpe: tuple[float, ...]
+    trim_budget_mw: tuple[float, ...]
+
+
+@dataclass(frozen=True)
 class ThroughputCard:
     """The parsed card: the options, the limits and the option the card calls best."""
 
@@ -161,6 +177,7 @@ class ThroughputCard:
     options: tuple[ScaleOption, ...]
     references: tuple[FieldReference, ...] = ()
     field_source: str = ""
+    assumptions: AssumptionRange | None = None
 
 
 def _text(entry: dict[str, Any], key: str, where: str) -> str:
@@ -235,6 +252,46 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
                 )
             )
         field_names = {reference.name for reference in references}
+
+        # The two terms the efficiency figure rests on and nothing has measured. The card
+        # states the corners they are swept over; a single value would be the card's own
+        # guess presented as the range, which is the thing this block exists to avoid.
+        assumptions_payload = payload.get("assumptions")
+        assumptions = None
+        if assumptions_payload is not None:
+            if not isinstance(assumptions_payload, dict):
+                raise ThroughputError("assumptions must be a mapping")
+            unknown = set(assumptions_payload) - {"source", "status", "laser_wpe", "trim_budget_mw"}
+            if unknown:
+                raise ThroughputError(
+                    f"assumptions names {sorted(unknown)}; the sweep moves laser_wpe and "
+                    "trim_budget_mw, which are the two power terms nothing has measured"
+                )
+            swept: dict[str, tuple[float, ...]] = {}
+            for key in ("laser_wpe", "trim_budget_mw"):
+                values = assumptions_payload.get(key)
+                if not isinstance(values, list) or len(values) < 2:
+                    raise ThroughputError(
+                        f"assumptions.{key} must be a list of at least two values; one value "
+                        "is the card's guess, not a range to sweep"
+                    )
+                checked = []
+                for value in values:
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
+                        raise ThroughputError(
+                            f"assumptions.{key} holds {value!r}, which is not a number"
+                        )
+                    if value <= 0:
+                        raise ThroughputError(
+                            f"assumptions.{key} holds {value!r}; every value has to be positive"
+                        )
+                    checked.append(float(value))
+                swept[key] = tuple(sorted(set(checked)))
+            assumptions = AssumptionRange(
+                source=_text(assumptions_payload, "source", "assumptions"),
+                laser_wpe=swept["laser_wpe"],
+                trim_budget_mw=swept["trim_budget_mw"],
+            )
 
         limits = payload["limits"]
         if not isinstance(limits, dict):
@@ -348,6 +405,7 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
             options=tuple(options),
             references=tuple(references),
             field_source=str(field_payload.get("source", "")).strip(),
+            assumptions=assumptions,
         )
     except KeyError as exc:
         raise ThroughputError(f"card {card_path} has no {exc.args[0]!r} entry") from exc
@@ -433,34 +491,157 @@ def _lane_bank_for_margin(
 
     Lanes are the one lever that buys throughput and efficiency together, so the smallest
     lane bank a margin asks for is a number the model can find rather than a number someone
-    picked. The search starts from one lane and stops at the first count that clears both
-    figures, so the answer is the smallest one and not merely a working one.
+    picked. Throughput rises as the square of the lane count and power rises with it more
+    slowly, so a bank that clears the margin is not the only one: every wider bank clears it
+    too. That makes the answer a bisection over the lane counts instead of a walk — seven
+    evaluations to the scan's thirty-five, and the same number, because the predicate is
+    monotonic in the lane count. Every figure it returns is the one the scan returned.
     """
     probe = replace(option, overrides={"N": 1})
-    for lanes in range(1, LANE_SEARCH_LIMIT + 1):
-        probe = replace(probe, overrides={"N": lanes})
-        scaled = _scaled(cfg, probe)
-        evaluated = metrics_module.evaluate(scaled, variation=False)
-        macs = float(evaluated["macs_per_symbol"]) * float(evaluated["baud_ghz"]) * 1e9 / 1e12
-        efficiency = macs / float(evaluated["power_w"]["total"])
-        tops_ratio = macs / reference["tops"]
-        efficiency_ratio = efficiency / reference["tops_per_w"] if reference["tops_per_w"] else 0.0
-        if tops_ratio >= required and efficiency_ratio >= required:
-            area_mm2, _ = _die(scaled)
-            power_w = float(evaluated["power_w"]["total"])
-            return {
-                "lanes": lanes,
-                "tops_ratio": tops_ratio,
-                "tops_per_w_ratio": efficiency_ratio,
-                "area_mm2": area_mm2,
-                "power_w": power_w,
-                "within_limits": bool(
-                    power_w <= card.power_limit_w and area_mm2 <= card.area_limit_mm2
+    evaluated: dict[int, dict[str, Any]] = {}
+
+    def probe_at(lanes: int) -> dict[str, Any]:
+        """The corner's figures at ``lanes``, and whether they clear the margin there."""
+        if lanes not in evaluated:
+            scaled = _scaled(cfg, replace(probe, overrides={"N": lanes}))
+            result = metrics_module.evaluate(scaled, variation=False)
+            macs = float(result["macs_per_symbol"]) * float(result["baud_ghz"]) * 1e9 / 1e12
+            efficiency = macs / float(result["power_w"]["total"])
+            evaluated[lanes] = {
+                "clears": bool(
+                    macs / reference["tops"] >= required
+                    and (
+                        efficiency / reference["tops_per_w"]
+                        if reference["tops_per_w"]
+                        else 0.0
+                    )
+                    >= required
                 ),
-                "search_limit": LANE_SEARCH_LIMIT,
-                "model": f"{MODEL_MARK} at the assumed {float(evaluated['baud_ghz']):.0f} GBd",
+                "scaled": scaled,
+                "report": result,
+                "macs": macs,
+                "efficiency": efficiency,
             }
-    return None
+        return evaluated[lanes]
+
+    # The widest bank decides whether any answer exists at all; below it the predicate is a
+    # step, so the first count that clears is a bisection away.
+    if not probe_at(LANE_SEARCH_LIMIT)["clears"]:
+        return None
+    low, high = 1, LANE_SEARCH_LIMIT
+    best = LANE_SEARCH_LIMIT
+    while low <= high:
+        middle = (low + high) // 2
+        if probe_at(middle)["clears"]:
+            best, high = middle, middle - 1
+        else:
+            low = middle + 1
+    found = probe_at(best)
+    area_mm2, _ = _die(found["scaled"])
+    power_w = float(found["report"]["power_w"]["total"])
+    return {
+        "lanes": best,
+        "tops_ratio": found["macs"] / reference["tops"],
+        "tops_per_w_ratio": (
+            found["efficiency"] / reference["tops_per_w"]
+            if reference["tops_per_w"]
+            else 0.0
+        ),
+        "area_mm2": area_mm2,
+        "power_w": power_w,
+        "within_limits": bool(
+            power_w <= card.power_limit_w and area_mm2 <= card.area_limit_mm2
+        ),
+        "search_limit": LANE_SEARCH_LIMIT,
+        "model": f"{MODEL_MARK} at the assumed {float(found['report']['baud_ghz']):.0f} GBd",
+    }
+
+
+def _sweep_target(
+    cfg: AcceleratorConfig,
+    option: ScaleOption,
+    required: float,
+    reference: dict[str, Any],
+    card: ThroughputCard,
+    range_: AssumptionRange,
+) -> dict[str, Any]:
+    """Every corner of the assumed range, and the bank that holds the margin at all of them.
+
+    The margin is a claim about a part, and the efficiency behind it rests on two terms the
+    card only assumes. The bank returned here is the one the hardest corner needs, which is
+    the one that holds the claim everywhere the card says those terms could sit; a bank that
+    clears the nominal guess alone is a claim about one estimate, not about the part.
+    """
+    corners: list[dict[str, Any]] = []
+    banks: list[dict[str, Any] | None] = []
+    for laser_wpe in range_.laser_wpe:
+        for trim_budget_mw in range_.trim_budget_mw:
+            bank = _lane_bank_for_margin(
+                replace(cfg, laser_wpe=laser_wpe, trim_budget_mw=trim_budget_mw),
+                option,
+                required,
+                reference,
+                card,
+            )
+            held = bank is not None and bank["within_limits"]
+            corners.append(
+                {
+                    "laser_wpe": laser_wpe,
+                    "trim_budget_mw": trim_budget_mw,
+                    "lanes": None if bank is None else bank["lanes"],
+                    "tops_ratio": None if bank is None else bank["tops_ratio"],
+                    "tops_per_w_ratio": None if bank is None else bank["tops_per_w_ratio"],
+                    "within_limits": bool(held),
+                }
+            )
+            banks.append(bank if held else None)
+    held_indexes = [index for index, bank in enumerate(banks) if bank is not None]
+    hardest_index = max(
+        held_indexes, key=lambda index: corners[index]["lanes"], default=None
+    )
+    easiest_index = min(
+        held_indexes, key=lambda index: corners[index]["lanes"], default=None
+    )
+    card_lanes = int(option.overrides["N"])
+    covered = [index for index in held_indexes if corners[index]["lanes"] <= card_lanes]
+    complete = len(held_indexes) == len(corners)
+    lane_bank = None
+    if complete and hardest_index is not None:
+        hardest = corners[hardest_index]
+        lane_bank = {
+            **banks[hardest_index],
+            "corner": {
+                "laser_wpe": hardest["laser_wpe"],
+                "trim_budget_mw": hardest["trim_budget_mw"],
+            },
+        }
+    nominal = next(
+        (
+            corner
+            for corner in corners
+            if corner["laser_wpe"] == float(cfg.laser_wpe)
+            and corner["trim_budget_mw"] == float(cfg.trim_budget_mw)
+        ),
+        None,
+    )
+    return {
+        "name": option.name,
+        "margin": option.margin,
+        "required_ratio": required,
+        "card_lanes": card_lanes,
+        "lanes_min": None if easiest_index is None else corners[easiest_index]["lanes"],
+        "lanes_max": None if hardest_index is None else corners[hardest_index]["lanes"],
+        "required_lanes": None if lane_bank is None else lane_bank["lanes"],
+        "lane_bank": lane_bank,
+        "easiest": None if easiest_index is None else corners[easiest_index],
+        "hardest": None if hardest_index is None else corners[hardest_index],
+        "nominal": nominal,
+        "covered_corners": len(covered),
+        "corner_count": len(corners),
+        "covers_every_corner": bool(corners and len(covered) == len(corners)),
+        "corners": corners,
+        "model": f"{MODEL_MARK} from metrics.evaluate at each corner, not a measurement",
+    }
 
 
 def _row(cfg: AcceleratorConfig, option: ScaleOption, baseline_tops: float) -> dict[str, Any]:
@@ -791,6 +972,107 @@ def report(
         reference_by_name[reference.name] = entry
         field_block["references"].append(entry)
 
+    # -- sweep: the margin held across the range of the unmeasured power terms ----------
+    # A margin over a measured part is only as good as the two numbers behind the efficiency:
+    # the laser wall-plug and the trimmer budget. Both are assumptions, so the card states a
+    # range for them and this reports the lane count every corner of that range needs. A
+    # target whose lead holds at the card's own guess and nowhere else is then visible here,
+    # beside the ratios it was claimed from.
+    sweep_block: dict[str, Any] = {
+        "source": card.assumptions.source if card.assumptions else "",
+        "laser_wpe": list(card.assumptions.laser_wpe) if card.assumptions else [],
+        "trim_budget_mw": list(card.assumptions.trim_budget_mw) if card.assumptions else [],
+        "targets": [],
+    }
+    sweep_problems: list[str] = []
+    sweep_by_name: dict[str, dict[str, Any]] = {}
+    margin_targets = [
+        option for option in card.options if option.lever == TARGET_LEVER and option.margin
+    ]
+    if margin_targets and card.assumptions is None:
+        sweep_problems.append(
+            f"{', '.join(option.name for option in margin_targets)} state a margin and the card "
+            "states no range for the assumptions behind the efficiency, so a lead that rests "
+            "on the laser wall-plug or the trimmer budget is not stated"
+        )
+    for option in margin_targets:
+        if card.assumptions is None or set(option.overrides) != {"N"}:
+            continue
+        reference = reference_by_name.get(option.reference or "")
+        if reference is None:
+            continue
+        required = 1.0 + option.margin
+        swept = _sweep_target(cfg, option, required, reference, card, card.assumptions)
+        sweep_block["targets"].append(swept)
+        sweep_by_name[option.name] = swept
+        unreachable = [
+            corner
+            for corner in swept["corners"]
+            if corner["lanes"] is None or not corner["within_limits"]
+        ]
+        for corner in unreachable[:1]:
+            need = (
+                f"needs {corner['lanes']} lanes"
+                if corner["lanes"] is not None
+                else f"no lane count up to {LANE_SEARCH_LIMIT} holds it"
+            )
+            sweep_problems.append(
+                f"{option.name} keeps its {option.margin:.0%} margin only at an assumed "
+                f"{corner['laser_wpe']:.0%} laser wall-plug and {corner['trim_budget_mw']:.1f} "
+                f"mW trim; at {corner['laser_wpe']:.0%} and {corner['trim_budget_mw']:.1f} mW "
+                f"it {need} inside the card's limits"
+            )
+        # The card's lane count has to hold the margin at every corner the card states, or the
+        # lead it claims is a lead at one guess of two numbers nobody has measured.
+        if swept["required_lanes"] is not None and swept["card_lanes"] < swept["required_lanes"]:
+            hard = swept["hardest"]
+            sweep_problems.append(
+                f"{option.name} carries {swept['card_lanes']} lanes and its "
+                f"{option.margin:.0%} margin needs {swept['required_lanes']} at "
+                f"{hard['laser_wpe']:.0%} laser wall-plug and {hard['trim_budget_mw']:.1f} mW "
+                f"trim, the hardest corner of the stated range; set N: {swept['required_lanes']}"
+            )
+    if (
+        card.assumptions is not None
+        and margin_targets
+        and not sweep_problems
+        and not sweep_block["targets"]
+        and all(set(option.overrides) == {"N"} for option in margin_targets)
+    ):
+        sweep_problems.append(
+            "the card states a margin but the sweep could not read a target option that moves "
+            "lanes and nothing else, so no lane count can be reported for it"
+        )
+    if sweep_problems:
+        sweep_detail = "; ".join(sweep_problems[:3])
+    elif not sweep_block["targets"]:
+        sweep_detail = (
+            "the card states no margin over a published part, so there is no lead to hold "
+            "across the assumptions"
+            if not margin_targets
+            else "the card's margin sits on an option that moves more than lanes, so there is "
+            "no lane count to search for; the field check names that option"
+        )
+    else:
+        parts = []
+        for swept in sweep_block["targets"]:
+            if swept["easiest"] is None or swept["hardest"] is None:
+                parts.append(f"{swept['name']} clears no corner of the stated range")
+                continue
+            easy, hard = swept["easiest"], swept["hardest"]
+            parts.append(
+                f"{swept['name']} keeps its {swept['margin']:.0%} margin from "
+                f"{easy['lanes']} lanes at {easy['laser_wpe']:.0%} wall-plug and "
+                f"{easy['trim_budget_mw']:.1f} mW trim to {hard['lanes']} lanes at "
+                f"{hard['laser_wpe']:.0%} and {hard['trim_budget_mw']:.1f} mW; the "
+                f"{swept['card_lanes']} lanes it carries hold it in "
+                f"{swept['covered_corners']} of {swept['corner_count']} corners, so it is "
+                f"the hardest corner ({hard['laser_wpe']:.0%} wall-plug and "
+                f"{hard['trim_budget_mw']:.1f} mW trim) that sets the bank"
+            )
+        sweep_detail = "; ".join(parts)
+    sweep_check = _check("sweep", not sweep_problems, sweep_detail)
+
     for option in card.options:
         if option.lever != TARGET_LEVER:
             continue
@@ -817,19 +1099,21 @@ def report(
         required = 1.0 + (option.margin or 0.0)
         clears_tops = tops_ratio >= required
         clears_efficiency = efficiency_ratio >= required
-        # The margin is a lead, and the lane count that buys it is the model's to find. Only
-        # a target that moves nothing but lanes is searchable: with another lever in the
-        # overrides, "the smallest lane count" would not describe the option being set.
+        # The margin is a lead, and the bank that holds it is the model's to find. That bank
+        # is the sweep's: it has to hold the margin at every corner of the assumed range, not
+        # at the nominal guess alone, so this check and the sweep read one number. Only a
+        # target that moves nothing but lanes is searchable; another lever means "the smallest
+        # lane count" does not describe the option being set.
         lane_bank = None
         if option.margin is not None:
-            if set(option.overrides) == {"N"}:
-                lane_bank = _lane_bank_for_margin(cfg, option, required, reference, card)
-            else:
+            if set(option.overrides) != {"N"}:
                 field_problems.append(
                     f"{option.name} states a margin and moves {sorted(option.overrides)}; the "
                     "model can only say which lane count clears that margin when lanes are "
                     "the only thing the option moves"
                 )
+            elif card.assumptions is not None:
+                lane_bank = sweep_by_name.get(option.name, {}).get("lane_bank")
         field_block["targets"].append(
             {
                 "name": option.name,
@@ -868,15 +1152,22 @@ def report(
         if lane_bank is not None and lane_bank["lanes"] != int(option.overrides["N"]):
             field_problems.append(
                 f"{option.name} sets N: {int(option.overrides['N'])} and the smallest lane bank "
-                f"that clears {reference['name']!r} by {option.margin:.0%} is "
-                f"{lane_bank['lanes']} lanes ({lane_bank['tops_ratio']:.2f}x throughput, "
-                f"{lane_bank['tops_per_w_ratio']:.2f}x efficiency); set N: {lane_bank['lanes']}"
+                f"that holds {reference['name']!r} by {option.margin:.0%} across the card's "
+                f"assumed range is {lane_bank['lanes']} lanes "
+                f"({lane_bank['tops_ratio']:.2f}x throughput, "
+                f"{lane_bank['tops_per_w_ratio']:.2f}x efficiency at its hardest corner); "
+                f"set N: {lane_bank['lanes']}"
             )
-        elif option.margin is not None and set(option.overrides) == {"N"} and lane_bank is None:
+        elif (
+            option.margin is not None
+            and card.assumptions is not None
+            and set(option.overrides) == {"N"}
+            and lane_bank is None
+        ):
             field_problems.append(
                 f"{option.name} states a {option.margin:.0%} margin over {reference['name']!r} "
-                f"and no lane count up to {LANE_SEARCH_LIMIT} clears it on both figures, so "
-                "lanes alone do not buy that lead"
+                f"and no lane count up to {LANE_SEARCH_LIMIT} holds it at every corner of the "
+                "card's assumed range, so lanes alone do not buy that lead there"
             )
         # A target is a claim about a part it intends to answer. With a margin stated, the
         # claim is the lead, so anything short of it on either figure fails. Without one, being
@@ -929,8 +1220,8 @@ def report(
                 )
             if target["lane_bank"] is not None:
                 line += (
-                    f", and {target['lane_bank']['lanes']} lanes is the smallest bank the "
-                    "model finds at that margin"
+                    f", and {target['lane_bank']['lanes']} lanes is the smallest bank that "
+                    "holds it at every corner of the card's assumed range"
                 )
             if target["counts"] != "mac":
                 line += (
@@ -963,6 +1254,7 @@ def report(
         best_check,
         mark_check,
         field_check,
+        sweep_check,
     ]
     failures = [check for check in checks if not check["passes"]]
     return {
@@ -991,6 +1283,7 @@ def report(
         "best": card.best,
         "best_row": best_row,
         "field": field_block,
+        "sweep": sweep_block,
         "options": rows,
         "checks": checks,
         "failures": failures,
