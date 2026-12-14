@@ -171,20 +171,32 @@ because it also protects Q, loss and the TFLN bond.
 ## 6. How the PTA compares with published accelerators
 
 **Read the PTA column as a model output.** Every figure in the row marked *this PTA* comes
-from `metrics.evaluate` on `configs/pta.yaml`, the same payload §1–§4 print, and no part of
-this chip exists. The rival rows are measured silicon unless the row says otherwise. The
-rows are also not like-for-like: the workload, the precision and the power boundary differ
-from one row to the next, and where an efficiency is the division of two published figures
-the row says so.
+from `metrics.evaluate` on `configs/pta.yaml`, the same payload §1–§4 print, and no part
+of this chip exists. They are model outputs at the assumed 25 GBd (§3), not measurements.
+The rival rows are measured silicon unless the row says otherwise. The rows are also not
+like-for-like: the workload, the precision and the power boundary differ from one row to
+the next, and where an efficiency is the division of two published figures the row says
+so.
 
 | Design | Throughput | Efficiency | Measured? | Ref |
 |---|---|---|---|---|
-| **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output** | — |
+| **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output at the assumed 25 GBd** | — |
+| **NVIDIA H100 SXM**, 80 GB HBM3 | 989 TFLOPS fp16 tensor, dense (1,979 with sparsity); 3.35 TB/s memory bandwidth | 1.4 TFLOPS/W (derived) | vendor spec, not measured here | [7] |
 | Lightmatter, four 128 × 128 cores | 65.5 TOPS | 0.82 TOPS/W (derived) | measured | [1] |
 | Lightelligence PACE, 64 × 64 | 8.19 TOPS | 2.38 TOPS/W with lasers | measured | [2] |
 | Taichi, 64 × 64 chiplets | — | 160 TOPS/W, on-chip | measured | [3] |
 | Xu et al., vector convolver | 11.3 TOPS vector, 3.8 matrix | — | measured | [4] |
 | Q.ANT NPU Gen 2 | 8 GOPS | — | **vendor spec, not measured** | [5] |
+
+**Against a GPU the gap is two gaps, not one.** The H100 SXM row states 989 TFLOPS of
+dense fp16 tensor math, 1,979 with structured sparsity, beside 3.35 TB/s of HBM3
+bandwidth [7]. The 2.4 TOPS here is about 400× below the first figure. The second has
+no counterpart: this build multiplies in light, its 4 × 4 weights sit in ring heaters,
+and no matrix is read from memory, so there is no memory bus to quote — the data path
+is the converter, 25 GS/s on each lane. Efficiency is closer than the throughput gap
+suggests: 0.92 TOPS/W against about 1.4 TFLOPS/W if the dense fp16 figure is divided
+by the 700 W TDP. Both are peak figures at an assumed or a stated clock, and neither
+is a measurement of either part.
 
 **Where the PTA is not behind.** Efficiency sits in the same band as the two measured
 systems: 0.92 TOPS/W against Lightmatter's 0.82 and PACE's 2.38, and both count their own
@@ -235,6 +247,9 @@ https://qant.com/photonic-computing
 [6] Zhang et al., "ROCKET: an RNS-based photonic accelerator for high-precision and
 energy-efficient DNN training", ICS '25, 1020–1033 (2025).
 https://doi.org/10.1145/3721145.3734529
+[7] NVIDIA, "NVIDIA H100 Tensor Core GPU" datasheet, H100 SXM column: 1,979
+TFLOPS fp16 tensor with sparsity (989.4 without), 3.35 TB/s, 80 GB HBM3, up to 700 W
+TDP. https://www.nvidia.com/en-us/data-center/h100
 
 ## Confirming the speed
 
