@@ -199,6 +199,90 @@ def test_a_baseline_that_drifts_from_metrics_json_fails():
     assert "tops" in _detail(drifted, "baseline")
 
 
+def _manifest(cfg, lanes=None, lines=None, height_um=None) -> dict:
+    """A layout manifest shaped like the build's: bounds from the envelope, ports per block."""
+    from pta import layout as layout_module
+
+    envelope = layout_module.die_envelope_um(cfg)
+    lanes = cfg.N if lanes is None else lanes
+    lines = len(cfg.wavelengths_um) if lines is None else lines
+    height = envelope["height_um"] if height_um is None else height_um
+    return {
+        "bounds_um": {"width": envelope["width_um"], "height": height},
+        "blocks": [
+            {
+                "kind": "freeform_core",
+                "ports": {f"IN_{index}": {} for index in range(lanes)}
+                | {f"OUT_{index}": {} for index in range(lanes)},
+            },
+            {
+                "kind": "wdm_mux",
+                "ports": {f"CH_IN_{index}": {} for index in range(lines)}
+                | {"BUS_OUT": {}},
+            },
+        ],
+    }
+
+
+def test_the_baseline_die_is_the_die_the_layout_drew():
+    """`configs/em_solve_plan.yaml` is held to the manifest, so this table must be too.
+
+    The plan's port patterns and this report's lane and line counts describe one chip only
+    if both read the same manifest. Without this check the area limit could be checked
+    against an envelope the drawing never agreed to, and the plan could order solves for a
+    core of a different width.
+    """
+    from pta import layout as layout_module
+
+    cfg = AcceleratorConfig()
+    envelope = layout_module.die_envelope_um(cfg)
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, _manifest(cfg)
+    )
+    assert payload["passes"], payload["failures"]
+    assert payload["floorplan"]["lanes"] == cfg.N
+    assert payload["floorplan"]["lines"] == len(cfg.wavelengths_um)
+    assert payload["floorplan"]["area_mm2"] == pytest.approx(
+        envelope["width_um"] * envelope["height_um"] / 1e6, rel=1e-9
+    )
+
+
+def test_a_die_the_layout_did_not_draw_fails_floorplan():
+    """A taller drawn die moves the area the card's limit is checked against."""
+    cfg = AcceleratorConfig()
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, _manifest(cfg, height_um=4000.0)
+    )
+    assert _failed(payload) == {"floorplan"}
+    assert "mm2" in _detail(payload, "floorplan")
+
+
+def test_a_lane_count_the_layout_does_not_draw_fails_floorplan():
+    """The plan counts its ports from the manifest; a card with another lane count drifts."""
+    cfg = AcceleratorConfig()
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, _manifest(cfg, lanes=cfg.N - 1)
+    )
+    assert _failed(payload) == {"floorplan"}
+    assert "lanes" in _detail(payload, "floorplan")
+
+
+def test_run_holds_the_baseline_to_the_manifest_it_finds(tmp_path):
+    """`pta all` has the manifest on disk, so the check reads the drawn die, not nothing."""
+    cfg = AcceleratorConfig(artifacts_dir=tmp_path / "artifacts")
+    cfg.path("layout").parent.mkdir(parents=True, exist_ok=True)
+    cfg.path("layout").write_text(json.dumps(_manifest(cfg)), encoding="utf-8")
+    first = throughput_module.run(cfg)
+    assert first.report["passes"], first.report["failures"]
+    assert first.report["floorplan"]["lanes"] == cfg.N
+    # A manifest whose die is not the one the model costs has to fail on its own.
+    cfg.path("layout").write_text(
+        json.dumps(_manifest(cfg, lanes=2)), encoding="utf-8"
+    )
+    second = throughput_module.run(cfg)
+    assert _failed(second.report) == {"floorplan"}
+
+
 def test_a_best_name_that_is_not_an_option_is_refused(tmp_path):
     """`best` points at an option; a name that is not one leaves the report with no best."""
     payload = _payload()

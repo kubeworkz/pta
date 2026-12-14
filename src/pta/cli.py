@@ -461,6 +461,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="build metrics the baseline is held to (default: metrics.json)",
     )
+    scale_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest the baseline die is held to (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -894,7 +899,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         try:
             scaled = throughput_module.run(
-                cfg, card_path=args.card, metrics_path=args.metrics
+                cfg,
+                card_path=args.card,
+                metrics_path=args.metrics,
+                manifest_path=args.manifest,
             )
         except throughput_module.ThroughputError as exc:
             print(f"pta: error: {exc}", file=sys.stderr)

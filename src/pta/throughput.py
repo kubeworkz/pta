@@ -10,6 +10,11 @@ the card against the numbers it just produced:
 
 * **baseline** — the option marked ``baseline`` is the build's own config, and its figures
   match ``metrics.json``, so the comparison column is the build and not a copy of it.
+* **floorplan** — the baseline row is the die the layout drew: when ``layout_manifest.json``
+  is there, its area, die count, lane count and line count have to match the manifest's
+  bounds and the ports of its core and mux blocks. ``em_solve_plan.yaml`` is held to those
+  same ports, so the two cards agree on the die they are talking about instead of each
+  carrying its own idea of the floorplan.
 * **levers** — every lever the card names (lanes, comb, baud, laser, modulator) has at
   least one option, so "we looked at the levers" is a list and not a claim.
 * **baud** — an option that runs above the build's assumed rate names what would have to
@@ -32,6 +37,7 @@ this chip exists and nothing here is measured.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -72,6 +78,14 @@ MODEL_FIGURES = (
 
 #: The words every row carries. The report is read by people who did not run the model.
 MODEL_MARK = "model output"
+
+#: The block kinds whose port count *is* the lane count and the line count. They are the
+#: kinds ``configs/em_solve_plan.yaml`` orders, so a rename shows up here as a failure
+#: rather than as a report that quietly stopped looking.
+CORE_KIND = "freeform_core"
+MUX_KIND = "wdm_mux"
+LANE_PORT_PATTERN = "IN_*"
+LINE_PORT_PATTERN = "CH_IN_*"
 
 
 class ThroughputError(ValueError):
@@ -253,6 +267,22 @@ def _scaled(cfg: AcceleratorConfig, option: ScaleOption) -> AcceleratorConfig:
         raise ThroughputError(f"option {option.name!r} cannot be applied: {exc}") from exc
 
 
+def _port_counts(manifest: dict[str, Any], kind: str, pattern: str) -> list[int]:
+    """How many ports of each ``kind`` block match ``pattern``: one count per block.
+
+    Every block of the kind is counted, not the first one found: the plan's patterns are
+    held to every block of their kind, so a drawing where two muxes have different channel
+    counts would make this report's single line count describe only one of them.
+    """
+    counts = []
+    for block in manifest.get("blocks") or []:
+        if not isinstance(block, dict) or str(block.get("kind", "")) != kind:
+            continue
+        ports = block.get("ports") or {}
+        counts.append(sum(1 for name in ports if fnmatch.fnmatchcase(str(name), pattern)))
+    return counts
+
+
 def _die(cfg: AcceleratorConfig) -> tuple[float, int]:
     """Drawn die area in mm2, and the dies a 200 mm wafer holds, from the floorplan.
 
@@ -302,12 +332,19 @@ def report(
     card: ThroughputCard,
     cfg: AcceleratorConfig,
     metrics: dict[str, Any] | None = None,
+    manifest: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate every option and hold the card to the numbers: baseline, levers, baud, limits, best, marks.
+    """Evaluate every option and hold the card to the numbers: baseline, floorplan, levers,
+    baud, limits, best, marks.
 
     ``metrics`` is the build's ``metrics.json`` payload when it is there. The baseline
     option is the build's own config, so its figures have to match that file: a baseline
     that drifts from the artifact would make every gain in the table wrong by the drift.
+
+    ``manifest`` is the build's ``layout_manifest.json`` when it is there, and it is the
+    one the EM plan reads. The baseline row is the build's own die, so its area and its
+    lane and line counts have to be the drawn ones, or this report and
+    ``configs/em_solve_plan.yaml`` would describe two different chips.
     """
     baseline = next(option for option in card.options if option.lever == "baseline")
     base_scaled = _scaled(cfg, baseline)
@@ -352,6 +389,95 @@ def report(
         f"{baseline_row['power_w']['total']:.2f} W, {base_area:.2f} mm2, {base_dies} dies, "
         f"{source}",
     )
+
+    # -- floorplan: the baseline row is the die the layout drew, ports included ---------
+    # `configs/em_solve_plan.yaml` is held to this same manifest, so the two cards share one
+    # die here or the lane count in the plan and the lane count in this table can differ.
+    floorplan: dict[str, Any] = {
+        "width_mm": None,
+        "height_mm": None,
+        "area_mm2": None,
+        "dies_per_200mm_wafer": None,
+        "lanes": None,
+        "lines": None,
+    }
+    floorplan_problems = []
+    if manifest is None:
+        floorplan_detail = (
+            "the layout manifest was not read, so the baseline die is the model's own "
+            f"{base_area:.2f} mm2 and {base_dies} dies and not a drawn die"
+        )
+    else:
+        bounds = manifest.get("bounds_um") or {}
+        drawn_width_um = drawn_height_um = None
+        if isinstance(bounds, dict):
+            try:
+                drawn_width_um = float(bounds["width"])
+                drawn_height_um = float(bounds["height"])
+            except (KeyError, TypeError, ValueError):
+                drawn_width_um = drawn_height_um = None
+        if drawn_width_um is None or drawn_height_um is None:
+            floorplan_problems.append(
+                "the layout manifest has no bounds_um width and height, so its die cannot "
+                "be compared with the baseline's"
+            )
+        else:
+            from . import layout as layout_module
+
+            width_mm = drawn_width_um / 1000.0
+            height_mm = drawn_height_um / 1000.0
+            area_mm2 = width_mm * height_mm
+            dies = layout_module.dies_per_wafer(width_mm, height_mm)
+            floorplan.update(
+                {
+                    "width_mm": width_mm,
+                    "height_mm": height_mm,
+                    "area_mm2": area_mm2,
+                    "dies_per_200mm_wafer": dies,
+                }
+            )
+            if abs(area_mm2 - base_area) > 1e-6 * max(1.0, area_mm2):
+                floorplan_problems.append(
+                    f"the layout drew {area_mm2:.4f} mm2 and the baseline row is "
+                    f"{base_area:.4f} mm2; the die envelope and the drawing disagree"
+                )
+            if dies != base_dies:
+                floorplan_problems.append(
+                    f"the layout's die holds {dies} per wafer and the baseline row says "
+                    f"{base_dies}"
+                )
+        for label, kind, pattern, ours in (
+            ("lanes", CORE_KIND, LANE_PORT_PATTERN, baseline_row["N"]),
+            ("lines", MUX_KIND, LINE_PORT_PATTERN, baseline_row["K"]),
+        ):
+            counts = _port_counts(manifest, kind, pattern)
+            if not counts:
+                floorplan_problems.append(
+                    f"the layout manifest has no {kind} block, so its {label} cannot be "
+                    f"counted against the baseline row's {int(ours)}"
+                )
+            elif len(set(counts)) > 1:
+                floorplan_problems.append(
+                    f"the layout's {kind} blocks disagree on {label}: {sorted(set(counts))}, "
+                    f"so one number cannot stand for the drawing"
+                )
+            else:
+                floorplan[label] = counts[0]
+                if counts[0] != int(ours):
+                    floorplan_problems.append(
+                        f"the layout draws {counts[0]} {label} on its {kind} block and the "
+                        f"baseline row has {int(ours)}; the card and the drawing disagree"
+                    )
+        if floorplan_problems:
+            floorplan_detail = "; ".join(floorplan_problems[:3])
+        else:
+            floorplan_detail = (
+                f"the baseline die is the layout's own: {floorplan['width_mm']:.2f} x "
+                f"{floorplan['height_mm']:.2f} mm, {floorplan['area_mm2']:.2f} mm2, "
+                f"{floorplan['dies_per_200mm_wafer']} dies, with "
+                f"{floorplan['lanes']} lane(s) and {floorplan['lines']} line(s) drawn"
+            )
+    floorplan_check = _check("floorplan", not floorplan_problems, floorplan_detail)
 
     # -- levers: every lever the card names has an option -----------------------------
     covered = {option.lever for option in card.options}
@@ -456,7 +582,15 @@ def report(
         else f"all {len(rows)} row(s) name their baud rate and say '{MODEL_MARK}'",
     )
 
-    checks = [baseline_check, lever_check, baud_check, limit_check, best_check, mark_check]
+    checks = [
+        baseline_check,
+        floorplan_check,
+        lever_check,
+        baud_check,
+        limit_check,
+        best_check,
+        mark_check,
+    ]
     failures = [check for check in checks if not check["passes"]]
     return {
         "card": card.name,
@@ -474,6 +608,7 @@ def report(
             "area_mm2": base_area,
             "dies_per_200mm_wafer": base_dies,
         },
+        "floorplan": floorplan,
         "counts": {
             "options": len(rows),
             "levers": len(LEVERS),
@@ -519,19 +654,23 @@ def run(
     card_path: str | Path | None = None,
     metrics_path: str | Path | None = None,
     metrics: dict[str, Any] | None = None,
+    manifest_path: str | Path | None = None,
 ) -> ThroughputResult:
     """Evaluate the card's options and check them, writing ``throughput_report.json``.
 
     ``metrics`` is the payload the pipeline has just computed. Without it the build's
     ``metrics.json`` is read when it is there, so `pta throughput` on its own still holds
     the baseline to the artifact rather than to a fresh evaluation of the same config.
+    The layout manifest is read the same way, and it is the manifest `pta em-plan` reads.
     """
     card = load_card(card_path)
     payload = metrics
     if payload is None:
         metrics_file = Path(metrics_path) if metrics_path is not None else cfg.path("metrics")
         payload = _load_json(metrics_file) if metrics_file.is_file() else None
-    result = report(card, cfg, payload)
+    manifest_file = Path(manifest_path) if manifest_path is not None else cfg.path("layout")
+    manifest = _load_json(manifest_file) if manifest_file.is_file() else None
+    result = report(card, cfg, payload, manifest)
     return ThroughputResult(report=result, report_path=_write(result, cfg.path("scaling")))
 
 

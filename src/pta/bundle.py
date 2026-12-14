@@ -85,9 +85,11 @@ power near 1 and weak backward/reflection power; the full checklist is in
    area and dies per 200 mm wafer. It is held to the report's own checks: the
    baseline row against the build's metrics, every lever covered by an option,
    every option above the assumed rate naming what has to be measured first,
-   every figure marked as a model output at its rate, and the best option inside
-   the card's power and area limits. Its numbers are ours (`status: local`); a
-   foundry's requirements replace `configs/throughput_options.yaml`.
+   every figure marked as a model output at its rate, the baseline die and its lane and
+   line counts against `layout_manifest.json` (the manifest `em_solve_plan.yaml` is held
+   to), and the best option inside the card's power and area limits. Its numbers are
+   ours (`status: local`); a foundry's requirements replace
+   `configs/throughput_options.yaml`.
 
 ## Sign-off checklist
 
