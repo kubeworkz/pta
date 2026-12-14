@@ -52,7 +52,9 @@ limits:
 # this build would be compared with, quoted as `docs/gpu-pta-integration.md` sect. 6 states
 # them. `tops_per_w` may be quoted or derived from `power_w`; when a reference gives both,
 # `pta throughput` checks the division agrees, so a copied ratio cannot drift from its own
-# watts. `counts` says what the published figure counts: `mac` if one operation is a
+# watts. A reference may state only one of the two: sect. 6's rival rows do not all give a
+# throughput and an efficiency, and an entry that states neither is refused. `counts` says
+# what the published figure counts: `mac` if one operation is a
 # multiply-accumulate, `flop` if it counts the multiply and the add separately, which is
 # twice ours. A `flop` reference is halved before any ratio, and the report says so.
 # These are the only numbers the card carries, and they are someone else's: the model's
@@ -93,6 +95,24 @@ field:
         dense fp16 tensor figure, vendor spec, not measured here; sect. 6 quotes it in
         TFLOPS, where a multiply and an add count as two operations, and the sparsity
         figure beside it is the doubled one
+    - name: taichi
+      counts: mac
+      tops_per_w: 160.0
+      note: >-
+        64 x 64 chiplets, measured, on-chip; the paper's other figure is area efficiency,
+        879 TMAC/s/mm2 rather than a throughput, so this entry states no Tops
+    - name: xu
+      counts: mac
+      tops: 11.3
+      note: >-
+        vector convolver, measured: 11.3 TOPS for the vector and 3.8 for the matrix, and
+        sect. 6 quotes the vector figure here
+    - name: qant
+      counts: mac
+      tops: 0.008
+      note: >-
+        8 GOPS from the vendor's product page, not measured; 0.008 TOPS is the same
+        figure in the unit this card counts in
 
 # `assumptions` is the range the two unmeasured power terms are swept over: the laser
 # wall-plug efficiency and the trimmer budget per heater. The energy model charges both, and

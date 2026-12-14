@@ -1674,6 +1674,102 @@ def test_the_section_6_gpu_league_paragraph_is_the_one_the_report_prints(cfg):
     assert field["over_area_mm2"] > 0.0
     assert field["over_power_w"] == 0.0, "the GPU row is over the area limit, not the power one"
 
+#: §6's rival rows and the card's reference for each: the row's label, the unit its
+#: throughput cell prints the published figure in, and the words its efficiency cell uses.
+#: ``None`` is a cell the row leaves empty because the part states no such figure.
+_RIVAL_ROWS = (
+    ("h100", "**NVIDIA H100 SXM**", "{tops:,.0f} TFLOPS", "{efficiency:.1f} TFLOPS/W (derived)"),
+    ("lightmatter", "Lightmatter, four", "{tops:.1f} TOPS", "{efficiency:.2f} TOPS/W (derived)"),
+    ("pace", "Lightelligence PACE", "{tops:.2f} TOPS", "{efficiency:.2f} TOPS/W with lasers"),
+    ("taichi", "Taichi, 64", None, "{efficiency:.0f} TOPS/W, on-chip"),
+    ("xu", "Xu et al., vector", "{tops:.1f} TOPS", None),
+    ("qant", "Q.ANT NPU Gen 2", "{gops:.0f} GOPS", None),
+)
+
+
+def test_the_section_6_rival_rows_are_the_field_references_the_card_quotes(cfg):
+    """Every rival row states the card's reference for that part, in the unit the row uses.
+
+    The rival rows were the last figures in §6 with no guard: a typo in 65.5 TOPS, or a
+    reference changed in the card, left the table and the card telling a reader two
+    different things with nothing failing. Each row is joined to its reference by name
+    here, and both figure cells are formatted from the card the same way the doc writes
+    them, so a moved published figure fails beside the row that quotes it. The efficiency
+    of a part that gives watts is the division the report makes, not a second number.
+
+    The two ratios §6 draws from those parts follow the same way: the multipliers against
+    the golden build are computed from the card's throughputs and the model's own MAC rate,
+    and the efficiency comparison is the card's two efficiencies side by side.
+    """
+    section = doc_section(_SECTION_6, DOC)
+    rows = _table(section, "Design")
+    rivals = [row for row in rows if not row[0].startswith("**This PTA**")]
+    assert len(rivals) == len(_RIVAL_ROWS), (
+        f"§6 has {len(rivals)} rival rows, and the guard names {len(_RIVAL_ROWS)}"
+    )
+
+    references = {reference.name: reference for reference in throughput.load_card().references}
+    assert set(references) == {name for name, _, _, _ in _RIVAL_ROWS}, (
+        "the card quotes a reference §6's rival rows do not show, or the other way round"
+    )
+
+    for name, label, throughput_format, efficiency_format in _RIVAL_ROWS:
+        row = next((entry for entry in rivals if entry[0].startswith(label)), None)
+        assert row is not None, f"§6 has no rival row starting with {label!r}"
+        reference = references[name]
+        # The part's efficiency as the report reads it: the stated ratio, or the division
+        # of its throughput by its watts. None is a reference that states neither.
+        efficiency = (
+            reference.tops_per_w
+            if reference.tops_per_w is not None
+            else (
+                reference.tops / reference.power_w if reference.power_w else None
+            )
+        )
+
+        if throughput_format is None:
+            assert row[1] == "—", (
+                f"§6's {name} row states a throughput, and its reference states none: {row[1]!r}"
+            )
+        else:
+            stated = throughput_format.format(
+                tops=reference.tops,
+                gops=reference.tops * 1000.0 if reference.tops is not None else None,
+            )
+            assert stated in row[1], (
+                f"§6's {name} row does not state the card's {stated!r}: {row[1]!r}"
+            )
+
+        if efficiency_format is None:
+            assert row[2] == "—", (
+                f"§6's {name} row states an efficiency, and its reference states none: "
+                f"{row[2]!r}"
+            )
+        else:
+            stated = efficiency_format.format(efficiency=efficiency)
+            assert stated in row[2], (
+                f"§6's {name} row does not state the card's {stated!r}: {row[2]!r}"
+            )
+
+    # The ratios beside the table, from the same two references.
+    report = metrics.evaluate(cfg, variation=False)
+    macs = report["macs_per_symbol"] * report["baud_ghz"] / 1e3
+    lightmatter, pace = references["lightmatter"], references["pace"]
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    multipliers = (
+        f"{lightmatter.tops / macs:.0f}× below Lightmatter's {lightmatter.tops:.1f} and "
+        f"{pace.tops / macs:.1f}× below PACE's {pace.tops:.2f}"
+    )
+    assert multipliers in prose, (
+        f"§6 does not state the multipliers its references give: {multipliers}"
+    )
+    band = (
+        f"{report['tops_per_w']:.2f} TOPS/W against Lightmatter's "
+        f"{lightmatter.tops / lightmatter.power_w:.2f} and PACE's {pace.tops_per_w:.2f}"
+    )
+    assert band in prose, f"§6 does not state the efficiency band its references give: {band}"
+
+
 def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):
     """§4 accepts on ``thermal.headroom_derated``, and §2 states every figure at ``baud_ghz``.
 

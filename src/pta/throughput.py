@@ -148,7 +148,8 @@ class FieldReference:
     """A published part a target option is held against, quoted from its source."""
 
     name: str
-    tops: float
+    #: None when the reference states only an efficiency, as sect. 6's Taichi row does.
+    tops: float | None
     power_w: float | None
     tops_per_w: float | None
     counts: str
@@ -234,15 +235,16 @@ def load_card(path: str | Path | None = None) -> ThroughputCard:
                 )
             power_w = entry.get("power_w")
             tops_per_w = entry.get("tops_per_w")
-            if power_w is None and tops_per_w is None:
+            tops = entry.get("tops")
+            if tops is None and power_w is None and tops_per_w is None:
                 raise ThroughputError(
-                    f"{where} states neither power_w nor tops_per_w; one of them is how "
-                    "the efficiency is read"
+                    f"{where} states none of tops, power_w or tops_per_w; a reference "
+                    "is one of sect. 6's figures, so it has to carry the one it quotes"
                 )
             references.append(
                 FieldReference(
                     name=name,
-                    tops=_number(entry, "tops", where),
+                    tops=None if tops is None else _number(entry, "tops", where),
                     power_w=None if power_w is None else _number(entry, "power_w", where),
                     tops_per_w=(
                         None if tops_per_w is None else _number(entry, "tops_per_w", where)
@@ -962,7 +964,11 @@ def report(
     field_problems: list[str] = []
     reference_by_name: dict[str, dict[str, Any]] = {}
     for reference in card.references:
-        derived = reference.tops / reference.power_w if reference.power_w else None
+        derived = (
+            reference.tops / reference.power_w
+            if reference.tops is not None and reference.power_w
+            else None
+        )
         stated = reference.tops_per_w
         if derived is not None and stated is not None:
             if abs(derived - stated) > 1e-2 * stated:
@@ -978,7 +984,7 @@ def report(
             "counts": reference.counts,
             "counts_per_mac": per_mac,
             "tops_published": reference.tops,
-            "tops": reference.tops / per_mac,
+            "tops": None if reference.tops is None else reference.tops / per_mac,
             "power_w": reference.power_w,
             "tops_per_w_published": published_efficiency,
             "tops_per_w": published_efficiency / per_mac,
@@ -1103,6 +1109,13 @@ def report(
         # Both sides in MACs: ours through `tops_mac`, the reference through `counts`.
         ours_tops = row["tops_mac"]
         ours_efficiency = ours_tops / row["power_w"]["total"]
+        if reference["tops"] is None:
+            field_problems.append(
+                f"{option.name} names {reference['name']!r}, which states no "
+                "throughput; a target is measured against a count, so its reference "
+                "has to carry one"
+            )
+            continue
         tops_ratio = ours_tops / reference["tops"]
         efficiency_ratio = (
             ours_efficiency / reference["tops_per_w"] if reference["tops_per_w"] else 0.0
