@@ -919,7 +919,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         for check in scaled.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
-            print(f"    {mark} {check['check']:<8} {check['detail']}")
+            # 10 is the widest check name ('floorplan'): a narrower field pushes that row's
+            # detail right and breaks the column the others line up on.
+            print(f"    {mark} {check['check']:<10} {check['detail']}")
         return 0
 
     if args.command == "submission":
