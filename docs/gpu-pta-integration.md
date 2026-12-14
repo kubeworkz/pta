@@ -234,6 +234,29 @@ on the multiply the optics do for free [6]. Our 0.92 TOPS/W does carry a convert
 — 2 pJ per symbol, split 0.8 pJ DAC and 1.2 pJ ADC — and the trim heaters' 2.5 mW each, so
 it is not an optics-only figure. It is still a model's boundary, not a measured one.
 
+**The range behind the margin.** The efficiency column above is also the one that rests on
+two terms nobody has measured: the laser's wall-plug efficiency and the trim budget per
+heater. `configs/throughput_options.yaml` states a range for both, in an assumptions block
+of its own — `laser_wpe` from 10 % to 40 %, `trim_budget_mw` from 1.0 mW to 5.0 mW, with
+the model's own 20 % and 2.5 mW between them, and nine corners over the two. Where the
+ends come from is written there too, in the block's own `source` line: they are a local
+placeholder. A 10 % laser is a poor one and 40 % is a good one; 1 mW of trim per heater is
+a lean one and 5 mW is a thirsty one; the range has to bracket the 20 % and 2.5 mW that
+`configs/pta.yaml` carries as the nominal guess. No paper, foundry or bench sets either
+end, which is why the block is marked local, and the range is a bound on the guesses
+rather than on the part.
+
+That range is what the card's compatible target is held to. It states a margin of 10 % over
+PACE on both figures, and the sweep check evaluates every corner of the range and reports
+the lane count each one needs to hold that margin. The counts run from 18 lanes at 40 %
+wall-plug and 1.0 mW of trim to 35 at 10 % and 5.0 mW, and the card carries 35: the worst
+corner's count, so the lead is claimed of the part across the range rather than of one
+guess of those two terms. At that bank the model gives 184 TOPS at 8.0 TOPS/W, 11.2×
+PACE's throughput and 1.7× its efficiency on one operation per MAC. The margin therefore
+has a written basis, and the build fails when the card's lane count does not hold it at
+every corner. What neither has is a measured one: the two terms stay unmeasured until the
+bench in the next section reports a wall-plug efficiency and a trim power at temperature.
+
 **The gap none of these numbers closes.** No rival row here states its throughput at an
 *assumed* rate with modulator bandwidth, skew and converter resolution still TBD. Ours does,
 and §3 says why: 2.4 TOPS is what the model gives at 25 GBd if that rate holds. A
