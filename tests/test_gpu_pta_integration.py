@@ -11,6 +11,10 @@ tables are one ``metrics.pareto_sweep`` run away from the numbers, §3's CPO par
 same figures again, so each table row and each quoted prose figure is rebuilt here from the
 model and compared with the document's own cell.
 
+§6's power-range paragraphs are the written basis for the throughput card's margin, so they
+are rebuilt the same way from ``throughput.report``: the swept range, the corner count, the
+lane count each end needs and the figures the field entry prints.
+
 The 10 mm row of §3's electrode table is the point of that table that nothing asserted
 before: the 5 mm row is the golden build and the 20 mm row is pinned by the artifact tests in
 ``test_metrics.py``, so the middle length could drift without any test noticing.
@@ -36,7 +40,7 @@ from conftest import (
     COMPACT_MODEL, DOCS, ROOT, backticked, doc_section, layout_manifest,
     module_source,
 )
-from pta import bundle, cli, cpo, drc, layout, metrics, variation, verify, weights
+from pta import bundle, cli, cpo, drc, layout, metrics, throughput, variation, verify, weights
 from pta.config import ARTIFACTS
 
 DOC = DOCS / "gpu-pta-integration.md"
@@ -56,6 +60,7 @@ _SECTION_2 = "## 2. What the two interfaces currently cost"
 _SECTION_3 = "## 3. Three ways to hook them up"
 _SECTION_4 = "## 4. Can the PTA sit on top of a hot GPU"
 _SECTION_5 = "## 5. What to change in the repo next"
+_SECTION_6 = "## 6. How the PTA compares with published accelerators"
 
 #: §3's length axis, in the order the table lists it: the golden build, the untested middle,
 #: and the CMOS-swingable end.
@@ -1426,6 +1431,79 @@ def test_the_bench_section_still_names_the_fields_its_rows_read():
             "model's own fields, and a citation that lost its backticks is a claim this guard "
             "would stop checking"
         )
+
+
+#: The number words the power-range paragraph may use for its corner count.
+_CORNER_WORDS = {4: "four", 6: "six", 9: "nine", 12: "twelve"}
+
+
+def _compatible_parts(cfg):
+    """The sweep and field entries §6's power-range paragraphs are written against."""
+    report = throughput.report(throughput.load_card(), cfg)
+    sweep = next(
+        entry for entry in report["sweep"]["targets"] if entry["name"] == "compatible"
+    )
+    field = next(
+        entry for entry in report["field"]["targets"] if entry["name"] == "compatible"
+    )
+    return report["sweep"], sweep, field
+
+
+def test_the_section_6_power_range_is_the_one_the_sweep_runs(cfg):
+    """§6 states the assumed range, its ends and the lane counts; the sweep prints all three.
+
+    The paragraph is the written basis for the margin, so a range moved in the card has to
+    move here too. Every figure is formatted from the report and looked for as that string:
+    a doc that keeps the old range fails beside the range that produced it.
+    """
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    sweep, target, _ = _compatible_parts(cfg)
+    wall_plug = sweep["laser_wpe"]
+    trim = sweep["trim_budget_mw"]
+
+    # The two axes, as ends a reader can check against the block.
+    wall_plug_ends = (
+        f"`laser_wpe` from {min(wall_plug) * 100:.0f} % to {max(wall_plug) * 100:.0f} %"
+    )
+    trim_ends = f"`trim_budget_mw` from {min(trim):.1f} mW to {max(trim):.1f} mW"
+    assert wall_plug_ends in prose, (
+        f"§6 does not state the swept wall-plug range: {wall_plug_ends}"
+    )
+    assert trim_ends in prose, f"§6 does not state the swept trim range: {trim_ends}"
+
+    # Every corner of the two, which is what the sweep evaluates.
+    corners = len(wall_plug) * len(trim)
+    assert target["corner_count"] == corners
+    counted = f"{_CORNER_WORDS.get(corners, corners)} corners"
+    assert counted in prose, f"§6 does not count the corners the sweep runs: {counted}"
+
+    # The bank each end needs, and the one the card carries: the hardest corner's count.
+    easiest, hardest = target["easiest"], target["hardest"]
+    lane_run = (
+        f"from {target['lanes_min']} lanes at {easiest['laser_wpe'] * 100:.0f} %"
+        f" wall-plug and {easiest['trim_budget_mw']:.1f} mW of trim"
+        f" to {target['lanes_max']} at {hardest['laser_wpe'] * 100:.0f} %"
+        f" and {hardest['trim_budget_mw']:.1f} mW"
+    )
+    assert lane_run in prose, f"§6 does not state the lane counts the corners need: {lane_run}"
+    carried = f"the card carries {target['card_lanes']}"
+    assert carried in prose, f"§6 does not state the bank the card carries: {carried}"
+    assert target["card_lanes"] == target["required_lanes"] == target["lanes_max"]
+
+
+def test_the_section_6_ratios_are_the_ones_the_report_prints(cfg):
+    """The margin and the three figures beside it, held to the field entry they come from."""
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    _, _, field = _compatible_parts(cfg)
+
+    margin = f"a margin of {field['margin'] * 100:.0f} % over"
+    tops = f"{round(field['tops'])} TOPS"
+    efficiency = f"{field['tops_per_w']:.1f} TOPS/W"
+    # The ratios are on the shared basis the field entry states, so they are its numbers.
+    throughput_ratio = f"{field['tops_ratio']:.1f}×"
+    efficiency_ratio = f"{field['tops_per_w_ratio']:.1f}×"
+    for stated in (margin, tops, efficiency, throughput_ratio, efficiency_ratio):
+        assert stated in prose, f"§6 states {stated!r}, which the field entry does not give"
 
 
 def test_every_field_the_writeup_cites_is_one_the_model_carries(cfg):
