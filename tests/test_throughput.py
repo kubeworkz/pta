@@ -300,6 +300,36 @@ def test_run_holds_the_baseline_to_the_manifest_it_finds(tmp_path):
     assert _failed(second.report) == {"floorplan"}
 
 
+def test_run_reads_the_three_drc_reports_before_marking_a_bank_drawn(tmp_path):
+    """run() loads core DRC, deck DRC and deck LVS; the bank is drawn only if all pass."""
+    cfg = AcceleratorConfig(artifacts_dir=tmp_path / "artifacts")
+    cfg.path("layout").parent.mkdir(parents=True, exist_ok=True)
+    manifest = _manifest(cfg)
+    manifest["drc"] = {"passes": True}
+    cfg.path("layout").write_text(json.dumps(manifest), encoding="utf-8")
+    reports = ("drc_core", "deck_drc", "deck_lvs")
+    for artifact in reports:
+        cfg.path(artifact).write_text(json.dumps({"passes": True}), encoding="utf-8")
+
+    passed = throughput_module.run(cfg)
+    assert passed.report["passes"], passed.report["failures"]
+    baseline = next(
+        entry for entry in passed.report["build"]["options"] if entry["name"] == "baseline"
+    )
+    assert baseline["drawn"] is True
+
+    for failing in reports:
+        for artifact in reports:
+            cfg.path(artifact).write_text(
+                json.dumps({"passes": artifact == failing}), encoding="utf-8"
+            )
+        failed = throughput_module.run(cfg)
+        baseline = next(
+            entry for entry in failed.report["build"]["options"] if entry["name"] == "baseline"
+        )
+        assert baseline["drawn"] is False
+
+
 def test_the_build_check_names_what_an_undrawn_target_bank_needs():
     """A target bank the layout did not draw is arithmetic, and the report says what is missing.
 
