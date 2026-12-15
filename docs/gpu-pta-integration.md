@@ -280,7 +280,9 @@ mux bank, lane fan-in, pads and routes; core DRC with `drc.check_gds` on the fre
 rules at `drc_freeform_um`, opening test included; chip DRC with `drc.check_gds` on the
 waveguide rules, shorts and connectivity, then the electrical deck's DRC and LVS; and
 a `layout_manifest.json` with the bank's lane ports and the build's line ports, which
-the floorplan check and `configs/em_solve_plan.yaml` read.
+the floorplan check and `configs/em_solve_plan.yaml` read. The 31 lanes also span
+120 µm at the 4 µm `port_pitch` and `design_ly` is 20 µm, so the region would have to
+grow before the core can take them.
 
 **The GPU target, and the die it costs.** The card's third target answers the fastest row
 in the table rather than the measured photonic field: 40 lanes on 8 lines at 40 GBd, which

@@ -21,6 +21,10 @@ the card against the numbers it just produced:
   stages it would need first: a core solve and `pta import-em`, a `layout.build_chip`
   run, core DRC on the `freeform` rules, chip DRC with the deck's electrical checks,
   and a manifest carrying the bank's ports.
+* **ports** — a bank's lane ports are placed at `port_pitch`, so a bank wider than
+  `design_ly`/`port_pitch` + 1 does not fit the region the core is solved in. The check
+  states the span each target bank needs against the config's `design_ly`, and fails a
+  drawing whose own port row cannot fit the region it claims.
 * **levers** — every lever the card names (lanes, comb, baud, laser, modulator) has at
   least one option, so "we looked at the levers" is a list and not a claim.
 * **baud** — an option that runs above the build's assumed rate names what would have to
@@ -959,6 +963,59 @@ def report(
         )
     build_check = _check("build", not build_problems, build_detail)
 
+    # -- ports: does a bank's port row fit the region the core is solved in? -----------
+    # Throughput rises as the square of the lane count without asking whether that many
+    # ports fit: the ports sit at `port_pitch`, so a bank needs a region at least
+    # (lanes - 1) * `port_pitch` tall. The drawn build's four lanes fit the 20 um region;
+    # a 31-lane bank does not, and its numbers describe a solve the config cannot host
+    # until the region grows. This check states the span for every target bank and fails a
+    # drawing whose own port row cannot fit the region it claims.
+    ports: dict[str, Any] = {
+        "port_pitch_um": float(cfg.port_pitch),
+        "design_ly_um": float(cfg.design_ly),
+        "targets": [],
+    }
+    ports_problems: list[str] = []
+    for entry in build["targets"]:
+        span_um = (entry["lanes"] - 1) * float(cfg.port_pitch)
+        fits = span_um <= float(cfg.design_ly)
+        ports["targets"].append(
+            {
+                "name": entry["name"],
+                "lanes": entry["lanes"],
+                "lines": entry["lines"],
+                "span_um": span_um,
+                "design_ly_um": float(cfg.design_ly),
+                "fits": fits,
+                "drawn": entry["drawn"],
+            }
+        )
+        if not fits and entry["drawn"]:
+            ports_problems.append(
+                f"the layout draws {entry['lanes']} lanes whose port row spans {span_um:g} "
+                f"um against the {float(cfg.design_ly):g} um design_ly; that drawing cannot "
+                "hold the row it claims"
+            )
+    wide = [entry for entry in ports["targets"] if not entry["fits"]]
+    if ports_problems:
+        ports_detail = "; ".join(ports_problems[:3])
+    elif not wide:
+        ports_detail = (
+            f"every target bank's port row fits the {float(cfg.design_ly):g} um design_ly at "
+            f"the {float(cfg.port_pitch):g} um port pitch"
+        )
+    else:
+        banks = "; ".join(
+            f"{entry['name']}'s {entry['lanes']} lanes span {entry['span_um']:g} um"
+            for entry in wide
+        )
+        ports_detail = (
+            f"{banks} at the {float(cfg.port_pitch):g} um port pitch against the "
+            f"{float(cfg.design_ly):g} um design_ly, so the region would have to grow before "
+            "those banks are drawn"
+        )
+    ports_check = _check("ports", not ports_problems, ports_detail)
+
 
     # -- levers: every lever the card names has an option -----------------------------
     covered = {option.lever for option in card.options}
@@ -1397,6 +1454,7 @@ def report(
         baseline_check,
         floorplan_check,
         build_check,
+        ports_check,
         lever_check,
         baud_check,
         limit_check,
@@ -1424,6 +1482,7 @@ def report(
         },
         "floorplan": floorplan,
         "build": build,
+        "ports": ports,
         "counts": {
             "options": len(rows),
             "levers": len(LEVERS),

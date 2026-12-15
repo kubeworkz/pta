@@ -790,3 +790,31 @@ def test_run_writes_the_report_and_holds_it_to_the_artifact(tmp_path):
     cfg.path("metrics").write_text(json.dumps(first.report["baseline"]), encoding="utf-8")
     second = throughput_module.run(cfg)
     assert second.report["passes"], second.report["failures"]
+def test_the_ports_check_names_the_region_a_target_bank_would_need():
+    """Lanes sit at `port_pitch`, so a bank wider than the region cannot be drawn.
+
+    The lightmatter target's 31 lanes span 120 um at the 4 um port pitch against a 20 um
+    design_ly, so the region would have to grow before the core takes them. The check
+    states that span for every target bank and fails a drawing whose own port row cannot
+    fit.
+    """
+    payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
+    check = next(entry for entry in payload["checks"] if entry["check"] == "ports")
+    assert check["passes"] is True
+    assert "lightmatter_target's 31 lanes span 120 um" in check["detail"]
+    assert "would have to grow" in check["detail"]
+
+    target = next(
+        entry for entry in payload["ports"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert target["span_um"] == pytest.approx(120.0)
+    assert target["design_ly_um"] == pytest.approx(20.0)
+    assert target["fits"] is False
+
+    # A manifest that claims the 31-lane bank for a 20 um region cannot hold its port row.
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    assert "ports" in _failed(payload)
+    assert "cannot hold the row it claims" in _detail(payload, "ports")
