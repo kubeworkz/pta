@@ -15,12 +15,14 @@ the card against the numbers it just produced:
   bounds and the ports of its core and mux blocks. ``em_solve_plan.yaml`` is held to those
   same ports, so the two cards agree on the die they are talking about instead of each
   carrying its own idea of the floorplan.
-* **build** — a target option's lane bank counts as a die only when the layout
-  manifest draws that many lane and line ports and its chip DRC passed. A bank the
-  drawing has not grown to is the floorplan's arithmetic, and the report names the
-  stages it would need first: a core solve and `pta import-em`, a `layout.build_chip`
-  run, core DRC on the `freeform` rules, chip DRC with the deck's electrical checks,
-  and a manifest carrying the bank's ports.
+* **build** — an option's lane bank counts as a die only when the layout manifest
+  draws that many lane and line ports and its chip DRC passed. Every option on the
+  card says whether the drawing is its bank, targets and non-target options alike.
+  A bank the drawing has not grown to is the floorplan's arithmetic, and the report
+  names the stages it would need first: a core solve and `pta import-em`, a
+  `layout.build_chip` run, core DRC on the `freeform` rules, chip DRC with the
+  deck's electrical checks, a manifest carrying the bank's ports. Each stage states
+  the line it is accepted on and the source that decides it.
 * **ports** — a bank's lane ports are placed at `port_pitch`, so a bank wider than
   `design_ly`/`port_pitch` + 1 does not fit the region the core is solved in. The check
   states the span each target bank needs against the config's `design_ly`, and fails a
@@ -970,11 +972,10 @@ def report(
             for name, needs, acceptance in BUILD_STEPS
         ],
         "targets": [],
+        "options": [],
     }
     build_problems: list[str] = []
     for option in card.options:
-        if option.lever != TARGET_LEVER:
-            continue
         row = by_name[option.name]
         lanes, lines = int(row["N"]), int(row["K"])
         drawn = bool(
@@ -983,13 +984,29 @@ def report(
             and floorplan["lines"] == lines
             and (manifest.get("drc") or {}).get("passes") is True
         )
+        steps = [] if drawn else [name for name, _, _ in BUILD_STEPS]
+        # Every option says whether the layout draws its bank, not only the targets: a
+        # non-target option that moves the lane count is `die_envelope_um` arithmetic too
+        # until the drawing has that many lanes on those lines and its chip DRC passed.
+        build["options"].append(
+            {
+                "name": option.name,
+                "lever": option.lever,
+                "lanes": lanes,
+                "lines": lines,
+                "drawn": drawn,
+                "steps": steps,
+            }
+        )
+        if option.lever != TARGET_LEVER:
+            continue
         build["targets"].append(
             {
                 "name": option.name,
                 "lanes": lanes,
                 "lines": lines,
                 "drawn": drawn,
-                "steps": [] if drawn else [name for name, _, _ in BUILD_STEPS],
+                "steps": steps,
             }
         )
         if drawn:
@@ -1006,12 +1023,26 @@ def report(
                 f"not pass, so {option.name} is not a built bank yet"
             )
     analytic = [entry for entry in build["targets"] if not entry["drawn"]]
+    # The non-target options at another lane count get the same verdict beside the targets.
+    undrawn_options = [
+        entry
+        for entry in build["options"]
+        if entry["lever"] != TARGET_LEVER and not entry["drawn"]
+    ]
+    option_detail = ""
+    if undrawn_options:
+        option_detail = (
+            "; options at another lane count are not drawn either: "
+            + ", ".join(
+                f"{entry['name']} at {entry['lanes']} lanes" for entry in undrawn_options
+            )
+        )
     if build_problems:
         build_detail = "; ".join(build_problems[:3])
     elif not analytic:
         build_detail = (
             f"every target bank is the drawn die: {floorplan['lanes']} lanes and "
-            f"{floorplan['lines']} lines, chip DRC passed"
+            f"{floorplan['lines']} lines, chip DRC passed" + option_detail
         )
     else:
         banks = ", ".join(
@@ -1029,6 +1060,7 @@ def report(
             f"{drawn}, so these target banks are `die_envelope_um` arithmetic, not a "
             f"build: {banks}; each needs "
             + "; ".join(needs for _, needs, _ in BUILD_STEPS)
+            + option_detail
         )
     build_check = _check("build", not build_problems, build_detail)
 

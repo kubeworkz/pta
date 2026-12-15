@@ -427,6 +427,79 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
     )
 
 
+def test_the_build_check_says_whether_the_layout_draws_every_option():
+    """Every option the card offers, not only the targets, says whether the die is drawn.
+
+    The lane count is the squared lever, so a non-target option like `lanes_32` or
+    `comb_16` asks for a bank the layout has not drawn just as a target bank does. The
+    build block lists every option with its lanes, lines, drawn verdict and steps; the
+    target options keep their own list and agree with it entry for entry.
+    """
+    cfg = AcceleratorConfig()
+    card = throughput_module.load_card()
+    manifest = _manifest(cfg)
+    manifest["drc"] = {"passes": True}
+    payload = throughput_module.report(card, cfg, None, manifest)
+    build = payload["build"]
+    options = build["options"]
+    assert [entry["name"] for entry in options] == [option.name for option in card.options]
+    by_name = {entry["name"]: entry for entry in options}
+    assert by_name["baseline"]["drawn"] is True
+    assert by_name["baseline"]["steps"] == []
+    check = next(entry for entry in payload["checks"] if entry["check"] == "build")
+    step_names = [name for name, _, _ in throughput_module.BUILD_STEPS]
+    movers = {
+        "lanes_8": 8,
+        "lanes_16_baud_40": 16,
+        "lanes_32": 32,
+        "comb_16": 16,
+        "baud_100": 16,
+        "laser_40": 16,
+        "modulator_10mm": 16,
+    }
+    for name, lanes in movers.items():
+        entry = by_name[name]
+        assert entry["lever"] != "target"
+        assert entry["lanes"] == lanes
+        assert entry["drawn"] is False
+        assert entry["steps"] == step_names
+        assert f"{name} at {lanes} lanes" in check["detail"], (
+            f"the build check detail does not say that {name} is not drawn"
+        )
+    for target in build["targets"]:
+        entry = by_name[target["name"]]
+        assert entry["lever"] == "target"
+        assert (
+            entry["lanes"],
+            entry["lines"],
+            entry["drawn"],
+            entry["steps"],
+        ) == (
+            target["lanes"],
+            target["lines"],
+            target["drawn"],
+            target["steps"],
+        )
+
+    # A manifest that draws an option's bank says so, exactly as for a target bank.
+    drawn_manifest = _manifest(cfg, lanes=8, lines=8)
+    drawn_manifest["drc"] = {"passes": True}
+    drawn = throughput_module.report(card, cfg, None, drawn_manifest)
+    entry = next(item for item in drawn["build"]["options"] if item["name"] == "lanes_8")
+    assert entry["drawn"] is True
+    assert entry["steps"] == []
+    assert "lanes_8 at 8 lanes" not in next(
+        item["detail"] for item in drawn["checks"] if item["check"] == "build"
+    )
+
+    # With no manifest, no option is drawn, baseline included.
+    bare = throughput_module.report(card, cfg)
+    assert all(not item["drawn"] for item in bare["build"]["options"])
+    assert "no layout manifest was read" in next(
+        item["detail"] for item in bare["checks"] if item["check"] == "build"
+    )
+
+
 def test_a_target_bank_is_drawn_only_when_the_manifest_carries_it_and_its_drc_passes():
     """The check flips to drawn on a manifest with the bank's ports and a passed chip DRC.
 
