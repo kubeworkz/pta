@@ -85,9 +85,6 @@ def test_a_steep_connector_stays_inside_its_two_ports(cfg):
     for sign in (1.0, -1.0):
         spine = np.asarray(blocks._connector_path(cfg, dx, sign * dy).spine())
         assert np.all(np.diff(spine[:, 0]) >= -1e-9)
-        if sign > 0:
-            assert np.all(np.diff(spine[:, 1]) >= -1e-9)
-        else:
-            assert np.all(np.diff(spine[:, 1]) <= 1e-9)
+        assert np.all(sign * np.diff(spine[:, 1]) >= -1e-9)
         assert spine[0] == pytest.approx([0.0, 0.0], abs=1e-9)
         assert spine[-1] == pytest.approx([dx, sign * dy], abs=1e-6)

@@ -333,12 +333,9 @@ def _distance_index(
     owners = np.repeat(np.arange(len(starts), dtype=np.intp), counts)
     group_start = np.cumsum(counts) - counts
     local = np.arange(len(owners), dtype=np.intp) - np.repeat(group_start, counts)
-    t0 = local / counts[owners]
-    t1 = (local + 1) / counts[owners]
-    piece_start = starts[owners] + edges[owners] * t0[:, None]
-    piece_end = starts[owners] + edges[owners] * t1[:, None]
-    mids = 0.5 * (piece_start + piece_end)
-    half = 0.5 * np.hypot(*(piece_end - piece_start).T)
+    piece_edges = edges[owners] / counts[owners][:, None]
+    mids = starts[owners] + piece_edges * (local[:, None] + 0.5)
+    half = 0.5 * np.hypot(piece_edges[:, 0], piece_edges[:, 1])
     return {
         "starts": starts,
         "ends": ends,
@@ -377,11 +374,9 @@ def _indexed_polygon_distance(
     second_pieces = np.concatenate(
         [np.asarray(neighbours[index], dtype=np.intp) for index in nonempty]
     )
-    first_pieces = np.repeat(nonempty, counts[nonempty])
-    codes = np.unique(
-        first["owners"][first_pieces] * len(second_start)
-        + second["owners"][second_pieces]
-    )
+    first_owners = np.repeat(first["owners"][nonempty], counts[nonempty])
+    second_owners = second["owners"][second_pieces]
+    codes = np.unique(first_owners * len(second_start) + second_owners)
     first_indices = codes // len(second_start)
     second_indices = codes % len(second_start)
 
