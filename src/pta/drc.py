@@ -57,6 +57,7 @@ is reported next to every measurement so the margin is visible.
 from __future__ import annotations
 
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import gdstk
@@ -311,6 +312,118 @@ def _point_segment_distance(
     return np.sqrt((delta * delta).sum(-1)), closest
 
 
+def _distance_index(
+    polygons: list[gdstk.Polygon], max_piece: float = 16.0
+) -> dict[str, Any]:
+    """Boundary edges split into short pieces, with a KD-tree on their midpoints."""
+    starts, ends = _boundary_segments(polygons)
+    if not len(starts):
+        return {
+            "starts": starts,
+            "ends": ends,
+            "owners": np.empty(0, dtype=np.intp),
+            "mids": np.empty((0, 2)),
+            "half": np.empty(0),
+            "tree": None,
+            "max_half": 0.0,
+        }
+    edges = ends - starts
+    lengths = np.hypot(edges[:, 0], edges[:, 1])
+    counts = np.maximum(1, np.ceil(lengths / max_piece).astype(np.intp))
+    owners = np.repeat(np.arange(len(starts), dtype=np.intp), counts)
+    group_start = np.cumsum(counts) - counts
+    local = np.arange(len(owners), dtype=np.intp) - np.repeat(group_start, counts)
+    t0 = local / counts[owners]
+    t1 = (local + 1) / counts[owners]
+    piece_start = starts[owners] + edges[owners] * t0[:, None]
+    piece_end = starts[owners] + edges[owners] * t1[:, None]
+    mids = 0.5 * (piece_start + piece_end)
+    half = 0.5 * np.hypot(*(piece_end - piece_start).T)
+    return {
+        "starts": starts,
+        "ends": ends,
+        "owners": owners,
+        "mids": mids,
+        "half": half,
+        "tree": cKDTree(mids),
+        "max_half": float(half.max()),
+    }
+
+
+def _indexed_polygon_distance(
+    first: dict[str, Any], second: dict[str, Any]
+) -> tuple[float, list[float] | None]:
+    """Smallest boundary distance between two prepared polygon sets, and its midpoint.
+
+    The midpoint tree finds only the edge pairs that can be closer than the current best
+    distance. The four point-to-segment sweeps on the original edges then return the same
+    distance and location as checking every pair.
+    """
+    first_start = first["starts"]
+    first_end = first["ends"]
+    second_start = second["starts"]
+    second_end = second["ends"]
+    tree = second["tree"]
+    if not len(first_start) or tree is None:
+        return float("inf"), None
+    nearest, _ = tree.query(first["mids"], k=1)
+    upper = float(np.min(nearest))
+    radii = upper + first["half"] + second["max_half"]
+    neighbours = tree.query_ball_point(first["mids"], r=radii)
+    counts = np.fromiter((len(item) for item in neighbours), dtype=np.intp)
+    nonempty = np.flatnonzero(counts > 0)
+    if not len(nonempty):
+        return float("inf"), None
+    second_pieces = np.concatenate(
+        [np.asarray(neighbours[index], dtype=np.intp) for index in nonempty]
+    )
+    first_pieces = np.repeat(nonempty, counts[nonempty])
+    codes = np.unique(
+        first["owners"][first_pieces] * len(second_start)
+        + second["owners"][second_pieces]
+    )
+    first_indices = codes // len(second_start)
+    second_indices = codes % len(second_start)
+
+    a0 = first_start[first_indices]
+    a1 = first_end[first_indices]
+    b0 = second_start[second_indices]
+    b1 = second_end[second_indices]
+    to_second_start, closest_second = _point_segment_distance(a0, b0, b1)
+    to_second_end, closest_second_end = _point_segment_distance(a1, b0, b1)
+    from_second_start, closest_first = _point_segment_distance(b0, a0, a1)
+    from_second_end, closest_first_end = _point_segment_distance(b1, a0, a1)
+    distances = np.stack(
+        [to_second_start, to_second_end, from_second_start, from_second_end]
+    )
+    best = float(distances.min())
+    layers, columns = np.where(distances == best)
+    # Same tie order as the original chunked sweep: first-edge chunk, sweep layer,
+    # row in the chunk, then second edge.
+    order = np.lexsort(
+        (
+            second_indices[columns],
+            first_indices[columns] % 64,
+            layers,
+            first_indices[columns] // 64,
+        )
+    )
+    layer = int(layers[order[0]])
+    column = int(columns[order[0]])
+    if layer == 0:
+        point, partner = a0[column], closest_second[column]
+    elif layer == 1:
+        point, partner = a1[column], closest_second_end[column]
+    elif layer == 2:
+        point, partner = closest_first[column], b0[column]
+    else:
+        point, partner = closest_first_end[column], b1[column]
+    return best, [
+        float(0.5 * (point[0] + partner[0])),
+        float(0.5 * (point[1] + partner[1])),
+    ]
+
+
 def polygon_distance(
     first: list[gdstk.Polygon], second: list[gdstk.Polygon]
 ) -> tuple[float, list[float] | None]:
@@ -321,42 +434,7 @@ def polygon_distance(
     edge pair are exact. Crossing boundaries are excluded by the caller (a positive-area
     overlap is a short); a shared edge returns zero and is treated as a joint.
     """
-    first_start, first_end = _boundary_segments(first)
-    second_start, second_end = _boundary_segments(second)
-    if not len(first_start) or not len(second_start):
-        return float("inf"), None
-
-    best = float("inf")
-    location: list[float] | None = None
-    chunk = 64
-    for offset in range(0, len(first_start), chunk):
-        a0 = first_start[offset : offset + chunk, None, :]
-        a1 = first_end[offset : offset + chunk, None, :]
-        b0 = second_start[None, :, :]
-        b1 = second_end[None, :, :]
-        to_second_start, closest_second = _point_segment_distance(a0, b0, b1)
-        to_second_end, closest_second_end = _point_segment_distance(a1, b0, b1)
-        from_second_start, closest_first = _point_segment_distance(b0, a0, a1)
-        from_second_end, closest_first_end = _point_segment_distance(b1, a0, a1)
-        distances = np.stack(
-            [to_second_start, to_second_end, from_second_start, from_second_end]
-        )
-        index = np.unravel_index(int(np.argmin(distances)), distances.shape)
-        distance = float(distances[index])
-        if distance >= best:
-            continue
-        layer, row, column = index
-        if layer == 0:
-            point, partner = first_start[offset + row], closest_second[row, column]
-        elif layer == 1:
-            point, partner = first_end[offset + row], closest_second_end[row, column]
-        elif layer == 2:
-            point, partner = closest_first[row, column], second_start[column]
-        else:
-            point, partner = closest_first_end[row, column], second_end[column]
-        best = distance
-        location = [float(0.5 * (point[0] + partner[0])), float(0.5 * (point[1] + partner[1]))]
-    return best, location
+    return _indexed_polygon_distance(_distance_index(first), _distance_index(second))
 
 
 def _boxes_overlap(
@@ -440,9 +518,11 @@ def check_spacing(
     extent_max = 0.0
     joint_limit = 0.5 * joint_width + 3.0 * resolution
     pairs = 0
+    indexes = [_distance_index(instance["merged"]) for instance in instances]
     for index, first in enumerate(instances):
         first_bounds = first["bounds"]
-        for second in instances[index + 1 :]:
+        for second_index in range(index + 1, len(instances)):
+            second = instances[second_index]
             second_bounds = second["bounds"]
             if (
                 first_bounds[0] - second_bounds[2] > min_gap
@@ -459,7 +539,7 @@ def check_spacing(
                 )
                 if shared and _area(shared) > 4 * GRID * GRID:
                     continue
-            distance, location = polygon_distance(first["merged"], second["merged"])
+            distance, location = _indexed_polygon_distance(indexes[index], indexes[second_index])
             if distance <= resolution:
                 pair = tuple(sorted((first["name"], second["name"])))
                 points = declared_points.get(pair)
@@ -693,9 +773,12 @@ def check_gds(
     width_radius = 0.5 * min_width - RESOLUTION
     gap_radius = 0.5 * min_gap - RESOLUTION
 
+    timings: dict[str, float] = {}
+    stage_started = perf_counter()
     instances = _instances(gds_path, layer)
     for instance in instances:
         instance["merged"] = merge(instance["polygons"])
+    timings["load_and_merge"] = perf_counter() - stage_started
     checked = [
         instance
         for instance in instances
@@ -706,7 +789,10 @@ def check_gds(
     counts: dict[str, int] = {}
     measured_width = float("inf")
     measured_gap = float("inf")
+    time_width = 0.0
+    time_gap = 0.0
     for instance in checked:
+        instance_started = perf_counter()
         merged = instance["merged"]
         counts[instance["name"]] = len(merged)
         if width_method == "band":
@@ -731,19 +817,25 @@ def check_gds(
             _, vanished, pinched = _erode_report(merged, width_radius)
             for defect in vanished + pinched:
                 width_failures.append({"component": instance["name"], **defect})
-        _, bridges = _dilate_report(merged, gap_radius)
-        for defect in bridges:
-            gap_failures.append({"component": instance["name"], **defect})
         measured_width = min(
             measured_width,
             band_width(merged) if width_method == "band" else _measure_width(merged, 0.9 * min_width),
         )
+        time_width += perf_counter() - instance_started
+        instance_started = perf_counter()
+        _, bridges = _dilate_report(merged, gap_radius)
+        for defect in bridges:
+            gap_failures.append({"component": instance["name"], **defect})
         measured_gap = min(measured_gap, _measure_gap(merged, 4.0 * min_gap))
+        time_gap += perf_counter() - instance_started
+    timings["width"] = time_width
+    timings["gap"] = time_gap
 
     # Connectivity. No width or gap rule can see two nets fused into one piece of material:
     # the union reads as a single fat band and there is no gap left to measure. A cell that
     # is supposed to hold a known set of nets must keep its component count, so a short that
     # joins two neighbouring structures is caught by the count dropping.
+    stage_started = perf_counter()
     connectivity_failures: list[dict[str, Any]] = []
     if expected_components:
         for cell_name, expected in sorted(expected_components.items()):
@@ -752,16 +844,20 @@ def check_gds(
                 connectivity_failures.append(
                     {"cell": cell_name, "components": drawn, "expected": expected}
                 )
+    timings["connectivity"] = perf_counter() - stage_started
 
     # Spacing covers every reference, including the freeform cell. The routes butt the core
     # at its eight declared ports, and those joints need the same declaration check as the
     # routed ones; only the width, gap, opening and connectivity rules are restricted to
     # ``checked``, because the 800 nm routing rules do not apply inside the core.
+    stage_started = perf_counter()
     spacing = check_spacing(
         instances, min_gap, declared_joints,
         joint_width=cfg.wg_width if joint_width is None else joint_width,
     )
+    timings["spacing"] = perf_counter() - stage_started
 
+    stage_started = perf_counter()
     opening = None
     if width_method != "band":
         reports = [opening_report(instance["merged"], 0.5 * min_width) for instance in checked]
@@ -777,8 +873,11 @@ def check_gds(
             "defects": sorted(defects, key=lambda item: -item["beyond_corner_um"])[:100],
             "count": len(defects),
         }
+    timings["opening"] = perf_counter() - stage_started
 
+    stage_started = perf_counter()
     shorts = check_shorts(instances)
+    timings["shorts"] = perf_counter() - stage_started
     return {
         "file": str(gds_path),
         "rules": rules,
@@ -788,6 +887,7 @@ def check_gds(
         "min_gap_rule_um": min_gap,
         "components_checked": len(checked),
         "width_method": "band (2A/P)" if width_method == "band" else "erosion",
+        "timings_s": {name: round(seconds, 6) for name, seconds in timings.items()},
         "passes": not width_failures
         and not gap_failures
         and not spacing["defects"]

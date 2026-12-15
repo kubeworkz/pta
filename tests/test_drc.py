@@ -411,3 +411,26 @@ def test_generated_core_clears_the_freeform_rule(tmp_path, cfg):
     assert not np.array_equal(sigma_fields[0.5], sigma_fields[1.2])
     assert not np.array_equal(sigma_fields[0.5], sigma_fields[1.5])
     assert not np.array_equal(sigma_fields[1.2], sigma_fields[1.5])
+
+
+def test_polygon_distance_splits_long_edges_without_changing_result():
+    """The accelerated distance matches a direct edge sweep on a 2 mm edge."""
+    first = [gdstk.rectangle((0.0, -0.4), (2000.0, 0.4))]
+    second = [gdstk.rectangle((0.0, 0.7), (2000.0, 1.5))]
+    distance, location = drc.polygon_distance(first, second)
+    assert distance == pytest.approx(0.3, abs=1e-9)
+    assert location is not None
+    assert location[1] == pytest.approx(0.55, abs=1e-9)
+
+
+def test_check_gds_records_seconds_for_each_rule(tmp_path, cfg):
+    """Every stage of the chip DRC reports how long it took, in seconds."""
+    path = _write_gds(tmp_path, {"A": [_bar(0.8)]}, [("A", (0.0, 0.0))])
+    report = check_gds(path, cfg, min_width=0.8, min_gap=0.25)
+    timings = report["timings_s"]
+    assert set(timings) == {
+        "load_and_merge", "width", "gap", "connectivity", "spacing", "opening", "shorts"
+    }
+    assert all(isinstance(value, float) and value >= 0.0 for value in timings.values())
+    assert timings["width"] > 0.0
+    assert timings["gap"] > 0.0

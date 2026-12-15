@@ -10,6 +10,7 @@ block refuses to build until that technology is the installed default.
 
 from __future__ import annotations
 
+import numpy as np
 import photonforge as pf
 import pytest
 import tidy3d as td
@@ -70,7 +71,7 @@ def test_installed_block_builds(cfg):
 
 
 def test_a_steep_connector_stays_inside_its_two_ports(cfg):
-    """A wide lane fan-out must not overshoot the die it routes across."""
+    """A wide lane fan-out must stay inside the die and never loop back in x or y."""
     pdk.install(cfg)
     dx, dy = 2130.0, 9400.0
     route = blocks.s_connector(cfg, "ROUTE_STEEP", dx, dy, cfg.freqs_hz)
@@ -80,3 +81,13 @@ def test_a_steep_connector_stays_inside_its_two_ports(cfg):
     assert upper[0] <= dx + 1e-6
     assert lower[1] >= -1.2 - 1e-6
     assert upper[1] <= dy + 0.4 + 1e-6
+
+    for sign in (1.0, -1.0):
+        spine = np.asarray(blocks._connector_path(cfg, dx, sign * dy).spine())
+        assert np.all(np.diff(spine[:, 0]) >= -1e-9)
+        if sign > 0:
+            assert np.all(np.diff(spine[:, 1]) >= -1e-9)
+        else:
+            assert np.all(np.diff(spine[:, 1]) <= 1e-9)
+        assert spine[0] == pytest.approx([0.0, 0.0], abs=1e-9)
+        assert spine[-1] == pytest.approx([dx, sign * dy], abs=1e-6)

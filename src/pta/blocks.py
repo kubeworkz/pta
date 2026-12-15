@@ -414,37 +414,37 @@ def lo_splitter(cfg: AcceleratorConfig, name: str, count: int, freqs_hz: np.ndar
     return comp
 
 
-def s_connector(cfg: AcceleratorConfig, name: str, dx: float, dy: float, freqs_hz: np.ndarray) -> pf.Component:
-    """Planar connector between two collinear-facing ports: straight or Euler S-bend.
+def _connector_path(cfg: AcceleratorConfig, dx: float, dy: float) -> pf.Path:
+    """Monotonic connector spine from ``(0, 0)`` to ``(dx, dy)``.
 
-    Port ``A`` sits at the origin facing ``+x`` and port ``B`` at ``(dx, dy)`` facing ``-x``,
-    so placing the reference at the start port lands ``B`` exactly on the target.
+    PhotonForge's Euler S-bend loops backwards inside its bounding box when the vertical
+    offset is many times the horizontal run. A cubic Bezier with horizontal tangents at
+    both ends stays monotonic in x and y for every offset, so lanes with the same dx keep
+    their vertical order and cannot cross.
     """
-    comp = pf.Component(name, technology=pdk.require_installed(cfg))
     lead_in = route_lead_in(dx)
     path = pf.Path(origin=(0.0, 0.0), width=cfg.wg_width)
     path.segment(endpoint=(lead_in, 0.0))
     if abs(dy) < 1e-9:
         path.segment(endpoint=(dx, 0.0))
     else:
-        path.s_bend(endpoint=(dx, dy), euler_fraction=0.5, min_evals=PATH_EVALS)
-        # PhotonForge's Euler S-bend can leave its own bounding box when the vertical offset
-        # is many times the horizontal run: at dx=2130 um and dy=9400 um it loops past both
-        # ports and grows the die. A cubic Bezier with horizontal tangents at both ends
-        # lands on the same ports and stays inside the dx x dy box for any offset.
-        if (
-            path.x_min < -1e-6
-            or path.x_max > dx + 1e-6
-            or path.y_min < min(0.0, dy) - 1.0
-            or path.y_max > max(0.0, dy) + 1.0
-        ):
-            path = pf.Path(origin=(0.0, 0.0), width=cfg.wg_width)
-            path.segment(endpoint=(lead_in, 0.0))
-            control = 0.5 * (dx - lead_in)
-            path.bezier(
-                [(lead_in + control, 0.0), (dx - control, dy), (dx, dy)],
-                min_evals=PATH_EVALS,
-            )
+        control = 0.5 * (dx - lead_in)
+        path.bezier(
+            [(lead_in + control, 0.0), (dx - control, dy), (dx, dy)],
+            min_evals=PATH_EVALS,
+        )
+    return path
+
+
+def s_connector(cfg: AcceleratorConfig, name: str, dx: float, dy: float, freqs_hz: np.ndarray) -> pf.Component:
+    """Planar connector between two collinear-facing ports: straight or monotonic S-bend.
+
+    Port ``A`` sits at the origin facing ``+x`` and port ``B`` at ``(dx, dy)`` facing ``-x``,
+    so placing the reference at the start port lands ``B`` exactly on the target.
+    """
+    comp = pf.Component(name, technology=pdk.require_installed(cfg))
+    lead_in = route_lead_in(dx)
+    path = _connector_path(cfg, dx, dy)
     comp.add(cfg.layer("sin_core"), path)
     # TiN phase trimmer on the straight lead-in: every lane needs an independent phase
     # reference at the core input, because lithographic path-length errors are far larger
