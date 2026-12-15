@@ -1242,6 +1242,7 @@ _SECTION_5_VALUES = (
     ("`design_lx × design_ly`", lambda cfg: f"{cfg.design_lx:.1f} × {cfg.design_ly:.1f}"),
     ("`dl_opt`", lambda cfg: f"{cfg.dl_opt:.3f}"),
     ("`port_pitch`", lambda cfg: f"{cfg.port_pitch:.1f}"),
+    ("`port_edge_margin_um`", lambda cfg: f"{cfg.port_edge_margin_um:.1f}"),
     ("`stub_len`", lambda cfg: f"{cfg.stub_len:.1f}"),
     ("`core_loss_db`", lambda cfg: f"{cfg.core_loss_db:.2f}"),
     ("`alpha_scale`", lambda cfg: f"{cfg.alpha_scale:.2f}"),
@@ -1321,7 +1322,7 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
     Checked here: the config-backed rows of §5.1-5.6 hold the figures this config gives, at the
     precision each row states, including the two indices `n_eff` is derived from in its own
     row; the figures §5 computes rather than reads (`V_π` from `v_pi_l` and `mod_length_mm`,
-    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 3000
+    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 3100
     grid from the design region and `dl_opt`, and the stub-landing and port-pad rows that pack
     two fields each); and the row list cannot shrink, so a rewrite that drops one fails here.
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 
 import yaml
 
@@ -200,19 +201,25 @@ def test_a_baseline_that_drifts_from_metrics_json_fails():
     assert "tops" in _detail(drifted, "baseline")
 
 
-def _manifest(cfg, lanes=None, lines=None, height_um=None) -> dict:
+def _manifest(cfg, lanes=None, lines=None, height_um=None, em_solved=True) -> dict:
     """A layout manifest shaped like the build's: bounds from the envelope, ports per block."""
     from pta import layout as layout_module
 
-    envelope = layout_module.die_envelope_um(cfg)
     lanes = cfg.N if lanes is None else lanes
     lines = len(cfg.wavelengths_um) if lines is None else lines
+    scaled = cfg
+    if lanes != cfg.N:
+        scaled = replace(scaled, N=lanes)
+    if lines != len(cfg.wavelengths_um):
+        scaled = replace(scaled, wavelengths_um=throughput_module._comb(cfg, lines))
+    envelope = layout_module.die_envelope_um(scaled)
     height = envelope["height_um"] if height_um is None else height_um
     return {
         "bounds_um": {"width": envelope["width_um"], "height": height},
         "blocks": [
             {
                 "kind": "freeform_core",
+                "status": "em_verified" if em_solved else "analytic",
                 "ports": {f"IN_{index}": {} for index in range(lanes)}
                 | {f"OUT_{index}": {} for index in range(lanes)},
             },
@@ -222,6 +229,15 @@ def _manifest(cfg, lanes=None, lines=None, height_um=None) -> dict:
                 | {"BUS_OUT": {}},
             },
         ],
+    }
+
+
+def _drc_reports(core=True, deck_drc=True, deck_lvs=True) -> dict:
+    """The three DRC/LVS reports a drawn bank needs, each passing unless changed."""
+    return {
+        "core_drc": {"passes": core},
+        "deck_drc": {"passes": deck_drc},
+        "deck_lvs": {"passes": deck_lvs},
     }
 
 
@@ -367,15 +383,14 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
     assert by_name["core_drc"]["decided_by"] == "drc.check_gds"
     assert by_name["chip_drc"]["decided_by"] == "drc.check_gds"
 
-    area_mm2 = throughput_module._die(cfg)[0]
     layout_line = by_name["layout"]["acceptance"]
     for fact in (
         "bounds_um",
         "die_envelope_um",
-        f"{area_mm2:.2f} mm2",
         throughput_module.CORE_KIND,
         throughput_module.MUX_KIND,
         throughput_module.LANE_PORT_PATTERN,
+        throughput_module.CORE_OUT_PORT_PATTERN,
         throughput_module.LINE_PORT_PATTERN,
     ):
         assert fact in layout_line, f"the layout line does not name the fact {fact!r}"
@@ -384,16 +399,23 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
         throughput_module.CORE_KIND,
         throughput_module.MUX_KIND,
         throughput_module.LANE_PORT_PATTERN,
+        throughput_module.CORE_OUT_PORT_PATTERN,
         throughput_module.LINE_PORT_PATTERN,
+        "bounds_um",
+        "em_verified",
         "`drc`",
         "`passes`",
+        "core DRC",
+        "electrical deck",
     ):
         assert fact in manifest_line, f"the manifest line does not name the fact {fact!r}"
 
     # Each fact the lines name is one the floorplan or build check actually decides.
     manifest = _manifest(cfg, lanes=31, lines=3)
     manifest["drc"] = {"passes": True}
-    drawn = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    drawn = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
     bank = next(
         entry for entry in drawn["build"]["targets"] if entry["name"] == "lightmatter_target"
     )
@@ -403,7 +425,9 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
     # the bank from the port pattern the manifest line names.
     short = _manifest(cfg, lanes=30, lines=3)
     short["drc"] = {"passes": True}
-    undrawn = throughput_module.report(throughput_module.load_card(), cfg, None, short)
+    undrawn = throughput_module.report(
+        throughput_module.load_card(), cfg, None, short, **_drc_reports()
+    )
     bank = next(
         entry for entry in undrawn["build"]["targets"] if entry["name"] == "lightmatter_target"
     )
@@ -412,7 +436,9 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
 
     # A failed chip DRC fails the build check, which is the manifest line's `passes` fact.
     manifest["drc"] = {"passes": False}
-    failed = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    failed = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
     assert "build" in _failed(failed)
 
     # The floorplan check decides the layout line's bounds and port counts: a die of
@@ -439,7 +465,7 @@ def test_the_build_check_says_whether_the_layout_draws_every_option():
     card = throughput_module.load_card()
     manifest = _manifest(cfg)
     manifest["drc"] = {"passes": True}
-    payload = throughput_module.report(card, cfg, None, manifest)
+    payload = throughput_module.report(card, cfg, None, manifest, **_drc_reports())
     build = payload["build"]
     options = build["options"]
     assert [entry["name"] for entry in options] == [option.name for option in card.options]
@@ -484,7 +510,7 @@ def test_the_build_check_says_whether_the_layout_draws_every_option():
     # A manifest that draws an option's bank says so, exactly as for a target bank.
     drawn_manifest = _manifest(cfg, lanes=8, lines=8)
     drawn_manifest["drc"] = {"passes": True}
-    drawn = throughput_module.report(card, cfg, None, drawn_manifest)
+    drawn = throughput_module.report(card, cfg, None, drawn_manifest, **_drc_reports())
     entry = next(item for item in drawn["build"]["options"] if item["name"] == "lanes_8")
     assert entry["drawn"] is True
     assert entry["steps"] == []
@@ -500,6 +526,108 @@ def test_the_build_check_says_whether_the_layout_draws_every_option():
     )
 
 
+def test_a_core_block_with_only_in_ports_does_not_count_as_drawn():
+    """Both IN_* and OUT_* core ports are needed before a manifest draws a bank."""
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+    core_block = next(
+        block for block in manifest["blocks"] if block["kind"] == "freeform_core"
+    )
+    core_block["ports"] = {
+        name: value
+        for name, value in core_block["ports"].items()
+        if not name.startswith("OUT_")
+    }
+
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
+
+    bank = next(
+        entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is False
+
+
+def test_a_bank_needs_an_em_solved_core_to_count_as_drawn():
+    """A manifest label that is not em_verified leaves the bank undrawn and fails build."""
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3, em_solved=False)
+    manifest["drc"] = {"passes": True}
+
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
+
+    bank = next(
+        entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is False
+    assert "build" in _failed(payload)
+    assert "not EM-solved" in _detail(payload, "build")
+
+
+def test_a_bank_needs_bounds_that_match_the_bank_to_count_as_drawn():
+    """Ports on a die of the wrong bounds are not the target bank's drawing."""
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3, height_um=4000.0)
+    manifest["drc"] = {"passes": True}
+
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
+
+    bank = next(
+        entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is False
+    assert "build" in _failed(payload)
+    assert "die envelope" in _detail(payload, "build")
+
+
+@pytest.mark.parametrize(
+    "override, message",
+    [
+        ({"core": False}, "core DRC did not pass"),
+        ({"deck_drc": False}, "electrical deck DRC did not pass"),
+        ({"deck_lvs": False}, "electrical deck LVS did not pass"),
+    ],
+)
+def test_a_bank_needs_core_drc_and_the_electrical_deck_to_count_as_drawn(override, message):
+    """A failed core DRC, deck DRC or deck LVS leaves the bank undrawn."""
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports(**override)
+    )
+
+    bank = next(
+        entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is False
+    assert "build" in _failed(payload)
+    assert message in _detail(payload, "build")
+
+
+def test_a_target_bank_without_drc_reports_is_not_drawn():
+    """A matching manifest cannot count a bank drawn without its DRC reports."""
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+
+    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+
+    bank = next(
+        entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is False
+    assert "build" in _failed(payload)
+    assert "core DRC did not pass" in _detail(payload, "build")
+
+
 def test_a_target_bank_is_drawn_only_when_the_manifest_carries_it_and_its_drc_passes():
     """The check flips to drawn on a manifest with the bank's ports and a passed chip DRC.
 
@@ -510,7 +638,9 @@ def test_a_target_bank_is_drawn_only_when_the_manifest_carries_it_and_its_drc_pa
     cfg = AcceleratorConfig()
     manifest = _manifest(cfg, lanes=31, lines=3)
     manifest["drc"] = {"passes": True}
-    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
     bank = next(
         entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
     )
@@ -519,7 +649,9 @@ def test_a_target_bank_is_drawn_only_when_the_manifest_carries_it_and_its_drc_pa
     assert "build" not in _failed(payload)
 
     manifest["drc"] = {"passes": False}
-    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
     assert "build" in _failed(payload)
     assert "chip DRC did not pass" in _detail(payload, "build")
 
@@ -976,30 +1108,85 @@ def test_run_writes_the_report_and_holds_it_to_the_artifact(tmp_path):
     second = throughput_module.run(cfg)
     assert second.report["passes"], second.report["failures"]
 def test_the_ports_check_names_the_region_a_target_bank_would_need():
-    """Lanes sit at `port_pitch`, so a bank wider than the region cannot be drawn.
+    """Lanes sit at `port_pitch`, and outer ports need `port_edge_margin_um` clear.
 
-    The lightmatter target's 31 lanes span 120 um at the 4 um port pitch and fit the
-    120 um design_ly; the compatible and gpu_league targets span 136 and 156 um, so the
-    region would have to grow before the core takes them. The check states that span for
-    every target bank and fails a drawing whose own port row cannot fit.
+    The lightmatter target's 31 lanes span 120 um at the 4 um port pitch and need 2 um
+    clear at each edge, 124 um against the 124 um design_ly; the compatible and gpu_league
+    targets span 136 and 156 um and need 140 and 160 um, so the region would have to grow
+    before the core takes them. The check states that requirement for every target bank and
+    fails a drawing whose own port row cannot fit with the margin.
     """
     payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
     check = next(entry for entry in payload["checks"] if entry["check"] == "ports")
     assert check["passes"] is True
     assert "compatible's 35 lanes span 136 um" in check["detail"]
     assert "gpu_league's 40 lanes span 156 um" in check["detail"]
+    assert "140 um" in check["detail"]
+    assert "160 um" in check["detail"]
     assert "would have to grow" in check["detail"]
+    assert payload["ports"]["edge_margin_um"] == pytest.approx(2.0)
+    assert payload["ports"]["design_ly_um"] == pytest.approx(124.0)
 
     targets = {entry["name"]: entry for entry in payload["ports"]["targets"]}
     target = targets["lightmatter_target"]
     assert target["span_um"] == pytest.approx(120.0)
-    assert target["design_ly_um"] == pytest.approx(120.0)
+    assert target["edge_margin_um"] == pytest.approx(2.0)
+    assert target["required_um"] == pytest.approx(124.0)
+    assert target["design_ly_um"] == pytest.approx(124.0)
     assert target["fits"] is True
 
-    # A manifest that claims a 35-lane bank cannot hold its port row in the 120 um region.
+    # A manifest that claims a 35-lane bank cannot hold its port row in the 124 um region.
     cfg = AcceleratorConfig()
     manifest = _manifest(cfg, lanes=35, lines=3)
     manifest["drc"] = {"passes": True}
-    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
     assert "ports" in _failed(payload)
     assert "cannot hold the row it claims" in _detail(payload, "ports")
+
+
+def test_the_ports_check_requires_edge_margin_beyond_the_port_span():
+    """A region exactly as tall as the 31-lane port row still fails the ports check.
+
+    The span alone is 120 um; the check adds 2 um of edge margin at each end, so a region
+    at 120 um leaves the outer port rows on the boundary and refuses the drawing.
+    """
+    cfg = AcceleratorConfig(design_ly=120.0)
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+    payload = throughput_module.report(
+        throughput_module.load_card(), cfg, None, manifest, **_drc_reports()
+    )
+    assert "ports" in _failed(payload)
+    assert "edge" in _detail(payload, "ports")
+    target = next(
+        entry for entry in payload["ports"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert target["span_um"] == pytest.approx(120.0)
+    assert target["edge_margin_um"] == pytest.approx(2.0)
+    assert target["required_um"] == pytest.approx(124.0)
+    assert target["fits"] is False
+
+
+def test_the_lightmatter_bank_outer_stubs_land_in_the_surrogate():
+    """The grown design_ly puts every 31-lane port in front of surrogate material.
+
+    The surrogate forces a boundary block only in rows that touch a port's width band.
+    At the 124 um design_ly the outer IN_0/OUT_0 and IN_30/OUT_30 rows touch lattice
+    blocks, so every access stub lands within `stub_landing_max_um`.
+    """
+    import gdstk
+
+    from pta import blocks, core, polygons
+
+    cfg = AcceleratorConfig(N=31)
+    density = core.surrogate_density(cfg)
+    boundaries = polygons.density_to_polygons(density, cfg)
+    islands = [gdstk.Polygon(points) for points in boundaries]
+    for index in range(cfg.N):
+        y = cfg.port_y(index)
+        for side, port_name in ((-1.0, f"IN_{index}"), (1.0, f"OUT_{index}")):
+            assert blocks.port_joins(
+                cfg, islands, y, side, port_name, cfg.stub_landing_max_um
+            ), f"{port_name} at y={y:g} finds no surrogate island"

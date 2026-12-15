@@ -256,8 +256,8 @@ def test_the_summary_names_the_library_and_the_failed_checks(tmp_path):
 
     assert line.startswith("FAIL PDK cells (local):")
     assert "3 cell kind(s)" in line
-    assert "4 variant(s)" in line
-    assert "6 device(s)" in line
+    assert "5 variant(s)" in line
+    assert "7 device(s)" in line
     assert "1 failed check(s)" in line
 
 
@@ -297,3 +297,35 @@ def test_run_writes_the_report(tmp_path, cfg):
 
     assert built.report_path.is_file()
     assert built.report["passes"], [c for c in built.report["checks"] if not c["passes"]]
+
+
+def test_the_card_carries_a_62_port_variant_for_the_31_lane_core():
+    """The Lightmatter target's 31 lanes ask for a 31-in, 31-out core cell."""
+    card = cells_module.load_card()
+    freeform = [rule for rule in card.cells if rule.kind == "freeform_core"]
+    by_ports = {rule.ports: rule for rule in freeform}
+
+    assert sorted(by_ports) == [4, 8, 62]
+    variant = by_ports[62]
+    assert variant.name == "FREEFORM_CORE_31LINE"
+    assert variant.layers == by_ports[8].layers
+    assert variant.size_um == by_ports[8].size_um
+
+
+def test_a_31_lane_core_without_the_62_port_variant_is_reported(tmp_path):
+    """A 62-port core device fails the cells check when the card drops that variant."""
+    shipped = cells_module.load_card()
+    gds, manifest = _chip(tmp_path, shipped)
+    kept = [
+        entry
+        for entry in _cells(yaml.safe_load(cells_module.CARD_PATH.read_text(encoding="utf-8")))
+        if entry["name"] != "FREEFORM_CORE_31LINE"
+    ]
+    card = cells_module.load_card(_card(tmp_path, cells=kept))
+
+    report = cells_module.report(card, gds, manifest)
+
+    cells = _check(report, "cells")
+    assert not cells["passes"]
+    assert "FREEFORM_CORE_31LINE (freeform_core) has 62 port(s)" in cells["detail"]
+    assert "the card has 4, 8" in cells["detail"]

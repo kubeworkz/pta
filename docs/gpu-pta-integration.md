@@ -279,10 +279,13 @@ lane ports and imported with `pta import-em`; a `layout.build_chip` run, which r
 mux bank, lane fan-in, pads and routes; core DRC with `drc.check_gds` on the freeform
 rules at `drc_freeform_um`, opening test included; chip DRC with `drc.check_gds` on the
 waveguide rules, shorts and connectivity, then the electrical deck's DRC and LVS; and
-a `layout_manifest.json` with the bank's lane ports and the build's line ports, which
-the floorplan check and `configs/em_solve_plan.yaml` read. The 31 lanes also span
-120 µm at the 4 µm `port_pitch`, inside the 120 µm `design_ly`, so the port row fits
-the region.
+a `layout_manifest.json` with the bank's `IN_*` and `OUT_*` core ports, the build's
+`CH_IN_*` line ports, the bank's die bounds and an em_verified core status. The
+floorplan check and `configs/em_solve_plan.yaml` read that manifest. The 31 lanes also span
+120 µm at the 4 µm `port_pitch`, with 2 µm clear at each edge inside the 124 µm
+`design_ly`, so the port row fits the region and the outer stubs reach the surrogate fill.
+The cell card carries that bank's freeform core variant with 62 ports in the same 24 × 130 µm
+cell, so a 31-lane build picks its core cell by port count.
 
 **The GPU target, and the die it costs.** The card's third target answers the fastest row
 in the table rather than the measured photonic field: 40 lanes on 8 lines at 40 GBd, which

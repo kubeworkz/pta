@@ -2617,16 +2617,20 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
         f"check prints them: {sentence!r}"
     )
 
-    # The port row is the second geometry fact: the 31 lanes fit the grown region.
+    # The port row is the second geometry fact: the 31 lanes fit with edge margin.
     ports = report["ports"]
     span = next(
         entry for entry in ports["targets"] if entry["name"] == "lightmatter_target"
     )
+    assert span["span_um"] == pytest.approx(120.0)
+    assert span["edge_margin_um"] == pytest.approx(cfg.port_edge_margin_um)
+    assert span["required_um"] == pytest.approx(120.0 + 2 * cfg.port_edge_margin_um)
     assert span["fits"] is True
     region = (
         f"The {target['lanes']} lanes also span {span['span_um']:g} µm at the "
-        f"{ports['port_pitch_um']:g} µm `port_pitch`, inside the "
-        f"{ports['design_ly_um']:g} µm `design_ly`, so the port row fits the region."
+        f"{ports['port_pitch_um']:g} µm `port_pitch`, with {span['edge_margin_um']:g} µm "
+        f"clear at each edge inside the {ports['design_ly_um']:g} µm `design_ly`, so the "
+        "port row fits the region and the outer stubs reach the surrogate fill."
     )
     assert region in prose, (
         "§6's Lightmatter paragraph does not state the port row the grown region holds: "
@@ -2640,4 +2644,5 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
     port_check = next(entry for entry in report["checks"] if entry["check"] == "ports")
     assert port_check["passes"] is True
     assert "lightmatter_target" not in port_check["detail"]
+    assert "need 140 um with edge margin" in port_check["detail"]
     assert "would have to grow" in port_check["detail"]

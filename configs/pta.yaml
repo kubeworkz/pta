@@ -20,8 +20,9 @@ wg_width: 0.800
 
 # --- Freeform design region (um) --------------------------------------------
 design_lx: 18.0
-design_ly: 120.0
+design_ly: 124.0              # 31-lane row (120 um) plus 2 um edge margin each end
 port_pitch: 4.0
+port_edge_margin_um: 2.0     # clear region required beyond the outer port centre
 stub_len: 1.5
 stub_landing_max_um: 6.0    # surrogate fill: how far an access stub may run to find an island
 stub_landing_em_max_um: 0.6 # ingested Tidy3D core: a real design must meet its port here

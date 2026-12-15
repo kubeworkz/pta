@@ -16,17 +16,21 @@ the card against the numbers it just produced:
   same ports, so the two cards agree on the die they are talking about instead of each
   carrying its own idea of the floorplan.
 * **build** — an option's lane bank counts as a die only when the layout manifest
-  draws that many lane and line ports and its chip DRC passed. Every option on the
-  card says whether the drawing is its bank, targets and non-target options alike.
-  A bank the drawing has not grown to is the floorplan's arithmetic, and the report
-  names the stages it would need first: a core solve and `pta import-em`, a
+  carries both `IN_*` and `OUT_*` core ports for that bank, the core block is
+  `em_verified`, its `bounds_um` matches the bank's `die_envelope_um`, and the chip
+  DRC, core DRC and electrical deck DRC and LVS passed. Every option on the card
+  says whether the drawing is its bank, targets and non-target options alike. A bank
+  the drawing has not grown to is the floorplan's arithmetic, and the report names
+  the stages it would need first: a core solve and `pta import-em`, a
   `layout.build_chip` run, core DRC on the `freeform` rules, chip DRC with the
-  deck's electrical checks, a manifest carrying the bank's ports. Each stage states
-  the line it is accepted on and the source that decides it.
-* **ports** — a bank's lane ports are placed at `port_pitch`, so a bank wider than
-  `design_ly`/`port_pitch` + 1 does not fit the region the core is solved in. The check
-  states the span each target bank needs against the config's `design_ly`, and fails a
-  drawing whose own port row cannot fit the region it claims.
+  deck's electrical checks, a manifest carrying the bank's ports, bounds and EM
+  status. Each stage states the line it is accepted on and the source that decides
+  it.
+* **ports** — a bank's lane ports are placed at `port_pitch` and its outer ports need
+  `port_edge_margin_um` of clearance to each design edge, so a bank needs a region at
+  least `(lanes - 1) * port_pitch + 2 * port_edge_margin_um` tall. The check states that
+  requirement for every target bank against the config's `design_ly`, and fails a
+  drawing whose own port row cannot fit the region with that margin.
 * **levers** — every lever the card names (lanes, comb, baud, laser, modulator) has at
   least one option, so "we looked at the levers" is a list and not a claim.
 * **baud** — an option that runs above the build's assumed rate names what would have to
@@ -162,8 +166,9 @@ BUILD_STEPS = (
     ),
     (
         "manifest",
-        "a `layout_manifest.json` with the bank's lane ports and the build's line "
-        "ports, which the floorplan check and `configs/em_solve_plan.yaml` read",
+        "a `layout_manifest.json` with the bank's `IN_*` and `OUT_*` core ports, "
+        "the build's `CH_IN_*` line ports, the bank's die bounds and an em_verified "
+        "core status",
         None,
     ),
 )
@@ -185,6 +190,7 @@ BUILD_STEP_SOURCES = {
 CORE_KIND = "freeform_core"
 MUX_KIND = "wdm_mux"
 LANE_PORT_PATTERN = "IN_*"
+CORE_OUT_PORT_PATTERN = "OUT_*"
 LINE_PORT_PATTERN = "CH_IN_*"
 
 
@@ -547,6 +553,58 @@ def _port_counts(manifest: dict[str, Any], kind: str, pattern: str) -> list[int]
     return counts
 
 
+def _core_port_pairs(manifest: dict[str, Any]) -> list[tuple[int, int]]:
+    """Input and output port counts for every ``freeform_core`` block in the manifest."""
+    pairs: list[tuple[int, int]] = []
+    for block in manifest.get("blocks") or []:
+        if not isinstance(block, dict) or str(block.get("kind", "")) != CORE_KIND:
+            continue
+        ports = block.get("ports") or {}
+        inputs = sum(
+            1 for name in ports if fnmatch.fnmatchcase(str(name), LANE_PORT_PATTERN)
+        )
+        outputs = sum(
+            1 for name in ports if fnmatch.fnmatchcase(str(name), CORE_OUT_PORT_PATTERN)
+        )
+        pairs.append((inputs, outputs))
+    return pairs
+
+
+def _core_ports_cover(manifest: dict[str, Any], lanes: int) -> bool:
+    """True when every core block has ``lanes`` ports in both directions."""
+    pairs = _core_port_pairs(manifest)
+    return bool(pairs) and all(pair == (lanes, lanes) for pair in pairs)
+
+
+def _core_em_solved(manifest: dict[str, Any]) -> bool:
+    """True when every core block carries the ``em_verified`` status."""
+    statuses = [
+        str(block.get("status", ""))
+        for block in manifest.get("blocks") or []
+        if isinstance(block, dict) and str(block.get("kind", "")) == CORE_KIND
+    ]
+    return bool(statuses) and all(status == "em_verified" for status in statuses)
+
+
+def _manifest_bounds(manifest: dict[str, Any]) -> tuple[float, float] | None:
+    """The manifest's drawn width and height in um, or ``None`` when unreadable."""
+    bounds = manifest.get("bounds_um") or {}
+    if not isinstance(bounds, dict):
+        return None
+    try:
+        return float(bounds["width"]), float(bounds["height"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _bank_envelope_um(cfg: AcceleratorConfig, option: ScaleOption) -> tuple[float, float]:
+    """The die width and height a bank's own envelope arithmetic gives."""
+    from . import layout as layout_module
+
+    envelope = layout_module.die_envelope_um(_scaled(cfg, option))
+    return float(envelope["width_um"]), float(envelope["height_um"])
+
+
 def _die(cfg: AcceleratorConfig) -> tuple[float, int]:
     """Drawn die area in mm2, and the dies a 200 mm wafer holds, from the floorplan.
 
@@ -778,6 +836,10 @@ def report(
     cfg: AcceleratorConfig,
     metrics: dict[str, Any] | None = None,
     manifest: dict[str, Any] | None = None,
+    *,
+    core_drc: dict[str, Any] | None = None,
+    deck_drc: dict[str, Any] | None = None,
+    deck_lvs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every option and hold the card to the numbers: baseline, floorplan, levers,
     baud, limits, best, marks.
@@ -790,6 +852,10 @@ def report(
     one the EM plan reads. The baseline row is the build's own die, so its area and its
     lane and line counts have to be the drawn ones, or this report and
     ``configs/em_solve_plan.yaml`` would describe two different chips.
+
+    ``core_drc``, ``deck_drc`` and ``deck_lvs`` are the build's core DRC, electrical
+    deck DRC and electrical LVS reports. A bank counts as drawn only when all three
+    passed, along with the manifest's chip DRC, core EM status, ports and bounds.
     """
     baseline = next(option for option in card.options if option.lever == "baseline")
     base_scaled = _scaled(cfg, baseline)
@@ -935,32 +1001,42 @@ def report(
     # The layout and manifest lines are not wording chosen here: they restate the
     # facts the floorplan check and the build check already compare. The layout line
     # names the die envelope and the port patterns the floorplan check counts; the
-    # manifest line adds the `drc` `passes` flag the build check needs before a bank
-    # counts as drawn.
+    # manifest line adds the observations the build check needs before a bank counts
+    # as drawn: both core port directions, the bank bounds, the EM core status and the
+    # `drc` `passes` flag.
     acceptance_lines = {
         "core": core_acceptance,
         "layout": (
-            f"a `layout_manifest.json` whose `bounds_um` is the {base_area:.2f} mm2 "
+            "a `layout_manifest.json` whose `bounds_um` is the bank's "
             f"`die_envelope_um` die, whose {CORE_KIND} block has the bank's "
-            f"`{LANE_PORT_PATTERN}` lane ports and whose {MUX_KIND} block has the "
-            f"build's `{LINE_PORT_PATTERN}` line ports"
+            f"`{LANE_PORT_PATTERN}` and `{CORE_OUT_PORT_PATTERN}` lane ports and "
+            f"whose {MUX_KIND} block has the build's `{LINE_PORT_PATTERN}` line ports"
         ),
         "manifest": (
             f"a `layout_manifest.json` whose {CORE_KIND} block has the bank's "
-            f"`{LANE_PORT_PATTERN}` lane ports, whose {MUX_KIND} block has the "
-            f"build's `{LINE_PORT_PATTERN}` line ports, and whose `drc` `passes` "
-            "is true"
+            f"`{LANE_PORT_PATTERN}` and `{CORE_OUT_PORT_PATTERN}` lane ports and an "
+            f"`em_verified` status, whose {MUX_KIND} block has the build's "
+            f"`{LINE_PORT_PATTERN}` line ports, whose `bounds_um` matches the bank's "
+            "die envelope, and whose `drc` `passes` is true, with core DRC and the "
+            "electrical deck's DRC and LVS passing"
         ),
     }
+    chip_drc_passes = (
+        None if manifest is None else bool((manifest.get("drc") or {}).get("passes"))
+    )
+    core_drc_passes = None if core_drc is None else bool(core_drc.get("passes"))
+    deck_drc_passes = None if deck_drc is None else bool(deck_drc.get("passes"))
+    deck_lvs_passes = None if deck_lvs is None else bool(deck_lvs.get("passes"))
+    core_em_solved = None if manifest is None else _core_em_solved(manifest)
     build: dict[str, Any] = {
         "drawn": {
             "lanes": floorplan["lanes"],
             "lines": floorplan["lines"],
-            "chip_drc_passes": (
-                None
-                if manifest is None
-                else bool((manifest.get("drc") or {}).get("passes"))
-            ),
+            "core_em_solved": core_em_solved,
+            "chip_drc_passes": chip_drc_passes,
+            "core_drc_passes": core_drc_passes,
+            "deck_drc_passes": deck_drc_passes,
+            "deck_lvs_passes": deck_lvs_passes,
         },
         "steps": [
             {
@@ -975,19 +1051,37 @@ def report(
         "options": [],
     }
     build_problems: list[str] = []
+    manifest_bounds = _manifest_bounds(manifest) if manifest is not None else None
     for option in card.options:
         row = by_name[option.name]
         lanes, lines = int(row["N"]), int(row["K"])
-        drawn = bool(
+        expected_width, expected_height = _bank_envelope_um(cfg, option)
+        bounds_match = bool(
+            manifest_bounds is not None
+            and abs(manifest_bounds[0] - expected_width)
+            <= 1e-6 * max(1.0, expected_width)
+            and abs(manifest_bounds[1] - expected_height)
+            <= 1e-6 * max(1.0, expected_height)
+        )
+        ports_match = bool(
             manifest is not None
-            and floorplan["lanes"] == lanes
+            and _core_ports_cover(manifest, lanes)
             and floorplan["lines"] == lines
-            and (manifest.get("drc") or {}).get("passes") is True
+        )
+        drawn = bool(
+            ports_match
+            and bounds_match
+            and core_em_solved is True
+            and chip_drc_passes is True
+            and core_drc_passes is True
+            and deck_drc_passes is True
+            and deck_lvs_passes is True
         )
         steps = [] if drawn else [name for name, _, _ in BUILD_STEPS]
         # Every option says whether the layout draws its bank, not only the targets: a
         # non-target option that moves the lane count is `die_envelope_um` arithmetic too
-        # until the drawing has that many lanes on those lines and its chip DRC passed.
+        # until the drawing has that many lanes on those lines, its bounds match the bank,
+        # its core is EM-solved and all three DRC reports passed.
         build["options"].append(
             {
                 "name": option.name,
@@ -1011,16 +1105,33 @@ def report(
         )
         if drawn:
             continue
-        # A drawing that carries the bank's ports but whose chip DRC failed is not a
-        # build either: the ports say the bank was drawn, the DRC says it cannot be made.
-        if (
-            manifest is not None
-            and floorplan["lanes"] == lanes
-            and floorplan["lines"] == lines
-        ):
+        # A drawing that carries the bank's ports but fails any other condition is not a
+        # build either: the ports say the bank was drawn, the bounds, core solve and DRC
+        # reports say whether the drawing and the solved core behind it can be built.
+        if manifest is not None and ports_match:
+            reasons: list[str] = []
+            if not bounds_match:
+                if manifest_bounds is None:
+                    reasons.append("its `bounds_um` is missing")
+                else:
+                    reasons.append(
+                        f"its bounds {manifest_bounds[0]:.3f} x {manifest_bounds[1]:.3f} um "
+                        f"do not match the {lanes}-lane bank's {expected_width:.3f} x "
+                        f"{expected_height:.3f} um die envelope"
+                    )
+            if core_em_solved is not True:
+                reasons.append("its freeform core is not EM-solved")
+            if chip_drc_passes is not True:
+                reasons.append("its chip DRC did not pass")
+            if core_drc_passes is not True:
+                reasons.append("its core DRC did not pass")
+            if deck_drc_passes is not True:
+                reasons.append("its electrical deck DRC did not pass")
+            if deck_lvs_passes is not True:
+                reasons.append("its electrical deck LVS did not pass")
             build_problems.append(
-                f"the layout draws {lanes} lanes on {lines} lines and its chip DRC did "
-                f"not pass, so {option.name} is not a built bank yet"
+                f"the layout draws {lanes} lanes on {lines} lines and {option.name} is "
+                "not a built bank yet: " + "; ".join(reasons)
             )
     analytic = [entry for entry in build["targets"] if not entry["drawn"]]
     # The non-target options at another lane count get the same verdict beside the targets.
@@ -1042,7 +1153,8 @@ def report(
     elif not analytic:
         build_detail = (
             f"every target bank is the drawn die: {floorplan['lanes']} lanes and "
-            f"{floorplan['lines']} lines, chip DRC passed" + option_detail
+            f"{floorplan['lines']} lines, core EM-solved, core DRC, chip DRC and "
+            "electrical deck DRC/LVS passed" + option_detail
         )
     else:
         banks = ", ".join(
@@ -1066,27 +1178,34 @@ def report(
 
     # -- ports: does a bank's port row fit the region the core is solved in? -----------
     # Throughput rises as the square of the lane count without asking whether that many
-    # ports fit: the ports sit at `port_pitch`, so a bank needs a region at least
-    # (lanes - 1) * `port_pitch` tall. The drawn build's four lanes fit the 120 um region,
-    # and the 31-lane Lightmatter bank fits it exactly; the 35- and 40-lane banks span
-    # 136 and 156 um, so their numbers describe a solve the config cannot host until the
-    # region grows. This check states the span for every target bank and fails a
-    # drawing whose own port row cannot fit the region it claims.
+    # ports fit: the ports sit at `port_pitch`, and each outer port needs
+    # `port_edge_margin_um` clear to the design edge, so a bank needs
+    # (lanes - 1) * `port_pitch` + 2 * `port_edge_margin_um` of region height. The drawn
+    # build's four lanes fit the 124 um region, and the 31-lane Lightmatter bank needs
+    # 124 um, so it fits; the 35- and 40-lane banks need 140 and 160 um, so their numbers
+    # describe a solve the config cannot host until the region grows. This check states
+    # the requirement for every target bank and fails a drawing whose own port row cannot
+    # fit the region with that margin.
     ports: dict[str, Any] = {
         "port_pitch_um": float(cfg.port_pitch),
+        "edge_margin_um": float(cfg.port_edge_margin_um),
         "design_ly_um": float(cfg.design_ly),
         "targets": [],
     }
     ports_problems: list[str] = []
     for entry in build["targets"]:
         span_um = (entry["lanes"] - 1) * float(cfg.port_pitch)
-        fits = span_um <= float(cfg.design_ly)
+        margin_um = float(cfg.port_edge_margin_um)
+        required_um = span_um + 2.0 * margin_um
+        fits = required_um <= float(cfg.design_ly)
         ports["targets"].append(
             {
                 "name": entry["name"],
                 "lanes": entry["lanes"],
                 "lines": entry["lines"],
                 "span_um": span_um,
+                "edge_margin_um": margin_um,
+                "required_um": required_um,
                 "design_ly_um": float(cfg.design_ly),
                 "fits": fits,
                 "drawn": entry["drawn"],
@@ -1095,7 +1214,8 @@ def report(
         if not fits and entry["drawn"]:
             ports_problems.append(
                 f"the layout draws {entry['lanes']} lanes whose port row spans {span_um:g} "
-                f"um against the {float(cfg.design_ly):g} um design_ly; that drawing cannot "
+                f"um and needs {margin_um:g} um clear at each edge, {required_um:g} um in "
+                f"all against the {float(cfg.design_ly):g} um design_ly; that drawing cannot "
                 "hold the row it claims"
             )
     wide = [entry for entry in ports["targets"] if not entry["fits"]]
@@ -1103,12 +1223,14 @@ def report(
         ports_detail = "; ".join(ports_problems[:3])
     elif not wide:
         ports_detail = (
-            f"every target bank's port row fits the {float(cfg.design_ly):g} um design_ly at "
-            f"the {float(cfg.port_pitch):g} um port pitch"
+            f"every target bank's port row fits the {float(cfg.design_ly):g} um design_ly "
+            f"with {float(cfg.port_edge_margin_um):g} um clear at each edge at the "
+            f"{float(cfg.port_pitch):g} um port pitch"
         )
     else:
         banks = "; ".join(
-            f"{entry['name']}'s {entry['lanes']} lanes span {entry['span_um']:g} um"
+            f"{entry['name']}'s {entry['lanes']} lanes span {entry['span_um']:g} um and "
+            f"need {entry['required_um']:g} um with edge margin"
             for entry in wide
         )
         ports_detail = (
@@ -1639,7 +1761,8 @@ def run(
     ``metrics`` is the payload the pipeline has just computed. Without it the build's
     ``metrics.json`` is read when it is there, so `pta throughput` on its own still holds
     the baseline to the artifact rather than to a fresh evaluation of the same config.
-    The layout manifest is read the same way, and it is the manifest `pta em-plan` reads.
+    The layout manifest and the core DRC and electrical deck DRC/LVS reports are read the
+    same way, so a bank counts as drawn only on the build's own reports.
     """
     card = load_card(card_path)
     payload = metrics
@@ -1648,7 +1771,21 @@ def run(
         payload = _load_json(metrics_file) if metrics_file.is_file() else None
     manifest_file = Path(manifest_path) if manifest_path is not None else cfg.path("layout")
     manifest = _load_json(manifest_file) if manifest_file.is_file() else None
-    result = report(card, cfg, payload, manifest)
+    core_drc_file = cfg.path("drc_core")
+    core_drc = _load_json(core_drc_file) if core_drc_file.is_file() else None
+    deck_drc_file = cfg.path("deck_drc")
+    deck_drc = _load_json(deck_drc_file) if deck_drc_file.is_file() else None
+    deck_lvs_file = cfg.path("deck_lvs")
+    deck_lvs = _load_json(deck_lvs_file) if deck_lvs_file.is_file() else None
+    result = report(
+        card,
+        cfg,
+        payload,
+        manifest,
+        core_drc=core_drc,
+        deck_drc=deck_drc,
+        deck_lvs=deck_lvs,
+    )
     return ThroughputResult(report=result, report_path=_write(result, cfg.path("scaling")))
 
 

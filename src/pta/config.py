@@ -87,8 +87,11 @@ class AcceleratorConfig:
 
     # Freeform design region (um)
     design_lx: float = 18.0
-    design_ly: float = 120.0
+    design_ly: float = 124.0
     port_pitch: float = 4.0
+    # Clear region required beyond the outer port centre: the bank's port row and
+    # the surrogate fill rows that meet it have to sit inside the design region.
+    port_edge_margin_um: float = 2.0
     stub_len: float = 1.5
     # Furthest an access stub may run into the design region. The surrogate is a random
     # fill and needs several microns; an ingested Tidy3D core must present material at its
@@ -254,6 +257,8 @@ class AcceleratorConfig:
             raise ValueError("drc_min_width must not exceed the waveguide width")
         if self.port_pad_depth_um < 0.0 or self.port_pad_margin_um < 0.0:
             raise ValueError("port pad depth and margin must not be negative")
+        if self.port_edge_margin_um <= 0.0:
+            raise ValueError("port_edge_margin_um must be positive")
         if self.trim_budget_mw <= 0.0:
             raise ValueError("trim_budget_mw must be positive")
         if self.optics_temperature_c <= -273.15:

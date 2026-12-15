@@ -536,7 +536,7 @@ def test_cli_reports_core_npz_missing_required_arrays(tmp_path, capsys):
 def test_cli_reports_core_from_a_different_design_region(tmp_path, cfg, capsys):
     """A core solved on another design region must name the mismatch, not traceback.
 
-    The shipped 6 x 6 um replica ingested with the golden 18 x 120 um config made
+    The shipped 6 x 6 um replica ingested with the golden 18 x 124 um config made
     ``polygons.density_to_polygons`` raise its raw shape ``ValueError``; the CLI must
     name both grids, point at the override that resolves it and exit without a traceback.
     """
@@ -586,7 +586,7 @@ def test_cli_metrics_reports_core_from_a_different_design_region(tmp_path, cfg, 
 def test_cli_reports_core_from_a_smaller_region_with_the_same_grid(tmp_path, cfg, capsys):
     """A same-shaped density map from another region must be refused, not traceback.
 
-    A 9 x 60 um core on a 0.02 um grid holds a 450 x 3000 map like the golden 18 x 120
+    A 9 x 62 um core on a 0.02 um grid holds a 450 x 3100 map like the golden 18 x 124
     um config, so the shape check alone let it through and ``blocks.freeform_core``
     raised
     its raw port-landing ``ValueError``; the recorded design region must name the
@@ -596,7 +596,7 @@ def test_cli_reports_core_from_a_smaller_region_with_the_same_grid(tmp_path, cfg
     solved = load_config(
         golden,
         design_lx=9.0,
-        design_ly=60.0,
+        design_ly=62.0,
         dl_opt=0.02,
         artifacts_dir=tmp_path / "solved_artifacts",
     )
@@ -610,7 +610,7 @@ def test_cli_reports_core_from_a_smaller_region_with_the_same_grid(tmp_path, cfg
     assert exit_code == 1
     assert captured.err.startswith("pta: error:")
     assert str(path) in captured.err
-    assert "9 x 60 um design region" in captured.err
+    assert "9 x 62 um design region" in captured.err
     assert f"{cfg.design_lx:g} x {cfg.design_ly:g} um" in captured.err
     assert "same shape but cover different areas" in captured.err
     assert "--set dl_opt=" in captured.err

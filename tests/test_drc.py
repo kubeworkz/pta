@@ -376,15 +376,15 @@ def test_generated_core_clears_the_freeform_rule(tmp_path, cfg):
     """
     from pta import core, polygons
 
-    cases = [(seed, 120.0, 1.2) for seed in (3, 7, 11, 42)]
-    cases += [(7, 20.0, 1.2), (7, 120.0, 0.5), (7, 120.0, 1.5)]
+    cases = [(seed, 124.0, 1.2) for seed in (3, 7, 11, 42)]
+    cases += [(7, 20.0, 1.2), (7, 124.0, 0.5), (7, 124.0, 1.5)]
     sigma_fields = {}
     for seed, design_ly, feature_sigma in cases:
         varied = cfg.with_overrides(
             seed=seed, design_ly=design_ly, feature_sigma_um=feature_sigma
         )
         density = core.surrogate_density(varied)
-        if seed == 7 and design_ly == 120.0:
+        if seed == 7 and design_ly == 124.0:
             sigma_fields[feature_sigma] = density
         boundaries = polygons.density_to_polygons(density, varied)
         library = gdstk.Library()

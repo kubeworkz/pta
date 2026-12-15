@@ -9,7 +9,7 @@ checks DRC, solves the circuit, verifies the signed MVM and writes the portal bu
 
 ```
 COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform core ──► 180° hybrid ──► balanced PD
-   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×120 µm)    ▲
+   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×124 µm)    ▲
                                                                         │
                                               COMB_LO_IN_i (off-chip LO comb)
 ```
@@ -78,7 +78,7 @@ Point the pipeline at an electromagnetic core with `pta all --core artifacts/cor
 the schema is the one `pta design` writes, so the Tidy3D S-matrix drops in without code
 changes. The shipped `artifacts/core_smatrix.npz` is the 2-input Meep replica on its 6 x 6 um
 region, not a golden 4 x 4 core, so the golden config refuses its density -- expected shape
-(450, 3000), got (150, 150) -- and it needs that geometry on the command line:
+(450, 3100), got (150, 150) -- and it needs that geometry on the command line:
 
 ```bash
 pta all --core artifacts/core_smatrix.npz \
@@ -86,7 +86,7 @@ pta all --core artifacts/core_smatrix.npz \
 ```
 
 A core from `pta design`, or the golden import below that overwrites that path, is on the
-golden 18 x 120 um region (`N = 4`) and needs none of those overrides.
+golden 18 x 124 um region (`N = 4`) and needs none of those overrides.
 
 A core file also records the design region it was solved on, as `design_lx`, `design_ly` and
 `dl_opt` in um. `--core` refuses a core whose region differs from the config's even when the

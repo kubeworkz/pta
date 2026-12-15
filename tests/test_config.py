@@ -29,7 +29,7 @@ def test_derived_quantities(cfg):
     assert cfg.freqs_hz.shape == (3,)
     assert cfg.freqs_hz[0] == pytest.approx(299792458.0 / 1.545e-6, rel=1e-9)
     assert cfg.phi_ref.shape == (3,)
-    assert cfg.nx == 450 and cfg.ny == 3000
+    assert cfg.nx == 450 and cfg.ny == 3100
     assert cfg.lane_pitch == pytest.approx(3 * 127.0 + 250.0)
 
 
