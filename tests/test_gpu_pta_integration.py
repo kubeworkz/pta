@@ -2567,3 +2567,57 @@ def test_the_section_6_rival_prose_is_the_card_notes_ones(cfg):
         "§6 says the third target answers the fastest row; the card's fastest reference "
         f"is {fastest!r} and the target names {targets[2].reference!r}"
     )
+
+def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg):
+    """The 31 lanes are arithmetic until a layout draws them; §6 names what that takes.
+
+    The throughput report's build check holds every target bank to the drawn die and names
+    the stages an analytic bank needs. The paragraph beside the Lightmatter row is where a
+    reader meets the ratio, so it carries the check's own statement: the drawn lanes and
+    lines, the 31-lane bank that is not among them, and the stages it would need first. A
+    moved floorplan, a renamed stage or a drawing the bank grew into fails here beside the
+    sentence. The manifest is built from the config the way the drawing's is shaped, so
+    this runs without an artifacts directory.
+    """
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    envelope = layout.die_envelope_um(cfg)
+    manifest = {
+        "bounds_um": {"width": envelope["width_um"], "height": envelope["height_um"]},
+        "blocks": [
+            {
+                "kind": "freeform_core",
+                "ports": {f"IN_{i}": {} for i in range(cfg.N)}
+                | {f"OUT_{i}": {} for i in range(cfg.N)},
+            },
+            {
+                "kind": "wdm_mux",
+                "ports": {f"CH_IN_{i}": {} for i in range(cfg.K)} | {"BUS_OUT": {}},
+            },
+        ],
+        "drc": {"passes": True},
+    }
+    report = throughput.report(throughput.load_card(), cfg, manifest=manifest)
+    build = report["build"]
+    target = next(
+        entry for entry in build["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert target["drawn"] is False
+    assert (target["lanes"], target["lines"]) == (31, 3)
+
+    needs = "; ".join(entry["needs"] for entry in build["steps"][:-1])
+    needs += "; and " + build["steps"][-1]["needs"]
+    sentence = (
+        f"The layout draws {build['drawn']['lanes']} lanes and {build['drawn']['lines']} "
+        f"lines, so its {target['lanes']} lanes on {target['lines']} lines are "
+        "`die_envelope_um` arithmetic, not a build: the throughput report's build check "
+        "says the bank needs " + needs + "."
+    )
+    assert sentence in prose, (
+        "§6's Lightmatter paragraph does not state the bank and its stages as the build "
+        f"check prints them: {sentence!r}"
+    )
+
+    # The check the sentence cites has to be the one that fails or draws that bank.
+    check = next(entry for entry in report["checks"] if entry["check"] == "build")
+    assert check["passes"] is True
+    assert "`die_envelope_um` arithmetic" in check["detail"]

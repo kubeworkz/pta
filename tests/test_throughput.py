@@ -301,7 +301,7 @@ def test_the_build_check_names_what_an_undrawn_target_bank_needs():
         "`pta import-em`",
         "`layout.build_chip`",
         "`drc.check_gds`",
-        "`deck.run`",
+        "the electrical deck's DRC and LVS",
         "`layout_manifest.json`",
     ):
         assert step in check["detail"], f"the build check does not name {step}"

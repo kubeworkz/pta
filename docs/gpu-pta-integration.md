@@ -272,7 +272,15 @@ power and area limits. The build fails when the card carries fewer lanes than th
 corner needs, which is the rule the PACE target is held to as well. Read the bank and both
 ratios as the model's, like every other figure here: they are what the system model and
 the card's sweep print at the assumed 25 GBd, the part has not been measured, and a ratio
-to a chip someone else measured is not a measurement of this one.
+to a chip someone else measured is not a measurement of this one. The layout draws 4 lanes
+and 3 lines, so its 31 lanes on 3 lines are `die_envelope_um` arithmetic, not a build: the
+throughput report's build check says the bank needs a freeform core solved for the bank's
+lane ports and imported with `pta import-em`; a `layout.build_chip` run, which rebuilds the
+mux bank, lane fan-in, pads and routes; core DRC with `drc.check_gds` on the freeform
+rules at `drc_freeform_um`, opening test included; chip DRC with `drc.check_gds` on the
+waveguide rules, shorts and connectivity, then the electrical deck's DRC and LVS; and
+a `layout_manifest.json` with the bank's lane ports and the build's line ports, which
+the floorplan check and `configs/em_solve_plan.yaml` read.
 
 **The GPU target, and the die it costs.** The card's third target answers the fastest row
 in the table rather than the measured photonic field: 40 lanes on 8 lines at 40 GBd, which

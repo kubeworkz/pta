@@ -133,24 +133,23 @@ BUILD_STEPS = (
     ),
     (
         "layout",
-        "run `layout.build_chip` for the bank, which rebuilds the mux bank, lane "
-        "fan-in, pads and routes",
+        "a `layout.build_chip` run, which rebuilds the mux bank, lane fan-in, pads and "
+        "routes",
     ),
     (
         "core_drc",
-        "run `drc.check_gds` on the core GDS with the `freeform` rules at "
-        "`drc_freeform_um`, opening test included",
+        "core DRC with `drc.check_gds` on the freeform rules at `drc_freeform_um`, "
+        "opening test included",
     ),
     (
         "chip_drc",
-        "run `drc.check_gds` on the chip GDS with the `waveguide` rules, shorts and "
-        "connectivity, then `deck.run` for the electrical DRC and LVS",
+        "chip DRC with `drc.check_gds` on the waveguide rules, shorts and "
+        "connectivity, then the electrical deck's DRC and LVS",
     ),
     (
         "manifest",
-        "write a `layout_manifest.json` with the bank's lane ports and the build's "
-        "line ports, which this report's floorplan check and "
-        "`configs/em_solve_plan.yaml` read",
+        "a `layout_manifest.json` with the bank's lane ports and the build's line "
+        "ports, which the floorplan check and `configs/em_solve_plan.yaml` read",
     ),
 )
 
