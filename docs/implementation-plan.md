@@ -196,8 +196,13 @@ the edge of a surviving island leaves the component count untouched. The opening
 is the material that no inscribed disk of radius `w/2` covers, which is the morphological
 definition of a feature narrower than `w`. Convex corners fail the same test by geometry, so
 each residual is compared with the cap reach `r / tan(θ/2)` of the corner it touches; only
-material beyond every such cap is reported. The generated core measures 0.252 µm width,
-0.431 µm gap and zero opening defects against 0.140 µm. The eight stubs are **access
+material beyond every such cap is reported. The generated core is a lattice of 2.00 µm
+blocks separated by 0.28 µm gaps, so the 0.140 µm rule holds for any seed and region:
+the measured smallest gap is 0.279 µm and the opening test finds zero defects (the
+2.00 µm block width saturates the width measurement ceiling at 0.252 µm). The fill
+field's correlation length (`feature_sigma_um`) is divided by the lattice pitch with
+no lower clamp, so different sigma values select different blocks, and it cannot make
+blocks smaller or closer. The eight stubs are **access
 waveguides**: each runs from its chip port into the design region until it shares at least
 0.1 µm² with an island, which takes 0.2–3.2 µm depending on the port; those leads are not
 part of the optimized scatterer, their depth per port and the applied limit are recorded in

@@ -367,29 +367,47 @@ def test_opening_does_not_flag_right_angle_corners(tmp_path, cfg):
 
 
 def test_generated_core_clears_the_freeform_rule(tmp_path, cfg):
-    """The surrogate must pass the rule it is checked against, not just on average.
+    """The surrogate must clear the 140 nm rule for any seed, region and sigma.
 
-    This locks the correlation length that makes the thresholded field manufacturable: a
-    0.24 um field produced 85-120 nm gaps between large islands, which the polygon-level
-    checker (now that it actually reads the core GDS) reports as real defects.
+    The lattice fill emits 2.00 um blocks with 0.28 um gaps, so the rule holds by
+    construction; ``feature_sigma_um`` only clusters blocks and cannot shrink a feature or
+    close a gap. This loops over seeds, a short and the full design region, and sigmas on
+    both sides of the configured 1.2 um.
     """
     from pta import core, polygons
 
-    boundaries = polygons.density_to_polygons(core.surrogate_density(cfg), cfg)
-    library = gdstk.Library()
-    cell = library.new_cell("CORE")
-    for points in boundaries:
-        cell.add(gdstk.Polygon(np.asarray(points), layer=1, datatype=0))
-    path = tmp_path / "core.gds"
-    library.write_gds(str(path))
+    cases = [(seed, 120.0, 1.2) for seed in (3, 7, 11, 42)]
+    cases += [(7, 20.0, 1.2), (7, 120.0, 0.5), (7, 120.0, 1.5)]
+    sigma_fields = {}
+    for seed, design_ly, feature_sigma in cases:
+        varied = cfg.with_overrides(
+            seed=seed, design_ly=design_ly, feature_sigma_um=feature_sigma
+        )
+        density = core.surrogate_density(varied)
+        if seed == 7 and design_ly == 120.0:
+            sigma_fields[feature_sigma] = density
+        boundaries = polygons.density_to_polygons(density, varied)
+        library = gdstk.Library()
+        cell = library.new_cell("CORE")
+        for points in boundaries:
+            cell.add(gdstk.Polygon(np.asarray(points), layer=1, datatype=0))
+        path = tmp_path / f"core_{seed}_{design_ly:g}_{feature_sigma:g}.gds"
+        library.write_gds(str(path))
 
-    report = check_gds(
-        path, cfg, min_width=cfg.drc_freeform_um, min_gap=cfg.drc_freeform_um,
-        width_method="erosion", rules="freeform",
-    )
-    limit = cfg.drc_freeform_um - report["resolution_um"]
-    assert report["components_checked"] == 1
-    assert report["width"]["measured_min_um"] >= limit
-    assert report["gap"]["measured_min_um"] >= limit
-    assert report["opening"]["count"] == 0
-    assert report["passes"] is True
+        report = check_gds(
+            path, varied, min_width=varied.drc_freeform_um,
+            min_gap=varied.drc_freeform_um,
+            width_method="erosion", rules="freeform",
+        )
+        limit = varied.drc_freeform_um - report["resolution_um"]
+        label = f"seed={seed} ly={design_ly:g} sigma={feature_sigma:g}"
+        assert report["components_checked"] == 1, label
+        assert report["width"]["measured_min_um"] >= limit, label
+        assert report["gap"]["measured_min_um"] >= limit, label
+        assert report["opening"]["count"] == 0, label
+        assert report["passes"] is True, label
+    # The sigma cases must not collapse to the same field.
+    assert len(sigma_fields) == 3
+    assert not np.array_equal(sigma_fields[0.5], sigma_fields[1.2])
+    assert not np.array_equal(sigma_fields[0.5], sigma_fields[1.5])
+    assert not np.array_equal(sigma_fields[1.2], sigma_fields[1.5])
