@@ -1,0 +1,4 @@
+# 31-lane Lightmatter-target configuration for the Tidy3D solve setup.
+# Omitted fields use AcceleratorConfig defaults, which equal configs/pta.yaml.
+N: 31
+artifacts_dir: artifacts/tidy3d_31lane

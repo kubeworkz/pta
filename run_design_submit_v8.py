@@ -47,7 +47,9 @@ from pta import layout as layout_module  # noqa: E402
 from pta.config import load_config  # noqa: E402
 from pta.core import build_core  # noqa: E402
 
-cfg = load_config()
+_config_path = os.environ.get("PTA_CONFIG")
+cfg = load_config(_config_path)
+_config_args = ["--config", str(_config_path)] if _config_path else []
 tidy3d_dir = Path(cfg.artifacts_dir) / "tidy3d"
 tidy3d_dir.mkdir(parents=True, exist_ok=True)
 pdk.install(cfg)
@@ -228,6 +230,7 @@ command = [
     "-m",
     "pta",
     "import-em",
+    *_config_args,
     "--design-data",
     str(design_data),
     "--verify-data",
@@ -248,6 +251,7 @@ command = [
     "-m",
     "pta",
     "all",
+    *_config_args,
     "--core",
     str(core_out),
     "--out",
