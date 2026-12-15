@@ -978,27 +978,27 @@ def test_run_writes_the_report_and_holds_it_to_the_artifact(tmp_path):
 def test_the_ports_check_names_the_region_a_target_bank_would_need():
     """Lanes sit at `port_pitch`, so a bank wider than the region cannot be drawn.
 
-    The lightmatter target's 31 lanes span 120 um at the 4 um port pitch against a 20 um
-    design_ly, so the region would have to grow before the core takes them. The check
-    states that span for every target bank and fails a drawing whose own port row cannot
-    fit.
+    The lightmatter target's 31 lanes span 120 um at the 4 um port pitch and fit the
+    120 um design_ly; the compatible and gpu_league targets span 136 and 156 um, so the
+    region would have to grow before the core takes them. The check states that span for
+    every target bank and fails a drawing whose own port row cannot fit.
     """
     payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
     check = next(entry for entry in payload["checks"] if entry["check"] == "ports")
     assert check["passes"] is True
-    assert "lightmatter_target's 31 lanes span 120 um" in check["detail"]
+    assert "compatible's 35 lanes span 136 um" in check["detail"]
+    assert "gpu_league's 40 lanes span 156 um" in check["detail"]
     assert "would have to grow" in check["detail"]
 
-    target = next(
-        entry for entry in payload["ports"]["targets"] if entry["name"] == "lightmatter_target"
-    )
+    targets = {entry["name"]: entry for entry in payload["ports"]["targets"]}
+    target = targets["lightmatter_target"]
     assert target["span_um"] == pytest.approx(120.0)
-    assert target["design_ly_um"] == pytest.approx(20.0)
-    assert target["fits"] is False
+    assert target["design_ly_um"] == pytest.approx(120.0)
+    assert target["fits"] is True
 
-    # A manifest that claims the 31-lane bank for a 20 um region cannot hold its port row.
+    # A manifest that claims a 35-lane bank cannot hold its port row in the 120 um region.
     cfg = AcceleratorConfig()
-    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest = _manifest(cfg, lanes=35, lines=3)
     manifest["drc"] = {"passes": True}
     payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
     assert "ports" in _failed(payload)

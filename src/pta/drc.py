@@ -42,7 +42,7 @@ mean width (``width_method="erosion"``) and the opening test for local features.
 erosion only reports a whole component vanishing or splitting; a spur that disappears from
 the edge of a surviving island leaves no trace, which is why the opening test is required
 there and not on the routed layer (whose smooth bends would turn every corner into a cap).
-The generated surrogate clears the rule: 0.252 um narrowest island, 0.281 um smallest gap
+The generated surrogate clears the rule: 0.252 um narrowest island, 0.431 um smallest gap
 and no opening defect at the 0.140 um rule. The first run of that check also exposed that
 the core GDS had never been inspected at all - its polygons sit in the top cell rather than
 behind a reference, and the old instance reader returned an empty list for it.

@@ -2617,20 +2617,19 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
         f"check prints them: {sentence!r}"
     )
 
-    # The port row is the second geometry fact: the bank's lanes do not fit design_ly.
+    # The port row is the second geometry fact: the 31 lanes fit the grown region.
     ports = report["ports"]
     span = next(
         entry for entry in ports["targets"] if entry["name"] == "lightmatter_target"
     )
-    assert span["fits"] is False
+    assert span["fits"] is True
     region = (
         f"The {target['lanes']} lanes also span {span['span_um']:g} µm at the "
-        f"{ports['port_pitch_um']:g} µm `port_pitch` and `design_ly` is "
-        f"{ports['design_ly_um']:g} µm, so the region would have to grow before the core "
-        "can take them."
+        f"{ports['port_pitch_um']:g} µm `port_pitch`, inside the "
+        f"{ports['design_ly_um']:g} µm `design_ly`, so the port row fits the region."
     )
     assert region in prose, (
-        "§6's Lightmatter paragraph does not state the port row the region cannot hold: "
+        "§6's Lightmatter paragraph does not state the port row the grown region holds: "
         f"{region!r}"
     )
 
@@ -2640,4 +2639,5 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
     assert "`die_envelope_um` arithmetic" in check["detail"]
     port_check = next(entry for entry in report["checks"] if entry["check"] == "ports")
     assert port_check["passes"] is True
+    assert "lightmatter_target" not in port_check["detail"]
     assert "would have to grow" in port_check["detail"]

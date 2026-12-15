@@ -530,9 +530,9 @@ Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. 
 
 | Parameter | Value | Unit |
 |---|---|---|
-| `design_lx × design_ly` | 18.0 × 20.0 | µm |
+| `design_lx × design_ly` | 18.0 × 120.0 | µm |
 | `dl_opt` (pixel) | 0.040 | µm |
-| grid | 450 × 500 | px |
+| grid | 450 × 3000 | px |
 | `port_pitch` | 4.0 | µm |
 | `stub_len` (access waveguide) | 1.5 | µm |
 | stub landing limit | 6.0 analytic / 0.6 ingested | µm |

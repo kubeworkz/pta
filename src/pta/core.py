@@ -138,8 +138,8 @@ def surrogate_density(cfg: AcceleratorConfig, seed_offset: int = 101) -> np.ndar
     """Deterministic band-limited fill used before a Tidy3D adjoint result exists.
 
     The field is Gaussian-correlated with a correlation length of
-    ``cfg.feature_sigma_um``. At 0.50 um every island and trench clears the 140 nm freeform
-    rule after thresholding and contouring (assembled core: 0.252 um width, 0.281 um gap).
+    ``cfg.feature_sigma_um``. At 1.20 um every island and trench clears the 140 nm freeform
+    rule after thresholding and contouring (assembled core: 0.252 um width, 0.431 um gap).
     At the
     0.24 um used before, thresholding still produced 85-120 nm gaps between large islands
     that no morphological repair could remove without creating a sub-rule bridge, so the

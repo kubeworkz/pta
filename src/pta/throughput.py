@@ -1067,9 +1067,10 @@ def report(
     # -- ports: does a bank's port row fit the region the core is solved in? -----------
     # Throughput rises as the square of the lane count without asking whether that many
     # ports fit: the ports sit at `port_pitch`, so a bank needs a region at least
-    # (lanes - 1) * `port_pitch` tall. The drawn build's four lanes fit the 20 um region;
-    # a 31-lane bank does not, and its numbers describe a solve the config cannot host
-    # until the region grows. This check states the span for every target bank and fails a
+    # (lanes - 1) * `port_pitch` tall. The drawn build's four lanes fit the 120 um region,
+    # and the 31-lane Lightmatter bank fits it exactly; the 35- and 40-lane banks span
+    # 136 and 156 um, so their numbers describe a solve the config cannot host until the
+    # region grows. This check states the span for every target bank and fails a
     # drawing whose own port row cannot fit the region it claims.
     ports: dict[str, Any] = {
         "port_pitch_um": float(cfg.port_pitch),

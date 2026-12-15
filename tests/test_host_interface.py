@@ -1321,7 +1321,7 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
     Checked here: the config-backed rows of §5.1-5.6 hold the figures this config gives, at the
     precision each row states, including the two indices `n_eff` is derived from in its own
     row; the figures §5 computes rather than reads (`V_π` from `v_pi_l` and `mod_length_mm`,
-    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 500
+    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 3000
     grid from the design region and `dl_opt`, and the stub-landing and port-pad rows that pack
     two fields each); and the row list cannot shrink, so a rewrite that drops one fails here.
 

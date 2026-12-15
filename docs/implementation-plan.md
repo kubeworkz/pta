@@ -32,13 +32,13 @@ mechanical design, and the foundry's proprietary DRC deck.
 
 ```
 COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform core ──► 180° hybrid ──► balanced PD
-   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×20 µm)     ▲
+   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×120 µm)    ▲
                                                                         │
                                               COMB_LO_IN_i (off-chip LO comb)
 ```
 
 * **Comb**: K = 3 lines at 1545 / 1550 / 1555 nm (625 GHz spacing), 4 mW per line.
-* **Core**: 4 inputs × 4 outputs, 18 × 20 µm freeform region, 140 nm feature limit,
+* **Core**: 4 inputs × 4 outputs, 18 × 120 µm freeform region, 140 nm feature limit,
   0.1 dB excess loss, one complex S-matrix per line.
 * **Signed weights**: null-biased push-pull MZMs set the magnitude, the 180° hybrid plus
   balanced detector difference gives the sign — no negative optical amplitudes are needed.
@@ -197,7 +197,7 @@ is the material that no inscribed disk of radius `w/2` covers, which is the morp
 definition of a feature narrower than `w`. Convex corners fail the same test by geometry, so
 each residual is compared with the cap reach `r / tan(θ/2)` of the corner it touches; only
 material beyond every such cap is reported. The generated core measures 0.252 µm width,
-0.281 µm gap and zero opening defects against 0.140 µm. The eight stubs are **access
+0.431 µm gap and zero opening defects against 0.140 µm. The eight stubs are **access
 waveguides**: each runs from its chip port into the design region until it shares at least
 0.1 µm² with an island, which takes 0.2–3.2 µm depending on the port; those leads are not
 part of the optimized scatterer, their depth per port and the applied limit are recorded in

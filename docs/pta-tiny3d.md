@@ -42,7 +42,7 @@ t_tfln = 0.300    # Unetched X-cut TFLN slab on top
 wg_width = 0.800  # Single-mode strip width
 
 # Design Region Geometry
-design_lx, design_ly = 18.0, 24.0
+design_lx, design_ly = 18.0, 120.0
 pitch_in = 4.0
 pitch_out = 2.5
 dl = 0.04  # 40 nm grid resolution (use 20 nm for final verification)
@@ -493,7 +493,7 @@ freq0 = float(np.mean(freqs))
 # Layer stack (um)
 t_sin, t_gap, t_tfln = 0.300, 0.050, 0.300
 wg_width = 0.800
-design_lx, design_ly = 18.0, 20.0
+design_lx, design_ly = 18.0, 120.0
 pitch = 4.0
 dl = 0.04
 nx, ny = int(design_lx / dl), int(design_ly / dl)
@@ -687,7 +687,7 @@ N = W_targets.shape
 # ==============================================================================
 def create_coherent_freeform_core(s_mat: np.ndarray, freq_grid: np.ndarray) -> pf.Component:
     core = pf.Component("COHERENT_COMB_TENSOR_CORE")
-    box_w, box_h = 18.0, 20.0
+    box_w, box_h = 18.0, 120.0
     core.add((1, 0), pf.Rectangle(center=(0, 0), size=(box_w, box_h)))
 
     port_names = []
@@ -1103,10 +1103,10 @@ def create_physical_tfln_mzm(idx: int, mod_len: float = 2500.0) -> pf.Component:
 def generate_complete_gds(filename: str = "drc_clean_coherent_tensor_accelerator.gds"):
     chip = pf.Component("COHERENT_TFLN_SIN_ACCELERATOR_CHIP")
     
-    # 1. Central Freeform Tensor Core (20 x 24 um SiN scatterer region + bonded TFLN)
+    # 1. Central Freeform Tensor Core (18 x 120 um SiN scatterer region + bonded TFLN)
     core = pf.Component("FREEFORM_CORE_LAYOUT")
-    core.add(LAYER_SIN_CORE, pf.Rectangle(center=(0, 0), size=(18.0, 20.0)))
-    core.add(LAYER_TFLN_SLAB, pf.Rectangle(center=(0, 0), size=(24.0, 26.0)))
+    core.add(LAYER_SIN_CORE, pf.Rectangle(center=(0, 0), size=(18.0, 120.0)))
+    core.add(LAYER_TFLN_SLAB, pf.Rectangle(center=(0, 0), size=(24.0, 126.0)))
     for i in range(N):
         y_p = (i - (N - 1) / 2) * 4.0
         core.add_port(pf.Port(center=(-9.0, y_p), input_direction=0, spec=sin_strip_spec), name=f"IN_{i}")
@@ -1375,7 +1375,7 @@ freq0 = float(np.mean(freqs))
 t_sin = 0.300
 t_gap = 0.050
 t_tfln = 0.300
-design_lx, design_ly = 18.0, 20.0
+design_lx, design_ly = 18.0, 120.0
 stub_len = 1.5
 pitch = 4.0
 

@@ -87,7 +87,7 @@ class AcceleratorConfig:
 
     # Freeform design region (um)
     design_lx: float = 18.0
-    design_ly: float = 20.0
+    design_ly: float = 120.0
     port_pitch: float = 4.0
     stub_len: float = 1.5
     # Furthest an access stub may run into the design region. The surrogate is a random
@@ -103,7 +103,7 @@ class AcceleratorConfig:
     port_pad_depth_um: float = 0.30
     port_pad_margin_um: float = 0.02
     dl_opt: float = 0.040
-    feature_sigma_um: float = 0.500
+    feature_sigma_um: float = 1.200
     core_loss_db: float = 0.35
 
     # Foundry DRC (um)

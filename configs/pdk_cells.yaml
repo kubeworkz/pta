@@ -28,12 +28,12 @@ cells:
   - name: FREEFORM_CORE_2LINE
     kind: freeform_core
     layers: [sin_core, tfln_slab, exclude]
-    size_um: [24.0, 26.0]
+    size_um: [24.0, 126.0]
     ports: 4
   - name: FREEFORM_CORE_4LINE
     kind: freeform_core
     layers: [sin_core, tfln_slab, exclude]
-    size_um: [24.0, 26.0]
+    size_um: [24.0, 126.0]
     ports: 8
   - name: HOMODYNE_HYBRID
     kind: homodyne_hybrid
