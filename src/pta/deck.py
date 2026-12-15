@@ -240,8 +240,9 @@ def _square_side(
 
     Asked of a metal layer, it reads the pad; asked of the opening layer, the window cut
     over it. Both are drawn as one square and the question is the same, so one helper
-    answers it. The largest polygon containing the point is the square: the lead shapes
-    that meet a pad are smaller and lie on its edge.
+    answers it. The candidate with the largest smaller side is the square: a lead can run
+    through the centre and be longer than the pad, so its area can pass the pad's while its
+    width stays far below the pad rule.
     """
     candidates = [
         polygon
@@ -250,8 +251,12 @@ def _square_side(
     ]
     if not candidates:
         return None
-    box = max(candidates, key=lambda polygon: polygon.area()).bounding_box()
-    return min(box[1][0] - box[0][0], box[1][1] - box[0][1])
+
+    def smaller_side(polygon: gdstk.Polygon) -> float:
+        box = polygon.bounding_box()
+        return min(box[1][0] - box[0][0], box[1][1] - box[0][1])
+
+    return smaller_side(max(candidates, key=smaller_side))
 
 
 def drc_report(gds_path: str | Path, deck: Deck) -> dict[str, Any]:

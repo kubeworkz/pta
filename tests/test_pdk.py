@@ -67,3 +67,16 @@ def test_installed_block_builds(cfg):
     route = blocks.s_connector(cfg, "ROUTE_TEST", 100.0, 0.0, cfg.freqs_hz)
     assert route.technology.name == tech.name
     assert set(route.ports) == {"A", "B"}
+
+
+def test_a_steep_connector_stays_inside_its_two_ports(cfg):
+    """A wide lane fan-out must not overshoot the die it routes across."""
+    pdk.install(cfg)
+    dx, dy = 2130.0, 9400.0
+    route = blocks.s_connector(cfg, "ROUTE_STEEP", dx, dy, cfg.freqs_hz)
+
+    lower, upper = route.bounds()
+    assert lower[0] >= -1e-6
+    assert upper[0] <= dx + 1e-6
+    assert lower[1] >= -1.2 - 1e-6
+    assert upper[1] <= dy + 0.4 + 1e-6

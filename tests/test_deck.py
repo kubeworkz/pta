@@ -259,6 +259,24 @@ def test_an_opening_of_the_wrong_size_is_reported(tmp_path):
     assert mismatch[0]["expected_um"] == PAD
 
 
+def test_a_lead_longer_than_its_pad_does_not_hide_the_pad_size(tmp_path):
+    """The pad is the square around the centre, even when a long lead passes through it."""
+    cell = gdstk.Cell("DECK_TEST")
+    _pad(cell, HEATER, (0.0, 0.0))
+    # 2 x 900 um: a larger area than the 40 x 40 um pad, and it crosses the centre.
+    cell.add(
+        gdstk.rectangle((-1.0, 0.0), (1.0, 900.0), layer=HEATER[0], datatype=HEATER[1])
+    )
+    _pad(cell, OPEN, (0.0, 0.0))
+    path = tmp_path / "chip.gds"
+    _write_gds(path, cell)
+    manifest = _manifest([_terminal("HEAT_A", (0.0, 0.0), (0.0, 899.0))])
+
+    lvs = deck_module.lvs_report(path, deck_module.load_deck(), manifest)
+
+    assert lvs["passes"], lvs["defects"]
+
+
 def test_a_missing_deck_is_an_error_naming_the_file(tmp_path):
     with pytest.raises(deck_module.DeckError, match="deck not found"):
         deck_module.load_deck(tmp_path / "absent.yaml")

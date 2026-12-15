@@ -428,6 +428,23 @@ def s_connector(cfg: AcceleratorConfig, name: str, dx: float, dy: float, freqs_h
         path.segment(endpoint=(dx, 0.0))
     else:
         path.s_bend(endpoint=(dx, dy), euler_fraction=0.5, min_evals=PATH_EVALS)
+        # PhotonForge's Euler S-bend can leave its own bounding box when the vertical offset
+        # is many times the horizontal run: at dx=2130 um and dy=9400 um it loops past both
+        # ports and grows the die. A cubic Bezier with horizontal tangents at both ends
+        # lands on the same ports and stays inside the dx x dy box for any offset.
+        if (
+            path.x_min < -1e-6
+            or path.x_max > dx + 1e-6
+            or path.y_min < min(0.0, dy) - 1.0
+            or path.y_max > max(0.0, dy) + 1.0
+        ):
+            path = pf.Path(origin=(0.0, 0.0), width=cfg.wg_width)
+            path.segment(endpoint=(lead_in, 0.0))
+            control = 0.5 * (dx - lead_in)
+            path.bezier(
+                [(lead_in + control, 0.0), (dx - control, dy), (dx, dy)],
+                min_evals=PATH_EVALS,
+            )
     comp.add(cfg.layer("sin_core"), path)
     # TiN phase trimmer on the straight lead-in: every lane needs an independent phase
     # reference at the core input, because lithographic path-length errors are far larger

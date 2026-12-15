@@ -244,6 +244,27 @@ def test_the_die_envelope_matches_the_build_it_models(cfg, tmp_path, lane_count,
     assert envelope["height_um"] == pytest.approx(bounds["height"], abs=1e-6)
 
 
+def test_the_31_lane_envelope_matches_the_layout_build(cfg, tmp_path):
+    """The 31-lane bank's die envelope must match the layout it costs.
+
+    This builds the layout directly instead of running the full pipeline: the pipeline's
+    31-lane circuit solve and hand-off files add about 95 seconds without changing the
+    geometry this check covers.
+    """
+    from pta import core, layout, polygons
+
+    built = cfg.with_overrides(N=31, artifacts_dir=tmp_path / "N31")
+    core_model = core.build_core(built)
+    polygons_um = polygons.density_to_polygons(core_model.density, built)
+    result = layout.build_chip(built, core_model, polygons_um, built.freqs_hz)
+    width = result.bounds[2] - result.bounds[0]
+    height = result.bounds[3] - result.bounds[1]
+    envelope = layout.die_envelope_um(built)
+
+    assert envelope["width_um"] == pytest.approx(width, abs=1e-6)
+    assert envelope["height_um"] == pytest.approx(height, abs=1e-6)
+
+
 def _brute_force_dies(width, height, radius, step=0.5):
     """Independent placement count: every die's corners are tested one by one.
 
