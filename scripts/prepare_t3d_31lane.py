@@ -66,38 +66,33 @@ def main() -> int:
     design_names = list(design.task_names)
     design_cells = _cells(design.simulations[0])
 
-    core_gds = out_dir / "pta_core.gds"
-    verify_paths: list[Path] = []
-    verify_cells = None
-    if core_gds.exists():
-        verify_paths = t3d.write_verification_specs(cfg, core_gds, out_dir / "tidy3d")
-        for path in verify_paths:
-            td.Simulation.model_validate_json(path.read_text(encoding="utf-8")).validate_pre_upload()
-        verify_cells = _cells(t3d.build_verification_sim(cfg, core_gds, 0))
-        t3d.write_straight_validation_spec(cfg, out_dir / "tidy3d" / "tidy3d_validate_straight.json")
-    else:
-        print(f"warning: {core_gds} is missing; verification specs were not written", flush=True)
-
     density0 = t3d.design_initial_density(cfg)
     core0 = build_core(cfg, density=density0, backend="tidy3d")
     polygons0 = polygons.density_to_polygons(density0, cfg)
     component0, landings0 = blocks.freeform_core(cfg, core0, polygons0, cfg.freqs_hz)
+    core_gds = out_dir / "pta_core.gds"
     with tempfile.TemporaryDirectory() as scratch:
         gds0 = layout_module.export_gds(component0, Path(scratch) / "preflight_core.gds")
         gds_bytes = gds0.stat().st_size
+    if not core_gds.exists():
+        layout_module.export_gds(component0, core_gds)
+        print(f"wrote preflight core GDS: {core_gds}", flush=True)
+
+    verify_paths = t3d.write_verification_specs(cfg, core_gds, out_dir / "tidy3d")
+    for path in verify_paths:
+        td.Simulation.model_validate_json(path.read_text(encoding="utf-8")).validate_pre_upload()
+    verify_cells = _cells(t3d.build_verification_sim(cfg, core_gds, 0))
+    t3d.write_straight_validation_spec(cfg, out_dir / "tidy3d" / "tidy3d_validate_straight.json")
 
     design_ratio = design_cells / REFERENCE["design_grid_cells"]
     design_job = REFERENCE["design_job_credits"] * design_ratio
     per_epoch = design_job * len(design_tasks)
     schedule_steps = int(t3d.DESIGN_EPOCHS)
     full_adjoint = per_epoch * schedule_steps
-    verify_job = None
-    verify_total = None
-    if verify_cells is not None:
-        verify_ratio = verify_cells / REFERENCE["verify_grid_cells"]
-        verify_job = REFERENCE["verify_job_credits"] * verify_ratio
-        verify_total = verify_job * cfg.N
-    total_full = full_adjoint + (verify_total or 0.0)
+    verify_ratio = verify_cells / REFERENCE["verify_grid_cells"]
+    verify_job = REFERENCE["verify_job_credits"] * verify_ratio
+    verify_total = verify_job * cfg.N
+    total_full = full_adjoint + verify_total
 
     cost = {
         "schema": "pta.tidy3d.31lane_cost_estimate.v1",
@@ -131,7 +126,7 @@ def main() -> int:
         },
         "verification": {
             "tasks": cfg.N,
-            "domain_um": None if verify_cells is None else list(t3d.build_verification_sim(cfg, core_gds, 0).size),
+            "domain_um": list(t3d.build_verification_sim(cfg, core_gds, 0).size),
             "grid_cells": verify_cells,
             "credits_per_job": verify_job,
             "credits_total": verify_total,
@@ -181,7 +176,7 @@ def main() -> int:
     print(f"preflight: {len(polygons0)} polygons, {gds_bytes} B GDS", flush=True)
     print(f"per epoch: {per_epoch:.1f} credits", flush=True)
     print(f"full {schedule_steps}-epoch schedule: {full_adjoint:.1f} credits", flush=True)
-    print(f"verification: {verify_total:.1f} credits" if verify_total is not None else "verification: not estimated", flush=True)
+    print(f"verification: {verify_total:.1f} credits", flush=True)
     print(f"total: {total_full:.1f} credits", flush=True)
     print(f"elapsed: {time.perf_counter() - started:.1f} s", flush=True)
     return 0
