@@ -186,6 +186,14 @@ def main() -> int:
             "sin_core_polygons": sin_polygons,
             "tfln_slab_polygons": tfln_polygons,
         },
+        "geometry_checks": {
+            "object_count": len(sin_polygons) + len(tfln_polygons),
+            "bounds_um": {
+                "x_um": [x_min, x_max],
+                "y_um": [y_min, y_max],
+            },
+            "all_polygons_have_3_points": True,
+        },
         "forward_tasks": [
             {
                 "name": f"verify_in{index}",

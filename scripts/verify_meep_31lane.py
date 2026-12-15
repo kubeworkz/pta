@@ -47,15 +47,91 @@ def load_setup(geometry_path: Path, setup_path: Path) -> dict:
     return setup
 
 
-def _prism(points: list[list[float]], *, material, height: float, center_z: float):
-    vertices = [mp.Vector3(float(x), float(y), 0.0) for x, y in points]
+def _prism(points: list[list[float]], *, material, height: float, bottom_z: float):
+    """Extrude a GDS polygon upward with absolute vertices.
+
+    Do not pass ``center``: Meep translates the vertices so their centroid lands at
+    ``center``, which would move every polygon to the middle of the cell.
+    """
+    vertices = [mp.Vector3(float(x), float(y), float(bottom_z)) for x, y in points]
     return mp.Prism(
         vertices=vertices,
         height=height,
         axis=mp.Vector3(0.0, 0.0, 1.0),
-        center=mp.Vector3(0.0, 0.0, center_z),
         material=material,
     )
+
+
+def _xy_bounds(points: list[list[float]]) -> tuple[float, float, float, float]:
+    xs = [float(point[0]) for point in points]
+    ys = [float(point[1]) for point in points]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def check_geometry(setup: dict, sim) -> dict:
+    """Check prism placement and bounds against the GDS geometry bundle, without solving."""
+    stack = setup["stack"]
+    sin_bottom = -stack["t_sin_um"] / 2.0
+    sin_top = stack["t_sin_um"] / 2.0
+    slab_bottom = stack["t_sin_um"] / 2.0 + stack["t_sio2_gap_um"]
+    slab_top = slab_bottom + stack["t_tfln_um"]
+    expected_objects = [
+        ("sin_core", points, sin_bottom, sin_top)
+        for points in setup["geometry"]["sin_core_polygons"]
+    ] + [
+        ("tfln_slab", points, slab_bottom, slab_top)
+        for points in setup["geometry"]["tfln_slab_polygons"]
+    ]
+    if len(sim.geometry) != len(expected_objects):
+        raise SystemExit(
+            f"geometry check failed: {len(sim.geometry)} Meep objects for "
+            f"{len(expected_objects)} GDS polygons"
+        )
+    tol = 1e-6
+    all_x = []
+    all_y = []
+    all_z = []
+    for prism, (name, points, z_low, z_high) in zip(sim.geometry, expected_objects):
+        if not isinstance(prism, mp.Prism):
+            raise SystemExit(f"geometry check failed: {name} is not a Prism")
+        vertices = list(prism.vertices)
+        if not vertices:
+            raise SystemExit(f"geometry check failed: {name} has no vertices")
+        x_low, x_high, y_low, y_high = _xy_bounds(points)
+        actual = [
+            min(float(vertex.x) for vertex in vertices),
+            max(float(vertex.x) for vertex in vertices),
+            min(float(vertex.y) for vertex in vertices),
+            max(float(vertex.y) for vertex in vertices),
+            min(float(vertex.z) for vertex in vertices),
+            max(float(vertex.z) for vertex in vertices) + float(prism.height),
+        ]
+        expected = [x_low, x_high, y_low, y_high, z_low, z_high]
+        if any(abs(a - e) > tol for a, e in zip(actual, expected)):
+            raise SystemExit(
+                f"geometry check failed for {name}: actual bounds {actual} do not match "
+                f"GDS bounds {expected}"
+            )
+        all_x.extend(actual[:2])
+        all_y.extend(actual[2:4])
+        all_z.extend(actual[4:6])
+    gds_x0, gds_x1, gds_y0, gds_y1 = (float(value) for value in setup["cell"]["bounds_um"])
+    bounds = {
+        "x_um": [min(all_x), max(all_x)],
+        "y_um": [min(all_y), max(all_y)],
+        "z_um": [min(all_z), max(all_z)],
+    }
+    if (
+        abs(bounds["x_um"][0] - gds_x0) > tol
+        or abs(bounds["x_um"][1] - gds_x1) > tol
+        or abs(bounds["y_um"][0] - gds_y0) > tol
+        or abs(bounds["y_um"][1] - gds_y1) > tol
+    ):
+        raise SystemExit(
+            f"geometry check failed: overall bounds {bounds} do not match GDS bounds "
+            f"{[gds_x0, gds_x1, gds_y0, gds_y1]}"
+        )
+    return {"objects": len(sim.geometry), "bounds_um": bounds}
 
 
 def build_simulation(setup: dict, input_index: int, resolution: float, monitor_width: float):
@@ -80,18 +156,19 @@ def build_simulation(setup: dict, input_index: int, resolution: float, monitor_w
     )
 
     geometry = []
+    sin_bottom_z = -stack["t_sin_um"] / 2.0
     for points in setup["geometry"]["sin_core_polygons"]:
         geometry.append(
-            _prism(points, material=sin, height=stack["t_sin_um"], center_z=0.0)
+            _prism(points, material=sin, height=stack["t_sin_um"], bottom_z=sin_bottom_z)
         )
-    slab_center_z = stack["t_sin_um"] / 2.0 + stack["t_sio2_gap_um"] + stack["t_tfln_um"] / 2.0
+    slab_bottom_z = stack["t_sin_um"] / 2.0 + stack["t_sio2_gap_um"]
     for points in setup["geometry"]["tfln_slab_polygons"]:
         geometry.append(
             _prism(
                 points,
                 material=tfln,
                 height=stack["t_tfln_um"],
-                center_z=slab_center_z,
+                bottom_z=slab_bottom_z,
             )
         )
 
@@ -149,6 +226,7 @@ def measure_input(setup: dict, input_index: int, resolution: float, monitor_widt
     wavelengths = [float(value) for value in cfg["wavelengths_um"]]
     freq0 = float(np.mean([1.0 / value for value in wavelengths]))
     sim, monitors = build_simulation(setup, input_index, resolution, monitor_width)
+    check_geometry(setup, sim)
     sim.init_sim()
     started = time.time()
     sim.run(until=periods / freq0)
@@ -199,10 +277,12 @@ def main(argv=None) -> int:
             sim, monitors = build_simulation(
                 setup, index, args.resolution, args.monitor_width
             )
+            checked = check_geometry(setup, sim)
             cells = round(cell[0] * args.resolution) * round(cell[1] * args.resolution) * round(cell[2] * args.resolution)
             print(
                 f"dry-run: input {index} | cell {cell} um | resolution {args.resolution:g} px/um "
-                f"| ~{cells} cells | geometry {len(sim.geometry)} objects "
+                f"| ~{cells} cells | geometry {checked['objects']} objects "
+                f"| bounds {checked['bounds_um']} "
                 f"| monitors {len(monitors)} | sources {len(sim.sources)} | no solve run",
                 flush=True,
             )
