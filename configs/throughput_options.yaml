@@ -81,32 +81,36 @@ field:
       power_w: 79.6
       note: >-
         four 128 x 128 cores, measured; 79.6 W is the paper's 78 W electrical plus 1.6 W
-        optical
+        optical; counts operations as 16-bit block floating point with 7 bits per weight
+        cell, and claims precision on real networks
     - name: pace
       counts: mac
       tops: 8.19
       tops_per_w: 2.38
-      note: 64 x 64, measured, lasers counted
+      note: 64 x 64, measured, lasers counted, 7.6-bit matrix-vector product
     - name: h100
       counts: flop
       tops: 989.0
       power_w: 700.0
       note: >-
-        dense fp16 tensor figure, vendor spec, not measured here; sect. 6 quotes it in
-        TFLOPS, where a multiply and an add count as two operations, and the sparsity
-        figure beside it is the doubled one
+        dense fp16 tensor figure, vendor spec, not measured here; 80 GB HBM3, 3.35 TB/s
+        memory bandwidth; sect. 6 quotes it in TFLOPS, where a multiply and an add count as
+        two operations, and the sparsity figure beside it is the doubled one
     - name: taichi
       counts: mac
       tops_per_w: 160.0
       note: >-
-        64 x 64 chiplets, measured, on-chip; the paper's other figure is area efficiency,
-        879 TMAC/s/mm2 rather than a throughput, so this entry states no Tops
+        64 x 64 chiplets, measured, on-chip; computes with diffraction and interference
+        rather than wavelength-multiplied weights, and claims precision on real networks;
+        the paper's other figure is area efficiency, 879 TMAC/s/mm2 rather than a
+        throughput, so this entry states no Tops
     - name: xu
       counts: mac
       tops: 11.3
       note: >-
-        vector convolver, measured: 11.3 TOPS for the vector and 3.8 for the matrix, and
-        sect. 6 quotes the vector figure here
+        vector convolver, measured: 11.3 TOPS for the vector and 3.8 for the matrix; the
+        vector is spread over a comb they generate off the chip, so the bench is not a chip
+        area; sect. 6 quotes the vector figure here
     - name: qant
       counts: mac
       tops: 0.008

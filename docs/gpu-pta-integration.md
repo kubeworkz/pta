@@ -228,8 +228,8 @@ that SNR restated, not a converter measurement. Taichi computes with diffraction
 interference rather than wavelength-multiplied weights, so its 160 TOPS/W is a different
 kind of operation; the paper's second figure is area efficiency, 879 TMAC/s/mm², not a
 throughput, so its row leaves the throughput column empty. Xu et al. spread the vector over
-a comb they generate off the chip, so their bench is not a chip area. Q.ANT's 8 GOPS is a
-data sheet.
+a comb they generate off the chip, so their bench is not a chip area. Q.ANT's 8 GOPS comes from
+the vendor's product page.
 
 **What the ratios leave out.** The field's own papers warn that TOPS/W moves with what is
 counted. ROCKET, an RNS photonic design, finds the cost of data conversion a serious limit

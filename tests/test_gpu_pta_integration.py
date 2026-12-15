@@ -2364,11 +2364,11 @@ def test_the_section_6_figures_in_the_reference_notes_are_the_prose_ones():
     paragraph or row that states it, so a prose figure the card does not record fails
     beside the note that would have to change with it.
 
-    Not checked, because no field carries them: the H100's 3.35 TB/s of HBM3 bandwidth,
-    its 1,979 TFLOPS with sparsity and PACE's 7.6-bit matrix-vector product. The card
-    rounds the GPU to its 989 TFLOPS dense count, so the sparsity figure is not twice a
-    number it holds; all three come from the cited paper and data sheet alone, and the
-    asserts at the end only hold that §6 still states them.
+    The one figure the card does not carry is only asserted to stay stated: the H100's
+    1,979 TFLOPS with sparsity. The card rounds the GPU to its 989 TFLOPS dense count,
+    so that figure is not twice a number it holds, and it comes from the cited data
+    sheet alone. The H100's bandwidth and PACE's precision are read back from the notes
+    in `test_the_section_6_rival_prose_is_the_card_notes_ones`.
     """
     section = doc_section(_SECTION_6, DOC)
     prose = doc_section(_SECTION_6, DOC, one_line=True)
@@ -2416,10 +2416,154 @@ def test_the_section_6_figures_in_the_reference_notes_are_the_prose_ones():
         f"{xu_row[1]!r}"
     )
 
-    # The three figures the card does not carry stay stated, so a reader is not left with
-    # a row that quietly dropped them; the docstring says why nothing guards their value.
+    # The figures the prose states stay stated, so a reader is not left with a row that
+    # quietly dropped them; only the H100's 1,979 has no card field, as the docstring says.
     assert "3.35 TB/s" in prose, "§6 no longer states the H100's HBM3 bandwidth"
     assert "1,979 with structured sparsity" in prose, (
         "§6 no longer states the H100's sparsity figure"
     )
     assert "PACE's 7.6-bit" in prose, "§6 no longer states PACE's converter precision"
+
+def test_the_section_6_rival_prose_is_the_card_notes_ones(cfg):
+    """Every claim §6's prose makes about a rival is one the card records or states.
+
+    The rival rows and the note-carried figures already had guards, but the prose beside
+    the table also says where each part's figure comes from and what it counts:
+    Lightmatter's 16-bit block floating point with 7-bit cells and its precision claim,
+    PACE's 7.6-bit matrix-vector product, Taichi's diffraction and its precision claim,
+    Xu et al.'s off-chip comb, Q.ANT's product page, and the H100's memory, bandwidth,
+    derived efficiency and gap. Each sentence is read back from the card's own notes and
+    fields here. The prose called Q.ANT's 8 GOPS a data sheet while the card recorded the
+    vendor's product page; the sentence now names the page the card records.
+
+    Not checked, because the card still rounds the GPU to its 989.0 TFLOPS dense count:
+    the H100's 1,979 TFLOPS with structured sparsity. That figure is only asserted to
+    stay stated.
+    """
+    section = doc_section(_SECTION_6, DOC)
+    prose = doc_section(_SECTION_6, DOC, one_line=True)
+    rows = _table(section, "Design")
+    rivals = [row for row in rows if not row[0].startswith("**This PTA**")]
+    card = throughput.load_card()
+    references = {reference.name: reference for reference in card.references}
+    report = metrics.evaluate(cfg, variation=False)
+
+    def row_for(name):
+        label = next(label for ref, label, _, _ in _RIVAL_ROWS if ref == name)
+        return next(row for row in rivals if row[0].startswith(label))
+
+    # The measured column follows the card: a note that says "not measured" belongs to a
+    # vendor-spec row, and every other reference is a measured part.
+    assert "The rival rows are measured silicon unless the row says otherwise." in prose
+    for name, reference in references.items():
+        measured = row_for(name)[3]
+        if "not measured" in reference.note:
+            assert "vendor spec" in measured and "not measured" in measured, (
+                f"§6's {name} row reads {measured!r}; the card's note says the figure is "
+                "not measured"
+            )
+        else:
+            assert measured == "measured", (
+                f"§6's {name} row reads {measured!r}; the card records a measured figure"
+            )
+
+    # Lightmatter: four cores, the precision accounting and the precision claim.
+    lightmatter = references["lightmatter"]
+    assert "four 128 x 128 cores" in lightmatter.note
+    assert "package of four 128 \u00d7 128 cores" in prose
+    assert "16-bit block floating point" in lightmatter.note
+    assert "7 bits per weight cell" in lightmatter.note
+    assert (
+        "counts its operations as 16-bit block floating point, though each weight cell "
+        "stores only 7 bits" in prose
+    )
+    assert "claims precision on real networks" in lightmatter.note
+    assert "Lightmatter and Taichi claim precision on real networks" in prose
+    assert "plus 1.6 W optical" in lightmatter.note
+
+    # PACE: lasers counted, and the precision beside the model's own ENOB.
+    pace = references["pace"]
+    assert "lasers counted" in pace.note
+    assert "both count their own lasers" in prose
+    assert "7.6-bit matrix-vector product" in pace.note
+    assert (
+        f"{report['enob_bits']:.1f} ENOB against PACE's 7.6-bit matrix-vector product"
+        in prose
+    )
+
+    # Taichi: diffraction, on-chip efficiency and the precision claim.
+    taichi = references["taichi"]
+    assert (
+        "diffraction and interference rather than wavelength-multiplied weights"
+        in taichi.note
+    )
+    assert (
+        "Taichi computes with diffraction and interference rather than wavelength-multiplied "
+        "weights" in prose
+    )
+    assert f"its {taichi.tops_per_w:.0f} TOPS/W is a different kind of operation" in prose
+    assert "claims precision on real networks" in taichi.note
+
+    # Xu et al.: the off-chip comb, which is why the row has no chip area to quote.
+    xu = references["xu"]
+    assert "comb they generate off the chip" in xu.note
+    assert "bench is not a chip area" in xu.note
+    assert (
+        "spread the vector over a comb they generate off the chip, so their bench is not a "
+        "chip area" in prose
+    )
+
+    # Q.ANT: the 8 GOPS is the vendor's product page, not a data sheet.
+    qant = references["qant"]
+    assert "vendor's product page" in qant.note
+    assert (
+        f"Q.ANT's {qant.tops * 1000:.0f} GOPS comes from the vendor's product page" in prose
+    )
+    assert "data sheet" not in prose, (
+        "§6 calls Q.ANT's figure a data sheet; the card records the vendor's product page"
+    )
+
+    # The H100: memory and bandwidth from its note, the dense figure, the derived
+    # efficiency and the rough gap from its fields and the model's own TOPS.
+    h100 = references["h100"]
+    assert "80 GB HBM3" in h100.note
+    assert "80 GB HBM3" in row_for("h100")[0]
+    bandwidth = re.search(r"([\d.]+) TB/s memory bandwidth", h100.note)
+    assert bandwidth is not None, (
+        f"the card no longer records the H100's bandwidth: {h100.note!r}"
+    )
+    assert f"{bandwidth.group(1)} TB/s of HBM3 bandwidth" in prose
+    assert f"{h100.tops:,.0f} TFLOPS of dense fp16 tensor math" in prose
+    assert "1,979 with structured sparsity" in prose
+    assert (
+        f"about {h100.tops / h100.power_w:.1f} TFLOPS/W if the dense fp16 figure is "
+        f"divided by the {h100.power_w:.0f} W TDP" in prose
+    )
+    gap = h100.tops / report["tops"]
+    assert f"about {round(gap, -2):.0f}\u00d7 below the first figure" in prose, (
+        f"§6 no longer states the ~{round(gap, -2):.0f}\u00d7 gap the H100's "
+        f"{h100.tops:.0f} TFLOPS gives over the model's {report['tops']:.1f} TOPS"
+    )
+
+    # The faster measured part is the table's first measured row, and the third target
+    # answers the fastest reference on the shared MAC basis.
+    measured_rows = [row for row in rivals if row[3] == "measured"]
+    assert measured_rows[0][0].startswith("Lightmatter, four")
+    assert (
+        f"The table's first measured row is Lightmatter at {lightmatter.tops:.1f} TOPS and "
+        f"{lightmatter.tops / lightmatter.power_w:.2f} TOPS/W" in prose
+    )
+    targets = [option for option in card.options if option.lever == "target"]
+    assert [option.name for option in targets][2] == "gpu_league"
+    assert "The card's third target answers the fastest row in the table" in prose
+
+    def shared(reference):
+        if reference.tops is None:
+            return 0.0
+        return reference.tops / throughput.OPS_PER_MAC[reference.counts]
+
+    fastest = max(references, key=lambda name: shared(references[name]))
+    assert targets[2].reference == fastest == "h100", (
+        "§6 says the third target answers the fastest row; the card's fastest reference "
+        f"is {fastest!r} and the target names {targets[2].reference!r}"
+    )
