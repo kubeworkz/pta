@@ -76,6 +76,9 @@ GRID = 1e-3  # 1 nm: the boolean grid of the polygon engine
 # short that the previous threshold-based DRC hid.
 RESOLUTION = 4 * GRID
 
+#: Bisection steps for the gap and erosion width measurements.
+_BISECT_STEPS = 13
+
 
 def _instances(gds_path: str | Path, layer: tuple[int, int]) -> list[dict[str, Any]]:
     """Per-reference polygons of one layer, in top-cell coordinates."""
@@ -248,7 +251,7 @@ def band_width(polygons: list[gdstk.Polygon]) -> float:
 def _measure_width(parents: list[gdstk.Polygon], ceiling: float) -> float:
     """Largest erosion radius that leaves every component present and in one piece."""
     low, high = 0.0, ceiling
-    for _ in range(13):
+    for _ in range(_BISECT_STEPS):
         middle = 0.5 * (low + high)
         _, vanished, pinched = _erode_report(parents, middle)
         if vanished or pinched:
@@ -263,10 +266,13 @@ def _measure_gap(parents: list[gdstk.Polygon], ceiling: float) -> float:
 
     Bisects on the component count, not on the reported bridge polygons: two components
     exactly ``2 * radius`` apart touch after dilation and merge without producing a
-    positive-area overlap.
+    positive-area overlap. A single component has no distinct pair to separate, so the
+    bisection would always raise ``low`` and can return its final value directly.
     """
+    if len(parents) < 2:
+        return 2.0 * ceiling * (1.0 - 2.0 ** -_BISECT_STEPS)
     low, high = 0.0, ceiling
-    for _ in range(13):
+    for _ in range(_BISECT_STEPS):
         middle = 0.5 * (low + high)
         grown = merge([piece for parent in parents for piece in _offset([parent], middle)])
         if len(grown) < len(parents):
@@ -818,9 +824,10 @@ def check_gds(
         )
         time_width += perf_counter() - instance_started
         instance_started = perf_counter()
-        _, bridges = _dilate_report(merged, gap_radius)
-        for defect in bridges:
-            gap_failures.append({"component": instance["name"], **defect})
+        if len(merged) > 1:
+            _, bridges = _dilate_report(merged, gap_radius)
+            for defect in bridges:
+                gap_failures.append({"component": instance["name"], **defect})
         measured_gap = min(measured_gap, _measure_gap(merged, 4.0 * min_gap))
         time_gap += perf_counter() - instance_started
     timings["width"] = time_width
