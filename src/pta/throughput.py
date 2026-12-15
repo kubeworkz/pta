@@ -144,8 +144,7 @@ BUILD_STEPS = (
         "layout",
         "a `layout.build_chip` run, which rebuilds the mux bank, lane fan-in, pads and "
         "routes",
-        "a completed run whose chip carries the bank's lane ports and the build's "
-        "line ports",
+        None,
     ),
     (
         "core_drc",
@@ -163,10 +162,20 @@ BUILD_STEPS = (
         "manifest",
         "a `layout_manifest.json` with the bank's lane ports and the build's line "
         "ports, which the floorplan check and `configs/em_solve_plan.yaml` read",
-        "a manifest carrying the bank's lane ports and the build's line ports, with "
-        "chip DRC passed",
+        None,
     ),
 )
+
+#: Where each build step's acceptance line comes from: the card that states it, or the
+#: check in this report whose facts it restates. A line with no source would be prose
+#: chosen here, so ``decided_by`` travels beside every line in the report.
+BUILD_STEP_SOURCES = {
+    "core": "configs/em_solve_plan.yaml (freeform_core step)",
+    "layout": "floorplan",
+    "core_drc": "drc.check_gds",
+    "chip_drc": "drc.check_gds",
+    "manifest": "build",
+}
 
 #: The block kinds whose port count *is* the lane count and the line count. They are the
 #: kinds ``configs/em_solve_plan.yaml`` orders, so a rename shows up here as a failure
@@ -921,6 +930,26 @@ def report(
     # stages that would make it one, so "31 lanes" reads as the model number it is with its
     # next step beside it.
     core_acceptance = _core_step_acceptance()
+    # The layout and manifest lines are not wording chosen here: they restate the
+    # facts the floorplan check and the build check already compare. The layout line
+    # names the die envelope and the port patterns the floorplan check counts; the
+    # manifest line adds the `drc` `passes` flag the build check needs before a bank
+    # counts as drawn.
+    acceptance_lines = {
+        "core": core_acceptance,
+        "layout": (
+            f"a `layout_manifest.json` whose `bounds_um` is the {base_area:.2f} mm2 "
+            f"`die_envelope_um` die, whose {CORE_KIND} block has the bank's "
+            f"`{LANE_PORT_PATTERN}` lane ports and whose {MUX_KIND} block has the "
+            f"build's `{LINE_PORT_PATTERN}` line ports"
+        ),
+        "manifest": (
+            f"a `layout_manifest.json` whose {CORE_KIND} block has the bank's "
+            f"`{LANE_PORT_PATTERN}` lane ports, whose {MUX_KIND} block has the "
+            f"build's `{LINE_PORT_PATTERN}` line ports, and whose `drc` `passes` "
+            "is true"
+        ),
+    }
     build: dict[str, Any] = {
         "drawn": {
             "lanes": floorplan["lanes"],
@@ -935,7 +964,8 @@ def report(
             {
                 "step": name,
                 "needs": needs,
-                "acceptance": acceptance or core_acceptance,
+                "acceptance": acceptance_lines.get(name, acceptance),
+                "decided_by": BUILD_STEP_SOURCES[name],
             }
             for name, needs, acceptance in BUILD_STEPS
         ],

@@ -323,10 +323,15 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
     The core solve's line is not copied here: it is the freeform core's acceptance in
     `configs/em_solve_plan.yaml`, read when the report is built, so a reworded plan card
     moves the throughput report with it. Each DRC step accepts on a pass with no errors.
+    The layout and manifest lines are held to the facts the floorplan and build checks
+    decide: the layout line names the bounds and port patterns the floorplan check
+    compares, and the manifest line adds the `drc` `passes` flag the build check needs
+    before a bank counts as drawn. `decided_by` names the source beside every line.
     """
     from pta import em_plan as em_plan_module
 
-    payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
+    cfg = AcceleratorConfig()
+    payload = throughput_module.report(throughput_module.load_card(), cfg)
     steps = payload["build"]["steps"]
     assert [entry["step"] for entry in steps] == [
         name for name, _, _ in throughput_module.BUILD_STEPS
@@ -343,6 +348,7 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
         )
     for entry in steps:
         assert entry["acceptance"].strip(), f"{entry['step']} has no acceptance line"
+        assert entry["decided_by"] == throughput_module.BUILD_STEP_SOURCES[entry["step"]]
 
     # The line is read from the plan card, not restated: a changed card changes the step.
     assert core.acceptance == (
@@ -352,6 +358,72 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
     )
     assert by_name["core"]["needs"] in next(
         check["detail"] for check in payload["checks"] if check["check"] == "build"
+    )
+
+    # Layout and manifest lines restate the floorplan and build checks' own facts.
+    assert by_name["core"]["decided_by"] == "configs/em_solve_plan.yaml (freeform_core step)"
+    assert by_name["layout"]["decided_by"] == "floorplan"
+    assert by_name["manifest"]["decided_by"] == "build"
+    assert by_name["core_drc"]["decided_by"] == "drc.check_gds"
+    assert by_name["chip_drc"]["decided_by"] == "drc.check_gds"
+
+    area_mm2 = throughput_module._die(cfg)[0]
+    layout_line = by_name["layout"]["acceptance"]
+    for fact in (
+        "bounds_um",
+        "die_envelope_um",
+        f"{area_mm2:.2f} mm2",
+        throughput_module.CORE_KIND,
+        throughput_module.MUX_KIND,
+        throughput_module.LANE_PORT_PATTERN,
+        throughput_module.LINE_PORT_PATTERN,
+    ):
+        assert fact in layout_line, f"the layout line does not name the fact {fact!r}"
+    manifest_line = by_name["manifest"]["acceptance"]
+    for fact in (
+        throughput_module.CORE_KIND,
+        throughput_module.MUX_KIND,
+        throughput_module.LANE_PORT_PATTERN,
+        throughput_module.LINE_PORT_PATTERN,
+        "`drc`",
+        "`passes`",
+    ):
+        assert fact in manifest_line, f"the manifest line does not name the fact {fact!r}"
+
+    # Each fact the lines name is one the floorplan or build check actually decides.
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+    drawn = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    bank = next(
+        entry for entry in drawn["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is True, "the build check does not decide the manifest line's facts"
+
+    # A core with one lane port fewer leaves the bank undrawn: the build check decides
+    # the bank from the port pattern the manifest line names.
+    short = _manifest(cfg, lanes=30, lines=3)
+    short["drc"] = {"passes": True}
+    undrawn = throughput_module.report(throughput_module.load_card(), cfg, None, short)
+    bank = next(
+        entry for entry in undrawn["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is False
+    assert "build" not in _failed(undrawn)
+
+    # A failed chip DRC fails the build check, which is the manifest line's `passes` fact.
+    manifest["drc"] = {"passes": False}
+    failed = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    assert "build" in _failed(failed)
+
+    # The floorplan check decides the layout line's bounds and port counts: a die of
+    # another area, or a core with another lane count than the baseline, fails it.
+    tall = _manifest(cfg, lanes=cfg.N, lines=cfg.K, height_um=4000.0)
+    assert "floorplan" in _failed(
+        throughput_module.report(throughput_module.load_card(), cfg, None, tall)
+    )
+    narrow = _manifest(cfg, lanes=cfg.N - 1, lines=cfg.K)
+    assert "floorplan" in _failed(
+        throughput_module.report(throughput_module.load_card(), cfg, None, narrow)
     )
 
 
