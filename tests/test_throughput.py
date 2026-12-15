@@ -284,6 +284,61 @@ def test_run_holds_the_baseline_to_the_manifest_it_finds(tmp_path):
     assert _failed(second.report) == {"floorplan"}
 
 
+def test_the_build_check_names_what_an_undrawn_target_bank_needs():
+    """A target bank the layout did not draw is arithmetic, and the report says what is missing.
+
+    The lightmatter target's 31 lanes are the model's `die_envelope_um` number: the drawn
+    die has four lanes, no core has been solved for thirty-one, and no DRC has run on a
+    chip of that width. The check keeps that from reading as a build: the bank is not
+    drawn, and the stages that would make it one are the tree's own.
+    """
+    payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
+    check = next(entry for entry in payload["checks"] if entry["check"] == "build")
+    assert check["passes"] is True
+    assert "lightmatter_target at 31 lanes on 3 lines" in check["detail"]
+    assert "`die_envelope_um` arithmetic" in check["detail"]
+    for step in (
+        "`pta import-em`",
+        "`layout.build_chip`",
+        "`drc.check_gds`",
+        "`deck.run`",
+        "`layout_manifest.json`",
+    ):
+        assert step in check["detail"], f"the build check does not name {step}"
+
+    targets = {entry["name"]: entry for entry in payload["build"]["targets"]}
+    assert set(targets) == {"compatible", "lightmatter_target", "gpu_league"}
+    bank = targets["lightmatter_target"]
+    assert (bank["lanes"], bank["lines"]) == (31, 3)
+    assert bank["drawn"] is False
+    assert bank["steps"] == [name for name, _ in throughput_module.BUILD_STEPS]
+    assert payload["build"]["drawn"]["lanes"] is None  # no manifest was read here
+
+
+def test_a_target_bank_is_drawn_only_when_the_manifest_carries_it_and_its_drc_passes():
+    """The check flips to drawn on a manifest with the bank's ports and a passed chip DRC.
+
+    A bank the layout did draw needs no steps: the report says the die is the drawing's.
+    A drawing that carries the ports but whose chip DRC failed is not a build either, and
+    the check names that rather than calling the bank drawn.
+    """
+    cfg = AcceleratorConfig()
+    manifest = _manifest(cfg, lanes=31, lines=3)
+    manifest["drc"] = {"passes": True}
+    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    bank = next(
+        entry for entry in payload["build"]["targets"] if entry["name"] == "lightmatter_target"
+    )
+    assert bank["drawn"] is True
+    assert bank["steps"] == []
+    assert "build" not in _failed(payload)
+
+    manifest["drc"] = {"passes": False}
+    payload = throughput_module.report(throughput_module.load_card(), cfg, None, manifest)
+    assert "build" in _failed(payload)
+    assert "chip DRC did not pass" in _detail(payload, "build")
+
+
 def _section_6() -> str:
     """§6 of the comparison writeup: the table and the prose the field section quotes."""
     text = (throughput_module.REPO_ROOT / "docs" / "gpu-pta-integration.md").read_text(

@@ -15,6 +15,12 @@ the card against the numbers it just produced:
   bounds and the ports of its core and mux blocks. ``em_solve_plan.yaml`` is held to those
   same ports, so the two cards agree on the die they are talking about instead of each
   carrying its own idea of the floorplan.
+* **build** — a target option's lane bank counts as a die only when the layout
+  manifest draws that many lane and line ports and its chip DRC passed. A bank the
+  drawing has not grown to is the floorplan's arithmetic, and the report names the
+  stages it would need first: a core solve and `pta import-em`, a `layout.build_chip`
+  run, core DRC on the `freeform` rules, chip DRC with the deck's electrical checks,
+  and a manifest carrying the bank's ports.
 * **levers** — every lever the card names (lanes, comb, baud, laser, modulator) has at
   least one option, so "we looked at the levers" is a list and not a claim.
 * **baud** — an option that runs above the build's assumed rate names what would have to
@@ -115,6 +121,38 @@ MODEL_FIGURES = (
 
 #: The words every row carries. The report is read by people who did not run the model.
 MODEL_MARK = "model output"
+
+#: What a lane bank the layout did not draw would need before its figures are a build.
+#: Each step names the tree's own stage, so a target bank reads as the next run it
+#: waits on rather than as an arrangement nobody made.
+BUILD_STEPS = (
+    (
+        "core",
+        "a freeform core solved for the bank's lane ports and imported with "
+        "`pta import-em`",
+    ),
+    (
+        "layout",
+        "run `layout.build_chip` for the bank, which rebuilds the mux bank, lane "
+        "fan-in, pads and routes",
+    ),
+    (
+        "core_drc",
+        "run `drc.check_gds` on the core GDS with the `freeform` rules at "
+        "`drc_freeform_um`, opening test included",
+    ),
+    (
+        "chip_drc",
+        "run `drc.check_gds` on the chip GDS with the `waveguide` rules, shorts and "
+        "connectivity, then `deck.run` for the electrical DRC and LVS",
+    ),
+    (
+        "manifest",
+        "write a `layout_manifest.json` with the bank's lane ports and the build's "
+        "line ports, which this report's floorplan check and "
+        "`configs/em_solve_plan.yaml` read",
+    ),
+)
 
 #: The block kinds whose port count *is* the lane count and the line count. They are the
 #: kinds ``configs/em_solve_plan.yaml`` orders, so a rename shows up here as a failure
@@ -841,6 +879,88 @@ def report(
             )
     floorplan_check = _check("floorplan", not floorplan_problems, floorplan_detail)
 
+    # -- build: is a target's bank a die the layout drew, or arithmetic? ----------------
+    # The field check holds a target to a published part's figures and the floorplan check
+    # holds the baseline to the drawn die. Neither says whether a target's own lane bank
+    # was ever drawn: a bank the chip has not grown to is `die_envelope_um` arithmetic, and
+    # its ratios describe a part the tree would still have to build. This check names the
+    # stages that would make it one, so "31 lanes" reads as the model number it is with its
+    # next step beside it.
+    build: dict[str, Any] = {
+        "drawn": {
+            "lanes": floorplan["lanes"],
+            "lines": floorplan["lines"],
+            "chip_drc_passes": (
+                None
+                if manifest is None
+                else bool((manifest.get("drc") or {}).get("passes"))
+            ),
+        },
+        "steps": [{"step": name, "needs": needs} for name, needs in BUILD_STEPS],
+        "targets": [],
+    }
+    build_problems: list[str] = []
+    for option in card.options:
+        if option.lever != TARGET_LEVER:
+            continue
+        row = by_name[option.name]
+        lanes, lines = int(row["N"]), int(row["K"])
+        drawn = bool(
+            manifest is not None
+            and floorplan["lanes"] == lanes
+            and floorplan["lines"] == lines
+            and (manifest.get("drc") or {}).get("passes") is True
+        )
+        build["targets"].append(
+            {
+                "name": option.name,
+                "lanes": lanes,
+                "lines": lines,
+                "drawn": drawn,
+                "steps": [] if drawn else [name for name, _ in BUILD_STEPS],
+            }
+        )
+        if drawn:
+            continue
+        # A drawing that carries the bank's ports but whose chip DRC failed is not a
+        # build either: the ports say the bank was drawn, the DRC says it cannot be made.
+        if (
+            manifest is not None
+            and floorplan["lanes"] == lanes
+            and floorplan["lines"] == lines
+        ):
+            build_problems.append(
+                f"the layout draws {lanes} lanes on {lines} lines and its chip DRC did "
+                f"not pass, so {option.name} is not a built bank yet"
+            )
+    analytic = [entry for entry in build["targets"] if not entry["drawn"]]
+    if build_problems:
+        build_detail = "; ".join(build_problems[:3])
+    elif not analytic:
+        build_detail = (
+            f"every target bank is the drawn die: {floorplan['lanes']} lanes and "
+            f"{floorplan['lines']} lines, chip DRC passed"
+        )
+    else:
+        banks = ", ".join(
+            f"{entry['name']} at {entry['lanes']} lanes on {entry['lines']} lines"
+            for entry in analytic
+        )
+        if floorplan["lanes"] is None:
+            drawn = "no layout manifest was read"
+        else:
+            drawn = (
+                f"the layout draws {floorplan['lanes']} lanes and "
+                f"{floorplan['lines']} lines"
+            )
+        build_detail = (
+            f"{drawn}, so these target banks are `die_envelope_um` arithmetic, not a "
+            f"build: {banks}; each needs "
+            + "; ".join(needs for _, needs in BUILD_STEPS)
+        )
+    build_check = _check("build", not build_problems, build_detail)
+
+
     # -- levers: every lever the card names has an option -----------------------------
     covered = {option.lever for option in card.options}
     missing_levers = [lever for lever in LEVERS if lever not in covered]
@@ -1277,6 +1397,7 @@ def report(
     checks = [
         baseline_check,
         floorplan_check,
+        build_check,
         lever_check,
         baud_check,
         limit_check,
@@ -1303,6 +1424,7 @@ def report(
             "dies_per_200mm_wafer": base_dies,
         },
         "floorplan": floorplan,
+        "build": build,
         "counts": {
             "options": len(rows),
             "levers": len(LEVERS),
