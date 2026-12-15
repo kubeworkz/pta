@@ -311,8 +311,48 @@ def test_the_build_check_names_what_an_undrawn_target_bank_needs():
     bank = targets["lightmatter_target"]
     assert (bank["lanes"], bank["lines"]) == (31, 3)
     assert bank["drawn"] is False
-    assert bank["steps"] == [name for name, _ in throughput_module.BUILD_STEPS]
+    assert bank["steps"] == [
+        name for name, _, _ in throughput_module.BUILD_STEPS
+    ]
     assert payload["build"]["drawn"]["lanes"] is None  # no manifest was read here
+
+
+def test_every_build_step_carries_the_line_it_is_accepted_on():
+    """A stage with no acceptance is a note: each step in the plan states its own pass.
+
+    The core solve's line is not copied here: it is the freeform core's acceptance in
+    `configs/em_solve_plan.yaml`, read when the report is built, so a reworded plan card
+    moves the throughput report with it. Each DRC step accepts on a pass with no errors.
+    """
+    from pta import em_plan as em_plan_module
+
+    payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
+    steps = payload["build"]["steps"]
+    assert [entry["step"] for entry in steps] == [
+        name for name, _, _ in throughput_module.BUILD_STEPS
+    ]
+    by_name = {entry["step"]: entry for entry in steps}
+    plan = em_plan_module.load_card()
+    core = next(
+        step for step in plan.steps if step.kind == throughput_module.CORE_KIND
+    )
+    assert by_name["core"]["acceptance"] == core.acceptance
+    for name in ("core_drc", "chip_drc"):
+        assert "no errors" in by_name[name]["acceptance"], (
+            f"the {name} step does not accept on a pass with no errors"
+        )
+    for entry in steps:
+        assert entry["acceptance"].strip(), f"{entry['step']} has no acceptance line"
+
+    # The line is read from the plan card, not restated: a changed card changes the step.
+    assert core.acceptance == (
+        "Reciprocal to 1e-9, passive (largest singular value below 1.0), and the "
+        "per-port amplitudes and phases compared with the target kernel at every "
+        "comb line."
+    )
+    assert by_name["core"]["needs"] in next(
+        check["detail"] for check in payload["checks"] if check["check"] == "build"
+    )
 
 
 def test_a_target_bank_is_drawn_only_when_the_manifest_carries_it_and_its_drc_passes():

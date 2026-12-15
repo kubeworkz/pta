@@ -74,6 +74,7 @@ from typing import Any
 
 import yaml
 
+from . import em_plan as em_plan_module
 from . import metrics as metrics_module
 from .config import AcceleratorConfig
 
@@ -127,33 +128,43 @@ MODEL_FIGURES = (
 MODEL_MARK = "model output"
 
 #: What a lane bank the layout did not draw would need before its figures are a build.
-#: Each step names the tree's own stage, so a target bank reads as the next run it
-#: waits on rather than as an arrangement nobody made.
+#: Each step names the tree's own stage and the line it is accepted on, so a target bank
+#: reads as the next run it waits on rather than as an arrangement nobody made. The core
+#: solve's acceptance is ``None`` here: it is read from ``configs/em_solve_plan.yaml``,
+#: where the freeform core's own step states what its solve has to show, so the two cards
+#: accept a core on one condition. Each DRC step accepts on a pass with no errors.
 BUILD_STEPS = (
     (
         "core",
         "a freeform core solved for the bank's lane ports and imported with "
         "`pta import-em`",
+        None,
     ),
     (
         "layout",
         "a `layout.build_chip` run, which rebuilds the mux bank, lane fan-in, pads and "
         "routes",
+        "a completed run whose chip carries the bank's lane ports and the build's "
+        "line ports",
     ),
     (
         "core_drc",
         "core DRC with `drc.check_gds` on the freeform rules at `drc_freeform_um`, "
         "opening test included",
+        "a pass with no errors on the freeform rules",
     ),
     (
         "chip_drc",
         "chip DRC with `drc.check_gds` on the waveguide rules, shorts and "
         "connectivity, then the electrical deck's DRC and LVS",
+        "a pass with no errors on the waveguide rules and the electrical deck",
     ),
     (
         "manifest",
         "a `layout_manifest.json` with the bank's lane ports and the build's line "
         "ports, which the floorplan check and `configs/em_solve_plan.yaml` read",
+        "a manifest carrying the bank's lane ports and the build's line ports, with "
+        "chip DRC passed",
     ),
 )
 
@@ -164,6 +175,26 @@ CORE_KIND = "freeform_core"
 MUX_KIND = "wdm_mux"
 LANE_PORT_PATTERN = "IN_*"
 LINE_PORT_PATTERN = "CH_IN_*"
+
+
+def _core_step_acceptance() -> str:
+    """The freeform core's acceptance line, read from the EM solve plan card.
+
+    The core solve is the same run in both reports, so its acceptance is stated once, in
+    ``configs/em_solve_plan.yaml``. A card with no step for the core kind leaves this plan
+    without a line to accept the solve on, and that is reported rather than filled in.
+    """
+    try:
+        plan = em_plan_module.load_card()
+    except em_plan_module.SolvePlanError as exc:
+        raise ThroughputError(f"EM solve plan card unreadable: {exc}") from exc
+    for step in plan.steps:
+        if step.kind == CORE_KIND:
+            return step.acceptance
+    raise ThroughputError(
+        f"configs/em_solve_plan.yaml has no {CORE_KIND} step, so the core solve has no "
+        "acceptance line to reuse"
+    )
 
 
 class ThroughputError(ValueError):
@@ -889,6 +920,7 @@ def report(
     # its ratios describe a part the tree would still have to build. This check names the
     # stages that would make it one, so "31 lanes" reads as the model number it is with its
     # next step beside it.
+    core_acceptance = _core_step_acceptance()
     build: dict[str, Any] = {
         "drawn": {
             "lanes": floorplan["lanes"],
@@ -899,7 +931,14 @@ def report(
                 else bool((manifest.get("drc") or {}).get("passes"))
             ),
         },
-        "steps": [{"step": name, "needs": needs} for name, needs in BUILD_STEPS],
+        "steps": [
+            {
+                "step": name,
+                "needs": needs,
+                "acceptance": acceptance or core_acceptance,
+            }
+            for name, needs, acceptance in BUILD_STEPS
+        ],
         "targets": [],
     }
     build_problems: list[str] = []
@@ -920,7 +959,7 @@ def report(
                 "lanes": lanes,
                 "lines": lines,
                 "drawn": drawn,
-                "steps": [] if drawn else [name for name, _ in BUILD_STEPS],
+                "steps": [] if drawn else [name for name, _, _ in BUILD_STEPS],
             }
         )
         if drawn:
@@ -959,7 +998,7 @@ def report(
         build_detail = (
             f"{drawn}, so these target banks are `die_envelope_um` arithmetic, not a "
             f"build: {banks}; each needs "
-            + "; ".join(needs for _, needs in BUILD_STEPS)
+            + "; ".join(needs for _, needs, _ in BUILD_STEPS)
         )
     build_check = _check("build", not build_problems, build_detail)
 
