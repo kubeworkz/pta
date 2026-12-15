@@ -18,7 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import gdstk  # noqa: E402
+import numpy as np  # noqa: E402
 
+from pta import polygons as polygons_module  # noqa: E402
+from pta import t3d  # noqa: E402
 from pta.config import load_config  # noqa: E402
 
 CONFIG_PATH = ROOT / "configs" / "pta_31lane.yaml"
@@ -132,6 +135,31 @@ def main() -> int:
     y_min = min(point[1] for point in all_points)
     y_max = max(point[1] for point in all_points)
 
+    density = np.asarray(t3d.design_initial_density(cfg), dtype=float)
+    if density.shape != (cfg.nx, cfg.ny):
+        raise SystemExit(
+            f"density shape {density.shape} does not match config {(cfg.nx, cfg.ny)}"
+        )
+    if not np.all(np.isfinite(density)) or float(density.min()) < -1e-9 or float(density.max()) > 1.0 + 1e-9:
+        raise SystemExit("density map has non-finite or out-of-range values")
+    freeform_polygons = polygons_module.density_to_polygons(density, cfg)
+
+    def _key(points: list[list[float]]) -> tuple[tuple[float, float], ...]:
+        return tuple((round(float(x), 6), round(float(y), 6)) for x, y in points)
+
+    gds_polygon_keys = {_key(points) for points in sin_polygons}
+    expected_keys = {_key(points) for points in freeform_polygons}
+    missing = expected_keys - gds_polygon_keys
+    if missing:
+        raise SystemExit(
+            f"density polygons do not match the GDS: {len(missing)} freeform polygons missing"
+        )
+    stub_count = len(sin_polygons) - len(expected_keys)
+    if stub_count != 2 * cfg.N:
+        raise SystemExit(
+            f"density polygons match the GDS, but expected {2 * cfg.N} stub polygons, got {stub_count}"
+        )
+
     wavelengths = list(cfg.wavelengths_um)
     freqs_hz = [float(value) for value in cfg.freqs_hz]
     cell_um = [cfg.design_lx + 2 * cfg.stub_len + 3.0, cfg.design_ly + 8.0, 2.8]
@@ -140,11 +168,26 @@ def main() -> int:
     x_input_monitor = -cfg.design_lx / 2 - 0.7
     freq0 = sum(1.0 / value for value in wavelengths) / len(wavelengths)
 
+    out_dir.mkdir(parents=True, exist_ok=True)
+    density_path = out_dir / "optimized_density.npz"
+    np.savez(density_path, density=density)
+
     setup = {
         "schema": "pta.meep.31lane_setup.v1",
         "submitted": False,
         "gds": str(gds_path.relative_to(ROOT)),
         "gds_sha256": hashlib.sha256(gds_path.read_bytes()).hexdigest(),
+        "density": {
+            "path": str(density_path.relative_to(ROOT)),
+            "shape": list(density.shape),
+            "min": float(density.min()),
+            "max": float(density.max()),
+            "source": "pta.t3d.design_initial_density",
+            "matches_gds": True,
+            "freeform_polygons_matched": len(expected_keys),
+            "stub_polygons": stub_count,
+            "gds_sin_polygons": len(sin_polygons),
+        },
         "cell": {
             "name": cell.name,
             "sin_polygons": len(sin_polygons),
@@ -208,6 +251,10 @@ def main() -> int:
         ],
         "resource_limits": _limits(cell_um, 39128760),
         "run_commands": {
+            "import_em": (
+                "pta import-em --density artifacts/meep_31lane/optimized_density.npz "
+                "--monitors artifacts/meep_31lane/monitors"
+            ),
             "dry_run": (
                 "MAMBA_ROOT_PREFIX=$HOME/.mamba micromamba run -n meep "
                 "python scripts/verify_meep_31lane.py --resolution 10"
@@ -223,12 +270,15 @@ def main() -> int:
         },
     }
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     geometry_path = out_dir / "meep_31lane_geometry.json"
     setup_path = out_dir / "meep_31lane_setup.json"
     geometry_path.write_text(json.dumps(setup["geometry"], separators=(",", ":")), encoding="utf-8")
     setup_path.write_text(json.dumps(setup, indent=2) + "\n", encoding="utf-8")
     print(f"geometry: {geometry_path} ({len(sin_polygons)} SiN polygons, {len(tfln_polygons)} TFLN polygons)")
+    print(
+        f"density: {density_path} shape {density.shape}, "
+        f"{len(expected_keys)} freeform polygons match the GDS"
+    )
     print(f"setup: {setup_path}")
     print("tasks: %d forward input runs, each with %d outputs x %d lines" % (cfg.N, cfg.N, cfg.K))
     for row in setup["resource_limits"]["resolution_estimates"]:
