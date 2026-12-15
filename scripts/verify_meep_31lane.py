@@ -29,10 +29,8 @@ import numpy as np
 
 try:
     import meep as mp
-except ImportError as exc:  # pragma: no cover - depends on the host
-    raise SystemExit(
-        "meep is not importable. Run this in WSL/Linux with the meep environment."
-    ) from exc
+except ImportError:  # pragma: no cover - depends on the host
+    mp = None
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GEOMETRY = ROOT / "artifacts" / "meep_31lane" / "meep_31lane_geometry.json"
@@ -45,6 +43,13 @@ def load_setup(geometry_path: Path, setup_path: Path) -> dict:
     setup = json.loads(setup_path.read_text(encoding="utf-8"))
     setup["geometry"] = geometry
     return setup
+
+
+def _require_meep() -> None:
+    if mp is None:
+        raise SystemExit(
+            "meep is not importable. Run this in WSL/Linux with the meep environment."
+        )
 
 
 def _prism(points: list[list[float]], *, material, height: float, bottom_z: float):
@@ -92,11 +97,9 @@ def check_geometry(setup: dict, sim) -> dict:
     all_y = []
     all_z = []
     for prism, (name, points, z_low, z_high) in zip(sim.geometry, expected_objects):
-        if not isinstance(prism, mp.Prism):
-            raise SystemExit(f"geometry check failed: {name} is not a Prism")
-        vertices = list(prism.vertices)
-        if not vertices:
-            raise SystemExit(f"geometry check failed: {name} has no vertices")
+        vertices = list(getattr(prism, "vertices", ()))
+        if not vertices or not hasattr(prism, "height"):
+            raise SystemExit(f"geometry check failed: {name} is not a valid prism")
         x_low, x_high, y_low, y_high = _xy_bounds(points)
         actual = [
             min(float(vertex.x) for vertex in vertices),
@@ -135,6 +138,7 @@ def check_geometry(setup: dict, sim) -> dict:
 
 
 def build_simulation(setup: dict, input_index: int, resolution: float, monitor_width: float):
+    _require_meep()
     cfg = setup["simulation"]
     stack = setup["stack"]
     wavelengths = [float(value) for value in cfg["wavelengths_um"]]
