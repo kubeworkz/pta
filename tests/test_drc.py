@@ -99,6 +99,73 @@ def test_fused_ring_bus_is_caught_by_the_component_count(tmp_path, cfg):
     assert len(merge(polygons)) == 2 * cfg.K + 1
 
 
+def test_mux_rings_keep_their_line_offsets_and_bus_gaps(tmp_path, cfg):
+    """Ring k is offset onto comb line k and keeps the 0.3 um gap to both buses.
+
+    The rings are measured from the drawn GDS, not from ``mux_ring_radii``, so a
+    change in a formula or in the drawing that moves a ring off its line, or closes
+    the gap to the through bus or its drop waveguide, fails here.
+    """
+    from pta import blocks, pdk
+
+    pdk.install(cfg)
+    mux = blocks.wdm_mux(cfg, "WDM_MUX_TEST", cfg.freqs_hz)
+    path = tmp_path / "mux.gds"
+    mux.write_gds(str(path))
+    top = gdstk.read_gds(str(path)).top_level()[0]
+    components = merge(top.get_polygons(layer=1, datatype=0, depth=None))
+
+    def box(component):
+        (x0, y0), (x1, y1) = component.bounding_box()
+        return x0, y0, x1, y1
+
+    bus = [
+        component
+        for component in components
+        if box(component)[1] < 0.0 < box(component)[3]
+        and box(component)[3] - box(component)[1] == pytest.approx(cfg.wg_width, abs=0.01)
+    ]
+    assert len(bus) == 1, "one shared through bus"
+    rings = [
+        component
+        for component in components
+        if cfg.ring_radius_um < box(component)[2] - box(component)[0] < 3.0 * cfg.ring_radius_um
+    ]
+    rings.sort(key=lambda component: 0.5 * (box(component)[0] + box(component)[2]))
+    bus_id = id(bus[0])
+    ring_ids = {id(component) for component in rings}
+    drops = [
+        component
+        for component in components
+        if id(component) != bus_id and id(component) not in ring_ids
+    ]
+    drops.sort(key=lambda component: box(component)[2])
+    assert len(rings) == cfg.K
+    assert len(drops) == cfg.K
+
+    _bus_x0, bus_y0, _bus_x1, _bus_y1 = box(bus[0])
+    # Offsets from the EM mux plan, in nm; GDS writes on a 1 nm grid.
+    expected_offsets_nm = (-29.0, 15.2, 59.4)
+    for k, (ring, drop) in enumerate(zip(rings, drops)):
+        ring_x0, ring_y0, ring_x1, ring_y1 = box(ring)
+        drop_x0, _drop_y0, drop_x1, drop_y1 = box(drop)
+        outer_radius = 0.5 * (ring_x1 - ring_x0)
+        radius = outer_radius - 0.5 * cfg.wg_width
+        offset_nm = (radius - cfg.ring_radius_um) * 1e3
+        assert offset_nm == pytest.approx(expected_offsets_nm[k], abs=1.0), (
+            f"ring {k} is off its planned comb-line radius offset: {offset_nm:.2f} nm"
+        )
+        assert bus_y0 - ring_y1 == pytest.approx(0.300, abs=1e-3), (
+            f"ring {k} gap to the through bus is {bus_y0 - ring_y1:.4f} um"
+        )
+        assert ring_y0 - drop_y1 == pytest.approx(0.300, abs=1e-3), (
+            f"ring {k} gap to its drop waveguide is {ring_y0 - drop_y1:.4f} um"
+        )
+        assert drop_x1 == pytest.approx(0.5 * (ring_x0 + ring_x1) + 35.0, abs=1e-3), (
+            f"drop guide {k} is not the one under ring {k}"
+        )
+
+
 def test_healthy_ring_bus_passes(tmp_path, cfg):
     bus = _bar(0.8, length=100.0, y=0.0, x=0.0)
     ring = _ring((50.0, -13.1))
