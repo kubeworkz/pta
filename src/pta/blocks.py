@@ -49,13 +49,57 @@ def mzm_electrode_span(cfg: AcceleratorConfig) -> tuple[float, float]:
     return MZM_SPLIT_X, cfg.mod_length_um - MZM_SPLIT_X
 
 
+#: Local mode index of the 0.8 x 0.3 um SiN strip at the comb lines, from the
+#: Tidy3D mode solve in docs/mux-em-solve-plan.md.  Used to offset each mux ring
+#: onto its comb line while the drawn gap to the shared bus stays 0.3 um.
+MUX_RING_INDEX_CALIBRATION = (
+    (1.545, 1.663809),
+    (1.550, 1.663055),
+    (1.555, 1.662305),
+)
+
+
+def _mux_mode_neff(wavelength_um: float) -> float:
+    """Linear interpolation (extrapolation at the ends) of the strip mode index."""
+    points = MUX_RING_INDEX_CALIBRATION
+    if wavelength_um <= points[0][0]:
+        (l0, n0), (l1, n1) = points[0], points[1]
+    elif wavelength_um >= points[-1][0]:
+        (l0, n0), (l1, n1) = points[-2], points[-1]
+    else:
+        for (l0, n0), (l1, n1) in zip(points, points[1:]):
+            if l0 <= wavelength_um <= l1:
+                break
+    return n0 + (n1 - n0) * (wavelength_um - l0) / (l1 - l0)
+
+
+def mux_ring_radii(cfg: AcceleratorConfig) -> list[float]:
+    """Centreline radius of each mux ring, one per comb line.
+
+    A ring resonance follows ``m * lambda = 2 pi R n_eff(lambda)``.  The drawn
+    rings are all ``ring_radius_um``, so they share one cold resonance set.  To put
+    ring k on comb line k, each radius is offset for one fixed azimuthal mode
+    order close to the drawn radius: -29.0, +15.2 and +59.4 nm at the golden
+    comb.  The through and drop buses move with each ring, so the 0.3 um gap to
+    both buses is kept.
+    """
+    wavelengths = [float(value) for value in cfg.wavelengths_um]
+    if not wavelengths:
+        return []
+    estimate = 2.0 * np.pi * cfg.ring_radius_um * _mux_mode_neff(wavelengths[0]) / wavelengths[0]
+    order = max(1, int(round(estimate)))
+    return [order * wavelength / (2.0 * np.pi * _mux_mode_neff(wavelength)) for wavelength in wavelengths]
+
+
 def mux_ring_heaters(cfg: AcceleratorConfig) -> list[tuple[float, float]]:
     """Centre of each ring's TiN heater in the mux cell, one per comb line."""
     gap = cfg.drc_min_gap + 0.05
-    radius = cfg.ring_radius_um
-    y_ring = -(radius + gap + cfg.wg_width)
-    pitch_x = 2.0 * radius + 120.0
-    return [(MUX_X0 + k * pitch_x, y_ring + radius + 2.0) for k in range(cfg.K)]
+    pitch_x = 2.0 * cfg.ring_radius_um + 120.0
+    centres = []
+    for k, radius in enumerate(mux_ring_radii(cfg)):
+        y_ring = -(radius + gap + cfg.wg_width)
+        centres.append((MUX_X0 + k * pitch_x, y_ring + radius + 2.0))
+    return centres
 
 
 def route_lead_in(dx: float) -> float:
@@ -286,22 +330,28 @@ def tfln_mzm(cfg: AcceleratorConfig, name: str, transmission: np.ndarray, freqs_
 def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Component:
     """Add-drop microring WDM multiplexer, one ring per comb line.
 
-    Rings sit below a straight through bus. Each drop waveguide leaves the ring plane
-    downwards and exits on the left edge, with the ports ordered so the leftmost ring owns
-    the highest port. That ordering keeps every drop path planar with no crossings.
+    Rings sit below a straight through bus. Each ring has its own radius offset
+    (``mux_ring_radii``) so its cold resonance falls on its comb line; its drop
+    waveguide and heater move with it, keeping the 0.3 um gap to the ring and to
+    the shared through bus. Each drop waveguide leaves the ring plane downwards
+    and exits on the left edge, with the ports ordered so the leftmost ring owns
+    the highest port. That ordering keeps every drop path planar with no
+    crossings.  The drop-port y positions stay on their original grid; the
+    s-bend absorbs the small per-ring drop-plane shift.
     """
     comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
     gap = cfg.drc_min_gap + 0.05  # 50 nm margin over the foundry rule
-    radius = cfg.ring_radius_um
-    pitch_x = 2.0 * radius + 120.0
+    base_radius = cfg.ring_radius_um
+    radii = mux_ring_radii(cfg)
+    pitch_x = 2.0 * base_radius + 120.0
     x0 = MUX_X0
     # Distance from a ring centre to the centre of the adjacent bus: the ring's outer
     # radius, the coupler gap, and the bus's own half-width. Omitting the last term puts
     # the bus 0.1 um inside the ring, which shorts the resonator to both buses.
-    y_ring = -(radius + gap + width)
-    y_drop = y_ring - (radius + gap + width)
+    nominal_y_ring = -(base_radius + gap + width)
+    nominal_y_drop = nominal_y_ring - (base_radius + gap + width)
 
     ring_heaters = mux_ring_heaters(cfg)
 
@@ -315,6 +365,9 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
 
     for k in range(cfg.K):
         x_center = x0 + k * pitch_x
+        radius = radii[k] if k < len(radii) else base_radius
+        y_ring = -(radius + gap + width)
+        y_drop = y_ring - (radius + gap + width)
         comp.add(
             layer,
             pf.Circle(
@@ -325,16 +378,17 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
             ),
         )
         # TiN heater over the top of the ring for resonance trimming onto the ITU grid.
+        # Its drawn size stays at the nominal bore so every ring has one heater footprint.
         heater_x, heater_y = ring_heaters[k]
         comp.add(
             cfg.layer("heater"),
-            pf.Rectangle(center=(heater_x, heater_y), size=(1.4 * radius, 2.4)),
+            pf.Rectangle(center=(heater_x, heater_y), size=(1.4 * base_radius, 2.4)),
         )
 
         # Ports descend with k so no drop path crosses another: the leftmost ring owns the
         # highest port and each path rises to the drop plane to the right of the previous
         # ring's coupling section.
-        y_port = y_drop - 40.0 - k * 40.0
+        y_port = nominal_y_drop - 40.0 - k * 40.0
         drop = pf.Path(origin=(0.0, y_port), width=width)
         drop.segment(endpoint=(x_center - MUX_LEAD, y_port))
         drop.s_bend(endpoint=(x_center - 40.0, y_drop), euler_fraction=0.5, min_evals=PATH_EVALS)

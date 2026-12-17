@@ -1,0 +1,126 @@
+# WDM mux EM solve plan
+
+This is the plan for step 1 of `configs/em_solve_plan.yaml`: the add-drop
+microring WDM mux (`wdm_mux`). The build uses the same mux cell in every lane
+bank, so one set of ring solves covers all four `WDM_MUX_*` blocks.
+
+It is a local setup and cost estimate only. Nothing is uploaded or submitted.
+
+## Scope and geometry
+
+- Solver: Tidy3D 3D FDTD, `min_steps_per_wvl = 25` at 1.55 um.
+- Source geometry: the mux in `src/pta/blocks.py` (`wdm_mux`).
+  - SiN strip, width 0.8 um, thickness 0.3 um, buried in SiO2.
+  - Ring radius 12.0 um (centreline), width 0.8 um.
+  - Coupling gap 0.3 um (`drc_min_gap + 0.05`).
+  - Upper through bus and lower drop bus, centred 13.1 um either side of the
+    ring centre.
+- The mux has no TFLN slab: the drawn block layers are `sin_core` and `heater`,
+  and the TFLN slab polygons in `pta_chip.gds` cover only the MZM rows. The solve
+  uses SiN in SiO2 only.
+- The TiN heater is not in the optical model. It sits in a separate process
+  layer and its optical loss is not defined by the card.
+- Local cell: 46 x 33 x 2.8 um, centred on the ring. The two waveguides are
+  straight over x = -21.5..21.5 um, inside the drawn straight sections
+  (the drop guide is straight for x = -40..+35 um around each ring).
+- Preflight GDS: `artifacts/tidy3d_mux/mux_add_drop_k{0,1,2}.gds`. Each has one
+  annulus and two straight strips on `sin_core`.
+
+## Ring placement on the comb lines
+
+The drawn mux has `K = 3` rings at the same radius, 12.0 um. Their cold
+resonances fall at the same wavelengths, but the comb lines are 5 nm apart and
+the FSR is 14.58 nm. Thermal trim alone cannot fix this: at the design heater
+efficiency (25 mW per pi) the 2.5 mW trim budget reaches only 0.73 nm.
+
+So each ring gets its own small radius offset. The offset uses the resonance
+condition `m * lambda = 2 pi R n_eff(lambda)` for one fixed azimuthal mode
+order `m`. `n_eff` comes from a local Tidy3D mode solve of the 0.8 x 0.3 um SiN
+strip at the three comb lines: 1.663809, 1.663055, 1.662305. The mode order is
+the integer that keeps the radii closest to the drawn 12.0 um: `m = 81`.
+
+| Ring | Comb line | Radius (um) | Offset from 12.0 um |
+|---|---|---|---|
+| 0 | 1545 nm | 11.970993 | -29.0 nm |
+| 1 | 1550 nm | 12.015177 | +15.2 nm |
+| 2 | 1555 nm | 12.059379 | +59.4 nm |
+
+Ring 1 is +44.2 nm from ring 0 and ring 2 is +88.4 nm from ring 0. Both buses
+move with each ring's radius, so the 0.3 um coupling gap stays exact. The drawn
+mux in `src/pta/blocks.py` applies these offsets through `mux_ring_radii`; the
+drop-port y positions stay on their 40 um pitch and the s-bend absorbs the small
+per-ring drop-plane shift.
+
+The radius offset is the coarse placement. After the FDTD run, fit each ring's
+resonance. A residual inside the heater reach (0.73 nm at the design heater,
+7.29 nm at the model efficiency) can be trimmed by the heater. A larger
+residual moves the ring radius by the measured dispersion and reruns the case.
+The acceptance check stays at 20 pm.
+
+## Simulation tasks
+
+Six simulations: one ring cell x two launch ports x three rings.
+
+| Ring | Task | Spec | Source port |
+|---|---|---|---|
+| k | bus | `artifacts/tidy3d_mux/tidy3d/tidy3d_mux_k{k}_in_bus.json` | upper bus, left |
+| k | drop | `artifacts/tidy3d_mux/tidy3d/tidy3d_mux_k{k}_in_drop.json` | lower bus, left (CH_IN side) |
+
+Each task has one `ModeSource` (`ModeSpec(num_modes=1)`) and four
+`ModeMonitor` planes at the two ends of both waveguides:
+
+- `launch_right`: the launched waveguide at x = +21 um;
+- `other_right`: the other waveguide at x = +21 um;
+- `other_left`: the other waveguide at x = -21 um;
+- `launch_reflection`: the launched waveguide behind the source, x = -21 um.
+
+The source is a Gaussian pulse at the comb centre with `fwidth = 0.05 f0`.
+The monitors sample 10 pm steps in +/-1.0 nm bands around each comb line
+(1544-1546, 1549-1551, 1554-1556 nm): 603 frequency points.
+
+## Run time and cost
+
+- `ring_q = 20 000` gives a photon lifetime `tau = Q / (2 pi f0) = 16.46 ps`.
+- `run_time = 10 tau = 164.6 ps`. Tidy3D warns of 2.82e6 time steps; that is
+  expected for this Q. Early shutoff can lower the bill.
+- Grid cells: about 142 million per task.
+- Cost estimate, scaled from the 31-lane core verification task by grid cells
+  and run time: about **142.3 credits per task**, **854.8 credits for all six**.
+  This is a maximum charge; no API quote was requested.
+
+## Extraction and acceptance checks
+
+For each task, divide the outgoing mode amplitudes by the source amplitude to
+get the 4-port S-matrix column. The mux channel path is from the drop-bus port
+(CH_IN_k side) to the through-bus port on the BUS_OUT side.
+
+For each ring k and its comb line:
+
+1. **Drop loss**: `-10 log10 |S(BUS_OUT side, CH_IN_k)|^2` at the line. Report in dB.
+2. **Through rejection**: power at the continuation of the channel guide past
+   the ring divided by the dropped power at that line, in dB.
+3. **Resonance**: find the local maximum of the drop response near the comb
+   line and fit a Lorentzian to get the centre and Q. Require
+   `|lambda_res - lambda_line| <= 0.020 nm` (a quarter linewidth), and report
+   the fitted Q against `ring_q = 20 000`.
+
+The same extraction from both launch ports checks reciprocity: the two columns
+must agree within the numerical tolerance.
+
+## Files
+
+- `scripts/prepare_t3d_mux.py`: builds the ring GDS files and all six specs,
+  validates them locally, and writes the setup and cost estimate.
+- `artifacts/tidy3d_mux/tidy3d_mux_setup.json`: setup summary and ring table.
+- `artifacts/tidy3d_mux/tidy3d_mux_cost_estimate.json`: cost estimate.
+- `artifacts/tidy3d_mux/mux_add_drop_k{0,1,2}.gds`: local ring cells.
+- `artifacts/tidy3d_mux/tidy3d/tidy3d_mux_k{0,1,2}_in_{bus,drop}.json`:
+  Tidy3D specs.
+
+## Next steps
+
+1. Submit the six tasks after FlexCredits are available.
+2. Fit each ring resonance; apply the small heater residual trim or adjust the
+   ring radius offset if the residual is above the heater reach.
+3. Extract the mux S-matrix, add a mux extraction path (`configs/em_blocks.yaml`
+   currently has `wdm_mux: null`), and compare with `smodels.mux_model`.
