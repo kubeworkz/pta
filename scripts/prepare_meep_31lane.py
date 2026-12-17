@@ -252,7 +252,8 @@ def main() -> int:
         "resource_limits": _limits(cell_um, 39128760),
         "run_commands": {
             "import_em": (
-                "pta import-em --density artifacts/meep_31lane/optimized_density.npz "
+                "PYTHONPATH=src python -m pta import-em --config configs/pta_31lane.yaml "
+                "--density artifacts/meep_31lane/optimized_density.npz "
                 "--monitors artifacts/meep_31lane/monitors"
             ),
             "dry_run": (

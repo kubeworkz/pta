@@ -398,9 +398,11 @@ def test_every_build_step_carries_the_line_it_is_accepted_on():
 
     # The line is read from the plan card, not restated: a changed card changes the step.
     assert core.acceptance == (
-        "Reciprocal to 1e-9, passive (largest singular value below 1.0), and the "
+        "Reciprocal to 1e-9, passive (largest singular value below 1.0), the "
         "per-port amplitudes and phases compared with the target kernel at every "
-        "comb line."
+        "comb line, and grid-converged from 20 to 30 px/um: peak strength within "
+        "+/-20%, mean lane ratio within +/-15%, and a lane-order change only when "
+        "the swapped lane ratio is within 0.05 of the old second lane."
     )
     assert by_name["core"]["needs"] in next(
         check["detail"] for check in payload["checks"] if check["check"] == "build"
