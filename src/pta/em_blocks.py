@@ -6,8 +6,8 @@ or `unverified` (an artifact with no backend string at all). The status lives in
 ``layout_manifest.json``, but nothing held it to an artifact: a label could be raised in
 the manifest and the build still reported itself as solved.
 
-``pta em-blocks`` reads ``configs/em_blocks.yaml``, the layout manifest and the two
-S-matrices, and checks the labels against what produced them:
+``pta em-blocks`` reads ``configs/em_blocks.yaml``, the layout manifest, the core and mux
+S-matrices and the chip S-matrix, and checks the labels against what produced them:
 
 * **blocks** — the manifest names blocks, and every block's kind is one the card knows.
 * **labels** — every block's status is in the card's vocabulary.
@@ -168,11 +168,45 @@ def _read_core(path: str | Path) -> tuple[np.ndarray | None, str | None, str]:
     return matrix, backend, ""
 
 
+def _read_mux(path: str | Path | None) -> tuple[np.ndarray | None, str | None, str]:
+    """The stored mux matrix and its backend string, or a problem line naming the file."""
+    if path is None:
+        return None, None, "no mux S-matrix path was given"
+    file = Path(path)
+    if not file.is_file():
+        return None, None, f"no mux S-matrix at {file}; run `pta import-mux` first"
+    try:
+        data = np.load(file, allow_pickle=False)
+        matrix = np.asarray(data["s_matrix"], dtype=complex)
+        ports = [str(name) for name in data["ports"]]
+        freqs = np.asarray(data["freqs_hz"], dtype=float)
+        backend = (
+            str(np.asarray(data["backend"]).item())
+            if "backend" in data
+            else "unknown"
+        )
+    except Exception as exc:  # not a zip, a key missing, a non-numeric array, ...
+        return None, None, f"{file} is not a mux S-matrix: {exc}"
+    if matrix.ndim != 3 or matrix.shape[1] != matrix.shape[2]:
+        return None, None, f"{file} is not a mux S-matrix: matrix shape {matrix.shape}"
+    if matrix.shape[0] != freqs.shape[0] or matrix.shape[1] != len(ports):
+        return None, None, (
+            f"{file} is not a mux S-matrix: matrix {matrix.shape} for {freqs.shape[0]} "
+            f"line(s) and {len(ports)} port(s)"
+        )
+    expected = [f"CH_IN_{k}" for k in range(max(0, len(ports) - 1))] + ["BUS_OUT"]
+    if ports != expected:
+        return None, None, f"{file} names mux ports {ports}, expected {expected}"
+    if not np.all(np.isfinite(matrix)):
+        return None, None, f"{file} contains non-finite mux amplitudes"
+    return matrix, backend, ""
+
+
 def _status_for(backend: str) -> str:
     """The label a backend string produces, from the same rule the manifest uses."""
-    from .layout import core_status
+    from .layout import backend_status
 
-    return core_status(backend)
+    return backend_status(backend)
 
 
 def _check(name: str, passes: bool, detail: str) -> dict[str, Any]:
@@ -192,6 +226,7 @@ def report(
     manifest: dict[str, Any],
     core_path: str | Path,
     chip_path: str | Path,
+    mux_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """The labels against the artifacts: blocks, labels, evidence, matrix, physics, chip."""
     blocks = [block for block in (manifest.get("blocks") or []) if isinstance(block, dict)]
@@ -205,6 +240,7 @@ def report(
         for block in blocks
     ]
     matrix, backend, core_problem = _read_core(core_path)
+    mux_matrix, mux_backend, mux_problem = _read_mux(mux_path)
 
     # -- blocks: the manifest names blocks, and the card knows their kinds ------------
     block_problems: list[str] = []
@@ -273,6 +309,23 @@ def report(
                 )
             else:
                 backed.append(f"{row['name']} from {artifact} (backend {backend!r})")
+        elif artifact == "mux_npz":
+            if mux_matrix is None:
+                evidence_problems.append(
+                    f"{row['name']} claims em_verified and {mux_problem}"
+                )
+            elif mux_backend not in card.solver_backends:
+                evidence_problems.append(
+                    f"{row['name']} claims em_verified; {artifact} records backend "
+                    f"{mux_backend!r}, not one of {list(card.solver_backends)}"
+                )
+            else:
+                backed.append(f"{row['name']} from {artifact} (backend {mux_backend!r})")
+        else:
+            evidence_problems.append(
+                f"{row['name']} claims em_verified, and {artifact!r} has no evidence rule "
+                "in this report"
+            )
     if claims and not evidence_problems:
         evidence_detail = f"{len(claims)} block(s) claim a solve, each with its artifact: " + (
             ", ".join(backed)
@@ -314,6 +367,17 @@ def report(
                 matrix_problems.append(
                     f"the block's ports are {inputs + outputs}; a core names {wanted}"
                 )
+    if mux_matrix is not None:
+        mux_blocks = [block for block in blocks if block.get("kind") == "wdm_mux"]
+        if not mux_blocks:
+            matrix_problems.append("a mux S-matrix is present and the manifest has no wdm_mux block")
+        for block in mux_blocks:
+            names = list((block.get("ports") or {}).keys())
+            if mux_matrix.shape[1] != len(names):
+                matrix_problems.append(
+                    f"the mux S-matrix is {mux_matrix.shape[1]} x {mux_matrix.shape[2]}, "
+                    f"and {block.get('name')} names {len(names)} port(s)"
+                )
     if matrix is None and core_problem:
         matrix_problems.append(core_problem)
     matrix_check = _check(
@@ -329,6 +393,8 @@ def report(
     physics_problems: list[str] = []
     asymmetry = None
     gain = None
+    mux_asymmetry = None
+    mux_gain = None
     if matrix is not None and matrix.ndim == 3 and matrix.shape[1] == matrix.shape[2]:
         asymmetry = float(np.max(np.abs(matrix - matrix.transpose(0, 2, 1))))
         if asymmetry > card.reciprocity_tol:
@@ -345,14 +411,29 @@ def report(
                 )
     elif core_problem:
         physics_problems.append(core_problem)
-    physics_check = _check(
-        "physics",
-        not physics_problems,
+    if mux_matrix is not None and mux_matrix.ndim == 3 and mux_matrix.shape[1] == mux_matrix.shape[2]:
+        mux_asymmetry = float(np.max(np.abs(mux_matrix - mux_matrix.transpose(0, 2, 1))))
+        if mux_asymmetry > card.reciprocity_tol:
+            physics_problems.append(
+                f"the mux S-matrix differs from its transpose by {mux_asymmetry:.3e}; the "
+                f"card allows {card.reciprocity_tol:.0e}"
+            )
+        if mux_matrix.shape[1]:
+            mux_gain = float(np.max(np.linalg.svd(mux_matrix, compute_uv=False)))
+            if mux_gain > card.passivity_max:
+                physics_problems.append(
+                    f"the mux S-matrix amplifies: largest singular value {mux_gain:.3f}, "
+                    f"the card allows {card.passivity_max:.3f}"
+                )
+    physics_detail = (
         "; ".join(physics_problems[:3])
         if physics_problems
         else f"reciprocal to {asymmetry:.1e} (card {card.reciprocity_tol:.0e}), passivity "
-        f"{gain:.3f} (card <= {card.passivity_max:.2f})",
+        f"{gain:.3f} (card <= {card.passivity_max:.2f})"
     )
+    if not physics_problems and mux_asymmetry is not None and mux_gain is not None:
+        physics_detail += f"; mux reciprocal to {mux_asymmetry:.1e}, passivity {mux_gain:.3f}"
+    physics_check = _check("physics", not physics_problems, physics_detail)
 
     # -- consistency: the labels are the ones the backend produces -----------------
     consistency_problems: list[str] = []
@@ -387,14 +468,28 @@ def report(
                 f"model_status says the core is {model_status.get('freeform_core')!r}; "
                 f"backend {backend!r} makes it {core_status!r}"
             )
-    consistency_check = _check(
-        "consistency",
-        not consistency_problems,
+    mux_status = None
+    if mux_matrix is not None and mux_backend is not None:
+        mux_status = _status_for(mux_backend)
+        if model_status.get("wdm_mux", mux_status) != mux_status:
+            consistency_problems.append(
+                f"model_status says the mux is {model_status.get('wdm_mux')!r}; "
+                f"backend {mux_backend!r} makes it {mux_status!r}"
+            )
+        for block in blocks:
+            if block.get("kind") == "wdm_mux" and str(block.get("status")) != mux_status:
+                consistency_problems.append(
+                    f"the mux block is {block.get('status')!r}; backend {mux_backend!r} "
+                    f"makes it {mux_status!r}"
+                )
+    consistency_detail = (
         "; ".join(consistency_problems[:3])
         if consistency_problems
         else f"every kind's label is the one its backend produces; the core's is "
-        f"{core_status!r}",
+        f"{core_status!r}"
+        + (f", the mux's is {mux_status!r}" if mux_status is not None else "")
     )
+    consistency_check = _check("consistency", not consistency_problems, consistency_detail)
 
     # -- chip: the chip S-matrix was solved from the same core ---------------------
     chip_problems: list[str] = []
@@ -442,8 +537,10 @@ def report(
         "status": card.status,
         "source": card.source,
         "core_npz": str(core_path),
+        "mux_npz": str(mux_path) if mux_path is not None else None,
         "chip_npz": str(chip_path),
         "core_backend": backend,
+        "mux_backend": mux_backend,
         "counts": {
             "blocks": len(rows),
             "kinds": len(counts),
@@ -483,6 +580,7 @@ def run(
     manifest_path: str | Path | None = None,
     core_path: str | Path | None = None,
     chip_path: str | Path | None = None,
+    mux_path: str | Path | None = None,
 ) -> EmBlockResult:
     """Hold this build's block labels to their artifacts, writing ``em_block_report.json``."""
     card = load_card(card_path)
@@ -491,7 +589,8 @@ def run(
         raise EmBlockError(f"layout manifest not found: {manifest_file}; run `pta all` first")
     core = Path(core_path) if core_path is not None else cfg.path("core_npz")
     chip = Path(chip_path) if chip_path is not None else cfg.path("chip_npz")
-    payload = report(card, _load_json(manifest_file), core, chip)
+    mux = Path(mux_path) if mux_path is not None else cfg.path("mux_npz")
+    payload = report(card, _load_json(manifest_file), core, chip, mux_path=mux)
     return EmBlockResult(report=payload, report_path=_write(payload, cfg.path("em_blocks")))
 
 

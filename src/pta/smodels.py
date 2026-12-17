@@ -18,10 +18,167 @@ Block status is recorded so tapeout readiness is never overstated:
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 import photonforge as pf
 
 from .config import AcceleratorConfig
+
+MUX_SCHEMA_VERSION = 1
+
+
+class MuxSMatrixError(ValueError):
+    """The mux S-matrix cannot be read or is not for this build."""
+
+
+@dataclass
+class MuxSMatrix:
+    """Complex S-matrix of the WDM mux over its drawn ports at every comb line.
+
+    The ports are ``[CH_IN_0 .. CH_IN_{K-1}, BUS_OUT]`` and the matrix is indexed
+    ``[line, out, in]``, like the core interchange file. An extracted mux is reciprocal by
+    construction, so the channel-to-bus elements are copied to their transposes.
+    """
+
+    freqs_hz: np.ndarray
+    ports: tuple[str, ...]
+    s_matrix: np.ndarray
+    backend: str = "analytic"
+    note: str = ""
+
+    @property
+    def K(self) -> int:
+        return len(self.freqs_hz)
+
+    @property
+    def wavelength_um(self) -> np.ndarray:
+        return 299792458.0 / np.asarray(self.freqs_hz, dtype=float) * 1e6
+
+    def save(self, path: str | Path) -> Path:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            path,
+            freqs_hz=np.asarray(self.freqs_hz, dtype=float),
+            ports=np.asarray(self.ports),
+            s_matrix=np.asarray(self.s_matrix, dtype=complex),
+            backend=np.asarray(self.backend),
+            note=np.asarray(self.note),
+            schema_version=np.asarray(MUX_SCHEMA_VERSION),
+        )
+        return path
+
+    @classmethod
+    def from_npz(cls, path: str | Path) -> "MuxSMatrix":
+        data = np.load(Path(path), allow_pickle=False)
+        try:
+            freqs_hz = np.asarray(data["freqs_hz"], dtype=float)
+            ports = tuple(str(name) for name in data["ports"])
+            s_matrix = np.asarray(data["s_matrix"], dtype=complex)
+            backend = (
+                str(np.asarray(data["backend"]).item())
+                if "backend" in data
+                else "unknown"
+            )
+            note = str(np.asarray(data["note"]).item()) if "note" in data else ""
+        except KeyError as exc:
+            raise MuxSMatrixError(f"{path} has no {exc.args[0]!r} array") from exc
+        if s_matrix.ndim != 3 or s_matrix.shape[1] != s_matrix.shape[2]:
+            raise MuxSMatrixError(
+                f"{path} holds a {s_matrix.shape} mux S-matrix; one square matrix per line is expected"
+            )
+        if s_matrix.shape[0] != freqs_hz.shape[0] or s_matrix.shape[1] != len(ports):
+            raise MuxSMatrixError(
+                f"{path} has matrix shape {s_matrix.shape} for {freqs_hz.shape[0]} line(s) "
+                f"and {len(ports)} port(s)"
+            )
+        if not np.all(np.isfinite(s_matrix)):
+            raise MuxSMatrixError(f"{path} contains non-finite mux amplitudes")
+        return cls(
+            freqs_hz=freqs_hz,
+            ports=ports,
+            s_matrix=s_matrix,
+            backend=backend,
+            note=note,
+        )
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "schema_version": MUX_SCHEMA_VERSION,
+            "backend": self.backend,
+            "K": self.K,
+            "ports": list(self.ports),
+            "wavelengths_um": [float(value) for value in self.wavelength_um],
+            "note": self.note,
+        }
+
+
+def validate_mux_smatrix(cfg: AcceleratorConfig, model: MuxSMatrix) -> MuxSMatrix:
+    """Check a mux S-matrix against this build and put its ports in canonical order."""
+    expected = tuple(f"CH_IN_{k}" for k in range(cfg.K)) + ("BUS_OUT",)
+    if set(model.ports) != set(expected) or len(model.ports) != len(expected):
+        raise MuxSMatrixError(
+            f"mux S-matrix names ports {list(model.ports)}, expected {list(expected)}"
+        )
+    if model.freqs_hz.shape != cfg.freqs_hz.shape or not np.allclose(
+        model.freqs_hz, cfg.freqs_hz, rtol=0.0, atol=1e6
+    ):
+        raise MuxSMatrixError("mux S-matrix is for a different comb grid")
+    order = [model.ports.index(name) for name in expected]
+    matrix = model.s_matrix
+    if model.ports != expected:
+        matrix = matrix[:, order, :][:, :, order]
+    matrix = np.asarray(matrix, dtype=complex)
+    if matrix.shape != (cfg.K, len(expected), len(expected)):
+        raise MuxSMatrixError(
+            f"mux S-matrix is {matrix.shape}; expected "
+            f"({cfg.K}, {len(expected)}, {len(expected)})"
+        )
+    if not np.all(np.isfinite(matrix)):
+        raise MuxSMatrixError("mux S-matrix contains non-finite amplitudes")
+    return MuxSMatrix(
+        freqs_hz=np.asarray(model.freqs_hz, dtype=float),
+        ports=expected,
+        s_matrix=matrix,
+        backend=model.backend,
+        note=model.note,
+    )
+
+
+def mux_physics_report(model: MuxSMatrix) -> dict[str, Any]:
+    """Reciprocity and passivity for every comb line of an extracted mux."""
+    lines = []
+    for k in range(model.K):
+        s = model.s_matrix[k]
+        singular = np.linalg.svd(s, compute_uv=False)
+        lines.append(
+            {
+                "wavelength_nm": float(model.wavelength_um[k] * 1e3),
+                "reciprocity_error": float(np.max(np.abs(s - s.T))),
+                "max_singular_value": float(np.max(singular)),
+            }
+        )
+    return {
+        "backend": model.backend,
+        "lines": lines,
+        "reciprocal": all(line["reciprocity_error"] < 1e-9 for line in lines),
+        "passive": all(line["max_singular_value"] <= 1.0 + 1e-9 for line in lines),
+    }
+
+
+def load_mux_optional(cfg: AcceleratorConfig) -> MuxSMatrix | None:
+    """Load ``mux_smatrix.npz`` if it exists; no file means the analytic model."""
+    path = Path(cfg.path("mux_npz"))
+    if not path.is_file():
+        return None
+    try:
+        model = MuxSMatrix.from_npz(path)
+    except Exception as exc:
+        raise MuxSMatrixError(f"cannot read mux S-matrix {path}: {exc}") from exc
+    return validate_mux_smatrix(cfg, model)
 
 
 def smatrix(
@@ -97,15 +254,34 @@ def channel_response(
     return 1.0 / (1.0 + 2.0j * detuning / fwhm)
 
 
-def mux_model(cfg: AcceleratorConfig, freqs_hz: np.ndarray) -> pf.DataModel:
+def mux_model(
+    cfg: AcceleratorConfig,
+    freqs_hz: np.ndarray,
+    mux: MuxSMatrix | None = None,
+) -> pf.DataModel:
     """``K`` add ports to one through bus.
 
-    Channel ``k`` is dropped from ``CH_IN_k`` onto ``BUS_OUT`` with the ring's Lorentzian
-    response, an insertion phase and the configured excess loss.
+    Without an imported ``mux`` S-matrix, channel ``k`` is dropped from ``CH_IN_k`` onto
+    ``BUS_OUT`` with the ring's Lorentzian response, an insertion phase and the configured
+    excess loss. With one, the ports take the extracted amplitudes from the solve.
     """
-    loss = 10.0 ** (-cfg.mux_loss_db / 20.0)
     names = [f"CH_IN_{k}" for k in range(cfg.K)] + ["BUS_OUT"]
     elements: dict[tuple[str, str], np.ndarray] = {}
+    if mux is not None:
+        imported = validate_mux_smatrix(cfg, mux)
+        freqs = np.asarray(freqs_hz, dtype=float)
+        if freqs.shape != imported.freqs_hz.shape or not np.allclose(
+            freqs, imported.freqs_hz, rtol=0.0, atol=1e6
+        ):
+            raise MuxSMatrixError("mux model frequencies do not match the imported S-matrix")
+        for in_index, in_name in enumerate(imported.ports):
+            for out_index, out_name in enumerate(imported.ports):
+                values = imported.s_matrix[:, out_index, in_index]
+                if np.any(values != 0.0):
+                    elements[(f"{in_name}@0", f"{out_name}@0")] = values
+        return data_model(list(imported.ports), elements, freqs)
+
+    loss = 10.0 ** (-cfg.mux_loss_db / 20.0)
     for k, wavelength in enumerate(cfg.wavelengths_um):
         response = loss * channel_response(cfg, wavelength, freqs_hz)
         # Propagation delay of the drop path at the channel wavelength.

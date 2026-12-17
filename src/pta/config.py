@@ -27,6 +27,7 @@ DEFAULT_LAYERS: dict[str, tuple[int, int]] = {
 #: Well-known artifact file names, so the CLI, tests and bundler never disagree.
 ARTIFACTS = {
     "core_npz": "core_smatrix.npz",
+    "mux_npz": "mux_smatrix.npz",
     "core_gds": "pta_core.gds",
     "chip_gds": "pta_chip.gds",
     "lo_gds": "lo_splitter.gds",

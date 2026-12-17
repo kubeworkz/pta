@@ -327,7 +327,12 @@ def tfln_mzm(cfg: AcceleratorConfig, name: str, transmission: np.ndarray, freqs_
     return comp
 
 
-def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Component:
+def wdm_mux(
+    cfg: AcceleratorConfig,
+    name: str,
+    freqs_hz: np.ndarray,
+    mux: smodels.MuxSMatrix | None = None,
+) -> pf.Component:
     """Add-drop microring WDM multiplexer, one ring per comb line.
 
     Rings sit below a straight through bus. Each ring has its own radius offset
@@ -396,7 +401,10 @@ def wdm_mux(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Compo
         comp.add(layer, drop)
         comp.add_port(pdk.port(cfg, (0.0, y_port), 0.0), port_name=f"CH_IN_{k}")
 
-    comp.add_model(smodels.mux_model(cfg, freqs_hz), model_name="ring_mux")
+    comp.add_model(
+        smodels.mux_model(cfg, freqs_hz, mux=mux),
+        model_name="ring_mux" if mux is None else "tidy3d_mux",
+    )
     return comp
 
 

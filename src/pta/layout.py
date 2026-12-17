@@ -214,10 +214,10 @@ def dies_per_wafer(
     return best
 
 
-def core_status(backend: str) -> str:
-    """Manifest status for the core block, from the S-matrix's backend string.
+def backend_status(backend: str) -> str:
+    """Manifest status from an S-matrix's backend string.
 
-    ``em_verified`` is reserved for a core a solve produced. The analytic surrogate is
+    ``em_verified`` is reserved for a block a solve produced. The analytic surrogate is
     ``analytic`` like every other block, and a legacy npz with no backend string is
     ``unverified``: it is in the build, but it is neither a solve nor a model we can name,
     so the manifest must not pass it off as either.
@@ -229,12 +229,18 @@ def core_status(backend: str) -> str:
     return "em_verified"
 
 
+def core_status(backend: str) -> str:
+    """Manifest status for the core block, from the S-matrix's backend string."""
+    return backend_status(backend)
+
+
 def build_chip(
     cfg: AcceleratorConfig,
     core,
     polygons: list[list[tuple[float, float]]],
     freqs_hz: np.ndarray,
     warnings: list[str] | None = None,
+    mux: smodels.MuxSMatrix | None = None,
 ) -> LayoutResult:
     """Assemble the full accelerator chip.
 
@@ -254,6 +260,15 @@ def build_chip(
             visible without opening ``drc_core.json``.
     """
     pdk.install(cfg)
+    imported_mux = mux if mux is not None else smodels.load_mux_optional(cfg)
+    mux_status = (
+        backend_status(imported_mux.backend) if imported_mux is not None else "analytic"
+    )
+    mux_model_name = (
+        "ring_lorentzian"
+        if imported_mux is None or imported_mux.backend == "analytic"
+        else "tidy3d_mux"
+    )
 
     result = LayoutResult(
         component=pf.Component("PTA_GOLDEN_BUILD"),
@@ -422,9 +437,11 @@ def build_chip(
     for i in range(cfg.N):
         lane_y = (i - (cfg.N - 1) / 2.0) * cfg.lane_pitch
 
-        mux = blocks.wdm_mux(cfg, f"WDM_MUX_L{i}", freqs_hz)
-        mux_ref = top.add_reference(mux).translate((mux_x, lane_y))
-        result.blocks.append(_describe(mux, "wdm_mux", "ring_lorentzian", "analytic"))
+        mux_comp = blocks.wdm_mux(cfg, f"WDM_MUX_L{i}", freqs_hz, mux=imported_mux)
+        mux_ref = top.add_reference(mux_comp).translate((mux_x, lane_y))
+        result.blocks.append(
+            _describe(mux_comp, "wdm_mux", mux_model_name, mux_status)
+        )
 
         # One heater pad per mux ring, hanging below its trimmer inside this lane.
         for k, (ring_x, ring_y) in enumerate(blocks.mux_ring_heaters(cfg)):

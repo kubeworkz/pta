@@ -303,6 +303,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="output core npz (default: artifacts/core_smatrix.npz)",
     )
+    mux_parser = subparsers.add_parser(
+        "import-mux",
+        help="assemble a WDM mux S-matrix from Tidy3D monitor results",
+        parents=[common],
+    )
+    mux_parser.add_argument(
+        "--monitors",
+        default=None,
+        help="directory with mux_k<k>_in_drop.npz monitor amplitudes, one per ring",
+    )
+    mux_parser.add_argument(
+        "--drop-data",
+        nargs="+",
+        default=None,
+        help="Tidy3D SimulationData files, one per ring in ring order, drop-bus launch",
+    )
+    mux_parser.add_argument(
+        "--bus-data",
+        nargs="+",
+        default=None,
+        help="optional Tidy3D SimulationData files, one per ring, bus launch for the column check",
+    )
+    mux_parser.add_argument(
+        "--mux-out",
+        default=None,
+        help="output mux npz (default: artifacts/mux_smatrix.npz)",
+    )
+    mux_parser.add_argument(
+        "--backend",
+        default="tidy3d",
+        help="solver backend recorded in the mux npz (default: tidy3d)",
+    )
 
     subparsers.add_parser(
         "host-interface",
@@ -426,6 +458,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="chip S-matrix (default: chip_smatrix.npz in the artifacts folder)",
     )
+    em_parser.add_argument(
+        "--mux",
+        default=None,
+        help="mux S-matrix (default: mux_smatrix.npz in the artifacts folder)",
+    )
     plan_parser = subparsers.add_parser(
         "em-plan",
         help="order the EM solves the build still needs",
@@ -482,6 +519,73 @@ def main(argv: Sequence[str] | None = None) -> int:
         cfg = cfg.with_overrides(artifacts_dir=args.out)
     if getattr(args, "seed", None) is not None:
         cfg = cfg.with_overrides(seed=args.seed)
+
+    if args.command == "import-mux":
+        from . import em_import
+
+        try:
+            data_mode = bool(args.drop_data or args.bus_data)
+            archive_mode = bool(args.monitors)
+            if data_mode and archive_mode:
+                raise em_import.EmImportError(
+                    "use either --monitors or --drop-data/--bus-data, not both"
+                )
+            if data_mode:
+                if not args.drop_data:
+                    raise em_import.EmImportError(
+                        "--drop-data is required when using SimulationData files"
+                    )
+                if len(args.drop_data) != cfg.K:
+                    raise em_import.EmImportError(
+                        f"expected {cfg.K} --drop-data files (one per ring), "
+                        f"got {len(args.drop_data)}"
+                    )
+                if args.bus_data and len(args.bus_data) != cfg.K:
+                    raise em_import.EmImportError(
+                        f"expected {cfg.K} --bus-data files (one per ring), "
+                        f"got {len(args.bus_data)}"
+                    )
+                drop_data = [
+                    em_import.load_simulation_data(path, monitor_names=["other_right"])
+                    for path in args.drop_data
+                ]
+                bus_data = (
+                    [
+                        em_import.load_simulation_data(path, monitor_names=["other_right"])
+                        for path in args.bus_data
+                    ]
+                    if args.bus_data
+                    else None
+                )
+                imported = em_import.import_mux_from_simulation_data(
+                    cfg,
+                    drop_data,
+                    args.mux_out,
+                    bus_data=bus_data,
+                    backend=args.backend,
+                )
+            else:
+                if not args.monitors:
+                    raise em_import.EmImportError(
+                        "--monitors is required unless --drop-data files are given"
+                    )
+                imported = em_import.import_mux(
+                    cfg,
+                    Path(args.monitors),
+                    args.mux_out,
+                    backend=args.backend,
+                )
+        except em_import.EmImportError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        worst = max(line["max_singular_value"] for line in imported.report["lines"])
+        print(f"mux: {imported.path}")
+        print(
+            f"  backend {imported.model.backend} | {imported.model.K} lines | "
+            f"ports {list(imported.model.ports)} | max singular {worst:.4f}"
+        )
+        print("  reciprocal | passive")
+        return 0
 
     if args.command == "import-em":
         from . import em_import
@@ -852,6 +956,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 # ``--core`` comes from the common options, so it is absent unless given.
                 core_path=getattr(args, "core", None),
                 chip_path=args.chip,
+                mux_path=getattr(args, "mux", None),
             )
         except em_blocks_module.EmBlockError as exc:
             print(f"pta: error: {exc}", file=sys.stderr)

@@ -35,6 +35,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from . import core as core_module
+from . import smodels
 from .config import AcceleratorConfig
 
 #: Complex field tolerance when checking the monitor comb against the configured one.
@@ -263,6 +264,327 @@ def import_core(
     assembled.save(path)
     return EmImportResult(
         core=assembled, path=path, report=core_module.physics_report(assembled)
+    )
+
+
+# -- WDM mux S-matrix extraction and import -----------------------------------
+
+MUX_MONITOR_TEMPLATE = "mux_k{ring}_in_{launch}.npz"
+MUX_MONITORS = ("launch_right", "other_right", "other_left", "launch_reflection")
+
+
+@dataclass
+class MuxImportResult:
+    """Assembled mux S-matrix, the file it was written to, and its physics report."""
+
+    model: smodels.MuxSMatrix
+    path: Path
+    report: dict[str, Any]
+
+
+@dataclass
+class ExtractedMux:
+    """Directory holding the mux monitor archives written from SimulationData."""
+
+    monitors_dir: Path
+
+
+def _mux_monitor_values(
+    sim_data: Any, cfg: AcceleratorConfig, monitor_name: str, *, direction: str = "+"
+) -> np.ndarray:
+    """Sample one mode monitor at the comb lines from a dense mux monitor band."""
+    try:
+        monitor_data = sim_data[monitor_name]
+    except Exception as exc:
+        available = [
+            monitor.name
+            for monitor in getattr(
+                getattr(sim_data, "simulation", None), "monitors", ()
+            )
+            or ()
+        ]
+        raise EmImportError(
+            f"mux data has no monitor {monitor_name!r} (available: {available})"
+        ) from exc
+    amps = monitor_data.amps
+    if "direction" in amps.dims:
+        directions = [str(value) for value in amps.coords["direction"].values]
+        if direction not in directions:
+            raise EmImportError(
+                f"monitor {monitor_name!r} has directions {directions}, expected {direction!r}"
+            )
+        amps = amps.sel(direction=direction)
+    if "mode_index" in amps.dims:
+        modes = [int(value) for value in amps.coords["mode_index"].values]
+        if 0 not in modes:
+            raise EmImportError(f"monitor {monitor_name!r} has no fundamental mode")
+        amps = amps.sel(mode_index=0)
+    if set(amps.dims) != {"f"}:
+        raise EmImportError(
+            f"monitor {monitor_name!r} amplitudes have dimensions {tuple(amps.dims)}, "
+            "expected (f,) after selecting direction and mode 0"
+        )
+    freqs = np.asarray(amps.coords["f"].values, dtype=float)
+    values = np.asarray(amps.values, dtype=complex)
+    if freqs.size == 0:
+        raise EmImportError(f"monitor {monitor_name!r} has no frequency samples")
+    result = np.zeros(len(cfg.freqs_hz), dtype=complex)
+    for line, target in enumerate(cfg.freqs_hz):
+        nearest = int(np.argmin(np.abs(freqs - target)))
+        if abs(float(freqs[nearest]) - float(target)) > FREQ_TOLERANCE_HZ:
+            raise EmImportError(f"monitor {monitor_name!r} is for a different comb grid")
+        result[line] = values[nearest]
+    if not np.all(np.isfinite(result)):
+        raise EmImportError(f"monitor {monitor_name!r} contains non-finite amplitudes")
+    return result
+
+
+def extract_mux_amplitudes(
+    sim_data: Any, cfg: AcceleratorConfig, *, launch: str = "drop"
+) -> np.ndarray:
+    """Return one ring run's ``(K,)`` transfer to ``BUS_OUT`` at every comb line.
+
+    For ``launch="drop"`` the monitor is ``other_right`` on the through bus, so the
+    amplitude is ``S[CH_IN_k -> BUS_OUT]`` for the ring of that run. For
+    ``launch="bus"`` the same monitor reads the mirror-path transfer, which is the
+    reciprocity check beside the channel column.
+    """
+    if launch not in ("bus", "drop"):
+        raise EmImportError(f"mux launch must be 'bus' or 'drop', got {launch!r}")
+    return _mux_monitor_values(sim_data, cfg, "other_right", direction="+")
+
+
+def extract_mux_results(
+    cfg: AcceleratorConfig,
+    drop_data: Sequence[Any],
+    out_dir: str | Path,
+    *,
+    bus_data: Sequence[Any] | None = None,
+) -> ExtractedMux:
+    """Write the importer's mux monitor archives from the ring solve data.
+
+    ``drop_data`` has one SimulationData per ring (ring order, drop-bus launch).
+    ``bus_data`` is the matching list for the through-bus launch and is optional;
+    when given it is saved for the launch-column check in :func:`import_mux`.
+    """
+    drop_data = list(drop_data)
+    if len(drop_data) != cfg.K:
+        raise EmImportError(
+            f"expected {cfg.K} mux drop-launch simulation(s), one per ring, got {len(drop_data)}"
+        )
+    if bus_data is not None:
+        bus_data = list(bus_data)
+        if len(bus_data) != cfg.K:
+            raise EmImportError(
+                f"expected {cfg.K} mux bus-launch simulation(s), one per ring, "
+                f"got {len(bus_data)}"
+            )
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for ring, sim_data in enumerate(drop_data):
+        amplitudes = extract_mux_amplitudes(sim_data, cfg, launch="drop")
+        np.savez(
+            out / MUX_MONITOR_TEMPLATE.format(ring=ring, launch="drop"),
+            amplitudes=amplitudes,
+            freqs_hz=cfg.freqs_hz,
+        )
+    if bus_data is not None:
+        for ring, sim_data in enumerate(bus_data):
+            amplitudes = extract_mux_amplitudes(sim_data, cfg, launch="bus")
+            np.savez(
+                out / MUX_MONITOR_TEMPLATE.format(ring=ring, launch="bus"),
+                amplitudes=amplitudes,
+                freqs_hz=cfg.freqs_hz,
+            )
+    return ExtractedMux(monitors_dir=out)
+
+
+def load_mux_amplitudes(path: str | Path, cfg: AcceleratorConfig) -> np.ndarray:
+    """Read one ring's ``(K,)`` complex transfer array from a monitor archive."""
+    loaded = _load(path, "mux monitor")
+    freqs: np.ndarray | None = None
+    try:
+        if isinstance(loaded, np.lib.npyio.NpzFile):
+            if "amplitudes" not in loaded.files:
+                raise EmImportError(f"mux monitor {path} has no 'amplitudes' array")
+            values = loaded["amplitudes"]
+            if "freqs_hz" in loaded.files:
+                freqs = np.asarray(loaded["freqs_hz"], dtype=float)
+        else:
+            values = loaded
+        try:
+            amplitudes = np.asarray(values, dtype=complex)
+        except (TypeError, ValueError) as exc:
+            raise EmImportError(f"mux monitor {path} is not a complex amplitude array") from exc
+    finally:
+        _close(loaded)
+    expected = (cfg.K,)
+    if amplitudes.shape != expected:
+        raise EmImportError(
+            f"mux monitor {path} has shape {amplitudes.shape}, expected {expected} (K lines)"
+        )
+    if not np.all(np.isfinite(amplitudes)):
+        raise EmImportError(f"mux monitor {path} contains non-finite amplitudes")
+    expected_freqs = cfg.freqs_hz
+    if freqs is not None and (
+        freqs.shape != expected_freqs.shape
+        or not np.allclose(freqs, expected_freqs, rtol=0.0, atol=FREQ_TOLERANCE_HZ)
+    ):
+        raise EmImportError(f"mux monitor {path} is for a different comb grid")
+    return amplitudes
+
+
+def load_mux_monitors(
+    directory: str | Path, cfg: AcceleratorConfig
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Read per-ring drop and (when present) bus launch columns from ``directory``."""
+    directory = Path(directory)
+    if not directory.exists():
+        raise EmImportError(f"mux monitor directory not found: {directory}")
+    if not directory.is_dir():
+        raise EmImportError(f"mux monitor path is not a directory: {directory}")
+
+    def columns(launch: str, *, required: bool) -> np.ndarray | None:
+        rows = []
+        for ring in range(cfg.K):
+            candidates = [
+                directory / MUX_MONITOR_TEMPLATE.format(ring=ring, launch=launch),
+                directory / f"mux_k{ring}_in_{launch}.npy",
+            ]
+            path = next((candidate for candidate in candidates if candidate.exists()), None)
+            if path is None:
+                if not required:
+                    return None
+                raise EmImportError(
+                    f"mux monitor for ring {ring} ({launch} launch) not found in {directory} "
+                    f"(expected mux_k{ring}_in_{launch}.npz)"
+                )
+            rows.append(load_mux_amplitudes(path, cfg))
+        return np.stack(rows)
+
+    drop = columns("drop", required=True)
+    bus = columns("bus", required=False)
+    assert drop is not None
+    return drop, bus
+
+
+def assemble_mux(
+    cfg: AcceleratorConfig,
+    transfers: np.ndarray,
+    *,
+    backend: str = "tidy3d",
+    note: str | None = None,
+    bus_transfers: np.ndarray | None = None,
+    column_tolerance: float = 1e-2,
+) -> smodels.MuxSMatrix:
+    """Assemble a reciprocal, passive mux S-matrix from per-ring transfers."""
+    transfers = np.asarray(transfers, dtype=complex)
+    expected = (cfg.K, cfg.K)
+    if transfers.shape != expected:
+        raise EmImportError(
+            f"mux transfers must have shape {expected} (ring, line), got {transfers.shape}"
+        )
+    if not np.all(np.isfinite(transfers)):
+        raise EmImportError("mux transfers contain non-finite values")
+    if bus_transfers is not None:
+        bus = np.asarray(bus_transfers, dtype=complex)
+        if bus.shape != expected:
+            raise EmImportError(
+                f"mux bus-launch transfers must have shape {expected} (ring, line), "
+                f"got {bus.shape}"
+            )
+        if not np.all(np.isfinite(bus)):
+            raise EmImportError("mux bus-launch transfers contain non-finite values")
+        difference = float(np.max(np.abs(transfers - bus)))
+        if difference > column_tolerance:
+            raise EmImportError(
+                f"mux drop and bus launch columns differ by {difference:.3g}, above "
+                f"{column_tolerance:.3g}; check the mode-monitor normalization"
+            )
+
+    ports = tuple(f"CH_IN_{k}" for k in range(cfg.K)) + ("BUS_OUT",)
+    count = len(ports)
+    bus_index = count - 1
+    s_matrix = np.zeros((cfg.K, count, count), dtype=complex)
+    for ring in range(cfg.K):
+        response = transfers[ring]
+        # CH_IN_ring -> BUS_OUT, and its transpose for a reciprocal block.
+        s_matrix[:, bus_index, ring] = response
+        s_matrix[:, ring, bus_index] = response
+
+    model = smodels.MuxSMatrix(
+        freqs_hz=cfg.freqs_hz.copy(),
+        ports=ports,
+        s_matrix=s_matrix,
+        backend=backend,
+        note=note
+        or (
+            "S-matrix assembled from Tidy3D mux forward runs: the other_right monitor "
+            "of each drop-launch ring case gives CH_IN_k -> BUS_OUT at every comb line, "
+            "reflected into a reciprocal scatterer."
+        ),
+    )
+    report = smodels.mux_physics_report(model)
+    if not report["reciprocal"]:
+        raise EmImportError("assembled mux S-matrix is not reciprocal")
+    if not report["passive"]:
+        worst = max(line["max_singular_value"] for line in report["lines"])
+        raise EmImportError(
+            f"mux amplitudes are not passive: max singular value {worst:.6g} exceeds 1; "
+            "check the mode-monitor normalization"
+        )
+    return model
+
+
+def import_mux(
+    cfg: AcceleratorConfig,
+    monitor_dir: str | Path,
+    out_path: str | Path | None = None,
+    *,
+    backend: str = "tidy3d",
+    note: str | None = None,
+    column_tolerance: float = 1e-2,
+) -> MuxImportResult:
+    """Build the mux S-matrix from extracted monitor archives and save it."""
+    drop, bus = load_mux_monitors(monitor_dir, cfg)
+    model = assemble_mux(
+        cfg,
+        drop,
+        backend=backend,
+        note=note,
+        bus_transfers=bus,
+        column_tolerance=column_tolerance,
+    )
+    path = Path(out_path) if out_path is not None else cfg.path("mux_npz")
+    model.save(path)
+    return MuxImportResult(model=model, path=path, report=smodels.mux_physics_report(model))
+
+
+def import_mux_from_simulation_data(
+    cfg: AcceleratorConfig,
+    drop_data: Sequence[Any],
+    out_path: str | Path | None = None,
+    *,
+    bus_data: Sequence[Any] | None = None,
+    work_dir: str | Path | None = None,
+    backend: str = "tidy3d",
+    note: str | None = None,
+    column_tolerance: float = 1e-2,
+) -> MuxImportResult:
+    """Extract solved Tidy3D mux data and build ``mux_smatrix.npz`` in one call."""
+    work = (
+        Path(work_dir)
+        if work_dir is not None
+        else Path(cfg.artifacts_dir) / "tidy3d_mux_results"
+    )
+    extracted = extract_mux_results(cfg, drop_data, work, bus_data=bus_data)
+    return import_mux(
+        cfg,
+        extracted.monitors_dir,
+        out_path,
+        backend=backend,
+        note=note,
+        column_tolerance=column_tolerance,
     )
 
 

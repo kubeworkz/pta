@@ -122,5 +122,9 @@ must agree within the numerical tolerance.
 1. Submit the six tasks after FlexCredits are available.
 2. Fit each ring resonance; apply the small heater residual trim or adjust the
    ring radius offset if the residual is above the heater reach.
-3. Extract the mux S-matrix, add a mux extraction path (`configs/em_blocks.yaml`
-   currently has `wdm_mux: null`), and compare with `smodels.mux_model`.
+3. Extract the mux S-matrix with `pta import-mux` from the solved results or
+   from extracted `mux_k<k>_in_drop.npz` archives. It writes
+   `artifacts/mux_smatrix.npz` with backend `tidy3d`; the next layout build
+   labels the mux block `em_verified`, and `pta em-blocks` checks the artifact
+   against `configs/em_blocks.yaml` (`wdm_mux: mux_npz`).
+4. Compare the imported response with `smodels.mux_model` on the comb lines.

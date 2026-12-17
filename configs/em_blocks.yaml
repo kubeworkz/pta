@@ -24,11 +24,12 @@ source: >-
 labels: [analytic, em_verified, unverified]
 solver_backends: [tidy3d, meep, fdtd]
 
-# A freeform core can be extracted; the mux, MZM and hybrid have no extraction path, so
-# nothing can prove a solve for them and the report says so rather than accepting a label.
+# A freeform core and the WDM mux can be extracted (`pta import-em` and `pta import-mux`);
+# the MZM and hybrid have no extraction path, so nothing can prove a solve for them and
+# the report says so rather than accepting a label.
 evidence:
   freeform_core: core_npz
-  wdm_mux: null
+  wdm_mux: mux_npz
   tfln_mzm: null
   homodyne_hybrid: null
 

@@ -126,7 +126,7 @@ def test_a_label_backed_by_the_extraction_passes(tmp_path):
 
 
 def test_a_solve_label_with_no_artifact_fails(tmp_path):
-    """A mux has no extraction path, so nothing can prove a solve for it."""
+    """A mux label with no mux S-matrix behind it cannot prove a solve."""
     payload = _report(
         tmp_path,
         manifest=_manifest(
