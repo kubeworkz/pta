@@ -498,6 +498,8 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | Parameter | Value | Unit |
 |---|---|---|
 | `ring_radius_um` | 12.0 | µm |
+| ring radius, rings 0 / 1 / 2 | 11.971 / 12.015 / 12.059 | µm |
+| radius offset, rings 0 / 1 / 2 | −29.0 / +15.2 / +59.4 | nm |
 | `ring_q` | 20 000 | — |
 | FWHM | `λ_c / Q` ≈ 0.0775 | nm |
 | `mux_loss_db` | 0.60 | dB |
@@ -506,6 +508,20 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | channel centers | `wavelengths_um[k]` | µm |
 | drop port pitch | 40.0 | µm |
 | heater | 16.8 × 2.4 µm TiN per ring | µm |
+
+The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
+on its comb line: ring 0 (1545 nm) is 29.0 nm below nominal, ring 1 (1550 nm) is
+15.2 nm above, and ring 2 (1555 nm) is 59.4 nm above. The through bus and the drop
+waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the shared
+through bus and its own drop waveguide. The ring centers and the drop-port y positions
+stay on the nominal 40 µm grid.
+
+The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
+on its comb line: ring 0 (1545 nm) is 29.0 nm below nominal, ring 1 (1550 nm) is
+15.2 nm above, and ring 2 (1555 nm) is 59.4 nm above. The through bus and the drop
+waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the shared
+through bus and its own drop waveguide. The ring centers and the drop-port y positions
+stay on the nominal 40 µm grid.
 
 Add-drop response `1/(1 + 2j·Δλ/FWHM)` per channel, times the loss and the drop-path phase;
 `CH_IN_k → BUS_OUT` and its transpose only (no through port in the model). Evaluation point:
