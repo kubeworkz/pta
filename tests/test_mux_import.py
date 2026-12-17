@@ -30,27 +30,33 @@ def _mode_data(freqs, amplitudes, monitor):
     return td.ModeData(monitor=monitor, amps=amps, n_complex=n_complex)
 
 
-def _mux_data(cfg, amplitudes):
+def _mux_data(cfg, amplitudes, extra_monitors=None):
     """One ring case's SimulationData with an ``other_right`` monitor."""
-    monitor = td.ModeMonitor(
-        center=(21.0, 0.0, 0.0),
-        size=(0.0, 2.5, cfg.t_sin + 1.5),
-        freqs=cfg.freqs_hz,
-        mode_spec=td.ModeSpec(num_modes=1),
-        name="other_right",
-    )
+    monitor_values = {"other_right": amplitudes}
+    monitor_values.update(extra_monitors or {})
+    monitors = []
+    data = []
+    for name, values in monitor_values.items():
+        monitor = td.ModeMonitor(
+            center=(21.0, 0.0, 0.0),
+            size=(0.0, 2.5, cfg.t_sin + 1.5),
+            freqs=cfg.freqs_hz,
+            mode_spec=td.ModeSpec(num_modes=1),
+            name=name,
+        )
+        monitors.append(monitor)
+        data.append(
+            _mode_data(cfg.freqs_hz, np.asarray(values, dtype=complex), monitor)
+        )
     simulation = td.Simulation(
         size=(46.0, 33.0, 2.8),
         run_time=1e-12,
         grid_spec=td.GridSpec.uniform(dl=0.1),
         boundary_spec=td.BoundarySpec.all_sides(td.PML()),
-        monitors=[monitor],
+        monitors=monitors,
         sources=[],
     )
-    return td.SimulationData(
-        simulation=simulation,
-        data=(_mode_data(cfg.freqs_hz, np.asarray(amplitudes, dtype=complex), monitor),),
-    )
+    return td.SimulationData(simulation=simulation, data=tuple(data))
 
 
 def _transfers(cfg):
@@ -109,6 +115,48 @@ def test_extract_and_import_mux_smatrix(tmp_path, cfg):
     for ring in range(cfg.K):
         element = flat[model.keys[(f"CH_IN_{ring}@0", "BUS_OUT@0")]]
         assert element[ring] == pytest.approx(transfers[ring, ring])
+
+
+def test_imported_mux_keeps_only_the_channel_and_bus_terms(tmp_path, cfg):
+    """The imported model is the drawn-port subset, and says so in the artifact."""
+    transfers = _transfers(cfg)
+    extra = {
+        "launch_right": np.full(cfg.K, 0.8 + 0.1j),
+        "other_left": np.full(cfg.K, 0.4 - 0.2j),
+        "launch_reflection": np.full(cfg.K, 0.2 + 0.05j),
+    }
+    drop_data = [_mux_data(cfg, row, extra_monitors=extra) for row in transfers]
+    extracted = em_import.extract_mux_results(cfg, drop_data, tmp_path / "mux_results")
+    imported = em_import.import_mux(
+        cfg, extracted.monitors_dir, tmp_path / "mux_smatrix.npz"
+    )
+
+    loaded = smodels.MuxSMatrix.from_npz(imported.path)
+    assert loaded.model_scope == smodels.MUX_MODEL_SCOPE
+    assert "not imported" in loaded.model_scope
+    matrix = loaded.s_matrix
+    bus = cfg.K
+    for line in range(cfg.K):
+        for out_index in range(cfg.K + 1):
+            for in_index in range(cfg.K + 1):
+                value = matrix[line, out_index, in_index]
+                if out_index == bus and in_index < cfg.K:
+                    assert value == pytest.approx(transfers[in_index, line])
+                elif in_index == bus and out_index < cfg.K:
+                    assert value == pytest.approx(transfers[out_index, line])
+                else:
+                    assert value == 0.0, (
+                        "reflection/cross/continuation monitors must not leak into the "
+                        "reduced mux S-matrix"
+                    )
+
+    model = smodels.mux_model(cfg, cfg.freqs_hz, mux=loaded)
+    expected_keys = {
+        (f"CH_IN_{k}@0", "BUS_OUT@0") for k in range(cfg.K)
+    } | {
+        ("BUS_OUT@0", f"CH_IN_{k}@0") for k in range(cfg.K)
+    }
+    assert set(model.keys) == expected_keys
 
 
 def test_import_mux_rejects_non_passive_amplitudes(tmp_path, cfg):
@@ -178,6 +226,12 @@ def test_pipeline_marks_imported_mux_em_verified(tmp_path):
     report = json.loads(cfg.path("em_blocks").read_text(encoding="utf-8"))
     assert report["passes"], report["failures"]
     assert report["mux_backend"] == "tidy3d"
+    assert report["mux_model_scope"] == smodels.MUX_MODEL_SCOPE
+    assert "not imported" in report["mux_model_scope"]
+    evidence_check = next(
+        check for check in report["checks"] if check["check"] == "evidence"
+    )
+    assert "scope:" in evidence_check["detail"]
     assert "wdm_mux" in report["coverage"]["solved_kinds"]
     assert "wdm_mux" not in report["coverage"]["gaps"]
     assert em_blocks_module.summarize(report).startswith("PASS")

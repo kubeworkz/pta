@@ -523,6 +523,12 @@ waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the
 through bus and its own drop waveguide. The ring centers and the drop-port y positions
 stay on the nominal 40 µm grid.
 
+With an imported `mux_smatrix.npz`, the model uses only the drawn block's port subset:
+`CH_IN_k -> BUS_OUT` at each comb line and its reciprocal transpose. Reflections, channel
+to channel cross-coupling and the dropped guide's continuation terms are zero by
+assumption, not measured zero; the artifact's `model_scope` and `em_block_report.json`
+state this limit.
+
 Add-drop response `1/(1 + 2j·Δλ/FWHM)` per channel, times the loss and the drop-path phase;
 `CH_IN_k → BUS_OUT` and its transpose only (no through port in the model). Evaluation point:
 **each ring trimmed onto its comb line at resonance**, charged `trim_budget_mw` per trimmer (§5.7). Thermal crosstalk

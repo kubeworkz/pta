@@ -28,6 +28,11 @@ import photonforge as pf
 from .config import AcceleratorConfig
 
 MUX_SCHEMA_VERSION = 1
+MUX_MODEL_SCOPE = (
+    "drawn mux ports only: CH_IN_k -> BUS_OUT from the drop-launch solve and its "
+    "reciprocal transpose; CH_IN reflections, BUS_OUT reflection and the through / "
+    "continuation terms are not imported"
+)
 
 
 class MuxSMatrixError(ValueError):
@@ -48,6 +53,7 @@ class MuxSMatrix:
     s_matrix: np.ndarray
     backend: str = "analytic"
     note: str = ""
+    model_scope: str = MUX_MODEL_SCOPE
 
     @property
     def K(self) -> int:
@@ -67,6 +73,7 @@ class MuxSMatrix:
             s_matrix=np.asarray(self.s_matrix, dtype=complex),
             backend=np.asarray(self.backend),
             note=np.asarray(self.note),
+            model_scope=np.asarray(self.model_scope),
             schema_version=np.asarray(MUX_SCHEMA_VERSION),
         )
         return path
@@ -84,6 +91,11 @@ class MuxSMatrix:
                 else "unknown"
             )
             note = str(np.asarray(data["note"]).item()) if "note" in data else ""
+            model_scope = (
+                str(np.asarray(data["model_scope"]).item())
+                if "model_scope" in data
+                else MUX_MODEL_SCOPE
+            )
         except KeyError as exc:
             raise MuxSMatrixError(f"{path} has no {exc.args[0]!r} array") from exc
         if s_matrix.ndim != 3 or s_matrix.shape[1] != s_matrix.shape[2]:
@@ -103,6 +115,7 @@ class MuxSMatrix:
             s_matrix=s_matrix,
             backend=backend,
             note=note,
+            model_scope=model_scope,
         )
 
     def metadata(self) -> dict[str, Any]:
@@ -113,6 +126,7 @@ class MuxSMatrix:
             "ports": list(self.ports),
             "wavelengths_um": [float(value) for value in self.wavelength_um],
             "note": self.note,
+            "model_scope": self.model_scope,
         }
 
 
@@ -145,6 +159,7 @@ def validate_mux_smatrix(cfg: AcceleratorConfig, model: MuxSMatrix) -> MuxSMatri
         s_matrix=matrix,
         backend=model.backend,
         note=model.note,
+        model_scope=model.model_scope,
     )
 
 

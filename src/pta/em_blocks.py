@@ -168,13 +168,13 @@ def _read_core(path: str | Path) -> tuple[np.ndarray | None, str | None, str]:
     return matrix, backend, ""
 
 
-def _read_mux(path: str | Path | None) -> tuple[np.ndarray | None, str | None, str]:
-    """The stored mux matrix and its backend string, or a problem line naming the file."""
+def _read_mux(path: str | Path | None) -> tuple[np.ndarray | None, str | None, str, str]:
+    """The stored mux matrix, backend and scope, or a problem line naming the file."""
     if path is None:
-        return None, None, "no mux S-matrix path was given"
+        return None, None, "", "no mux S-matrix path was given"
     file = Path(path)
     if not file.is_file():
-        return None, None, f"no mux S-matrix at {file}; run `pta import-mux` first"
+        return None, None, "", f"no mux S-matrix at {file}; run `pta import-mux` first"
     try:
         data = np.load(file, allow_pickle=False)
         matrix = np.asarray(data["s_matrix"], dtype=complex)
@@ -185,21 +185,26 @@ def _read_mux(path: str | Path | None) -> tuple[np.ndarray | None, str | None, s
             if "backend" in data
             else "unknown"
         )
+        scope = (
+            str(np.asarray(data["model_scope"]).item())
+            if "model_scope" in data
+            else ""
+        )
     except Exception as exc:  # not a zip, a key missing, a non-numeric array, ...
-        return None, None, f"{file} is not a mux S-matrix: {exc}"
+        return None, None, "", f"{file} is not a mux S-matrix: {exc}"
     if matrix.ndim != 3 or matrix.shape[1] != matrix.shape[2]:
-        return None, None, f"{file} is not a mux S-matrix: matrix shape {matrix.shape}"
+        return None, None, "", f"{file} is not a mux S-matrix: matrix shape {matrix.shape}"
     if matrix.shape[0] != freqs.shape[0] or matrix.shape[1] != len(ports):
-        return None, None, (
+        return None, None, "", (
             f"{file} is not a mux S-matrix: matrix {matrix.shape} for {freqs.shape[0]} "
             f"line(s) and {len(ports)} port(s)"
         )
     expected = [f"CH_IN_{k}" for k in range(max(0, len(ports) - 1))] + ["BUS_OUT"]
     if ports != expected:
-        return None, None, f"{file} names mux ports {ports}, expected {expected}"
+        return None, None, "", f"{file} names mux ports {ports}, expected {expected}"
     if not np.all(np.isfinite(matrix)):
-        return None, None, f"{file} contains non-finite mux amplitudes"
-    return matrix, backend, ""
+        return None, None, "", f"{file} contains non-finite mux amplitudes"
+    return matrix, backend, scope, ""
 
 
 def _status_for(backend: str) -> str:
@@ -240,7 +245,7 @@ def report(
         for block in blocks
     ]
     matrix, backend, core_problem = _read_core(core_path)
-    mux_matrix, mux_backend, mux_problem = _read_mux(mux_path)
+    mux_matrix, mux_backend, mux_scope, mux_problem = _read_mux(mux_path)
 
     # -- blocks: the manifest names blocks, and the card knows their kinds ------------
     block_problems: list[str] = []
@@ -320,7 +325,10 @@ def report(
                     f"{mux_backend!r}, not one of {list(card.solver_backends)}"
                 )
             else:
-                backed.append(f"{row['name']} from {artifact} (backend {mux_backend!r})")
+                note = f", scope: {mux_scope}" if mux_scope else ""
+                backed.append(
+                    f"{row['name']} from {artifact} (backend {mux_backend!r}{note})"
+                )
         else:
             evidence_problems.append(
                 f"{row['name']} claims em_verified, and {artifact!r} has no evidence rule "
@@ -541,6 +549,7 @@ def report(
         "chip_npz": str(chip_path),
         "core_backend": backend,
         "mux_backend": mux_backend,
+        "mux_model_scope": mux_scope or None,
         "counts": {
             "blocks": len(rows),
             "kinds": len(counts),

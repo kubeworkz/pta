@@ -94,6 +94,16 @@ For each task, divide the outgoing mode amplitudes by the source amplitude to
 get the 4-port S-matrix column. The mux channel path is from the drop-bus port
 (CH_IN_k side) to the through-bus port on the BUS_OUT side.
 
+The drawn mux block has only the `CH_IN_k` and `BUS_OUT` ports, so `pta import-mux`
+keeps a reduced subset of that four-port-per-ring response: it imports
+`CH_IN_k -> BUS_OUT` from the drop-launch `other_right` monitor and writes its
+transpose for reciprocity. All other entries are set to zero by model assumption,
+not measured to be zero. The `launch_right` (through continuation), `other_left`
+(cross/reflection) and `launch_reflection` terms are solve diagnostics and stay
+outside the mux model until the block has ports that can carry them. The artifact's
+`model_scope` metadata and `em_block_report.json` state this limit, so an
+`em_verified` label does not imply a full four-port-per-ring import.
+
 For each ring k and its comb line:
 
 1. **Drop loss**: `-10 log10 |S(BUS_OUT side, CH_IN_k)|^2` at the line. Report in dB.
@@ -104,8 +114,10 @@ For each ring k and its comb line:
    `|lambda_res - lambda_line| <= 0.020 nm` (a quarter linewidth), and report
    the fitted Q against `ring_q = 20 000`.
 
-The same extraction from both launch ports checks reciprocity: the two columns
-must agree within the numerical tolerance.
+The same extraction from both launch ports checks the mirror-path balance: the
+drop-launch and bus-launch `other_right` columns must agree within the numerical
+tolerance. The imported matrix is reciprocal by construction (channel-to-bus and
+its transpose); the bus-launch check does not turn it into a four-port import.
 
 ## Files
 

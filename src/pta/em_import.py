@@ -346,8 +346,11 @@ def extract_mux_amplitudes(
 
     For ``launch="drop"`` the monitor is ``other_right`` on the through bus, so the
     amplitude is ``S[CH_IN_k -> BUS_OUT]`` for the ring of that run. For
-    ``launch="bus"`` the same monitor reads the mirror-path transfer, which is the
-    reciprocity check beside the channel column.
+    ``launch="bus"`` the same monitor reads the mirror-path transfer, used for the
+    launch-column check. The other monitors (``launch_right``, ``other_left`` and
+    ``launch_reflection``) are not imported into the mux S-matrix: the drawn mux block
+    has only ``CH_IN_k`` and ``BUS_OUT`` ports, so reflections and through/continuation
+    terms stay outside the model scope.
     """
     if launch not in ("bus", "drop"):
         raise EmImportError(f"mux launch must be 'bus' or 'drop', got {launch!r}")
@@ -477,7 +480,15 @@ def assemble_mux(
     bus_transfers: np.ndarray | None = None,
     column_tolerance: float = 1e-2,
 ) -> smodels.MuxSMatrix:
-    """Assemble a reciprocal, passive mux S-matrix from per-ring transfers."""
+    """Assemble a reciprocal, passive mux S-matrix from per-ring channel transfers.
+
+    The model keeps the drawn mux block's port subset: for each line it stores
+    ``CH_IN_k -> BUS_OUT`` and its transpose only. All other entries (CH_IN_k
+    reflection, CH_IN-to-CH_IN cross-coupling, BUS_OUT reflection, and the dropped
+    guide's continuation and cross terms seen by the other monitors) are set to zero
+    by assumption, not measured to be zero. The artifact's ``model_scope`` states this
+    limit so an ``em_verified`` label does not imply a full four-port-per-ring import.
+    """
     transfers = np.asarray(transfers, dtype=complex)
     expected = (cfg.K, cfg.K)
     if transfers.shape != expected:
@@ -521,7 +532,9 @@ def assemble_mux(
         or (
             "S-matrix assembled from Tidy3D mux forward runs: the other_right monitor "
             "of each drop-launch ring case gives CH_IN_k -> BUS_OUT at every comb line, "
-            "reflected into a reciprocal scatterer."
+            "reflected into a reciprocal scatterer. Only the drawn block's CH_IN_k and "
+            "BUS_OUT terms are imported; reflections and through/continuation terms "
+            "seen by the other monitors are not."
         ),
     )
     report = smodels.mux_physics_report(model)
