@@ -123,6 +123,9 @@ its transpose); the bus-launch check does not turn it into a four-port import.
 
 - `scripts/prepare_t3d_mux.py`: builds the ring GDS files and all six specs,
   validates them locally, and writes the setup and cost estimate.
+- `scripts/upload_t3d_mux_drafts.py`: uploads the six specs as drafts in the
+  `pta_mux` folder. It reuses one existing task with the same name and rejects
+  an ambiguous match before uploading, so it cannot create a duplicate draft.
 - `artifacts/tidy3d_mux/tidy3d_mux_setup.json`: setup summary and ring table.
 - `artifacts/tidy3d_mux/tidy3d_mux_cost_estimate.json`: cost estimate.
 - `artifacts/tidy3d_mux/mux_add_drop_k{0,1,2}.gds`: local ring cells.
