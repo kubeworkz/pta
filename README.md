@@ -294,6 +294,14 @@ mask. `layout_manifest.json`'s `core_backend` records the raw backend either way
 build it reports 0 of 4 kinds solve-backed, so the gap is a number in a file and not a caveat in
 a paragraph.
 
+## WDM mux solve plan (setup estimates)
+
+The WDM mux setup is an estimate, not a result. The plan uses six Tidy3D tasks: one per ring and
+launch port. To place each ring on its comb line (1545, 1550 and 1555 nm), the plan shifts the
+radius offsets to -29.0, +15.2 and +59.4 nm from 12.0 µm. The cost estimate is 854.8 credits for
+all six tasks. No mux task has been submitted. See [`docs/mux-em-solve-plan.md`](docs/mux-em-solve-plan.md)
+for the plan and acceptance checks.
+
 ## Configuration
 
 `configs/pta.yaml` holds the golden-build values; every field of `AcceleratorConfig` can be
