@@ -4,6 +4,10 @@ Reads ``verify_in{input}.npz`` from the coarse and fine folders (default: 30 and
 40 px/um), prints the lane metrics, changes and a pass/fail verdict per input.
 It only prints: it does not change any report or ``convergence_summary.md``.
 
+Each archive must store scalar ``resolution`` and ``periods`` metadata. An input
+is rejected when that metadata is missing, the resolution does not match the
+expected coarse or fine resolution, or the period counts differ.
+
 Metrics (0-based lane indices):
 - Peak lane: lane with the largest mean |amplitude| over the 3 lines.
 - Second lane: second largest |amplitude| on each line.
@@ -36,17 +40,72 @@ RATIO_LIMIT = 0.15
 TIE_GAP = 0.05
 
 
-def load_archive(directory: Path, input_index: int) -> np.ndarray | None:
+def _load_scalar_metadata(data, key: str, path: Path) -> float | None:
+    if key not in data:
+        return None
+    value = np.asarray(data[key])
+    if value.shape != ():
+        raise SystemExit(f"{path}: {key} must be a scalar, got shape {value.shape}")
+    try:
+        scalar = float(value)
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(f"{path}: {key} is not a number") from exc
+    if not np.isfinite(scalar):
+        raise SystemExit(f"{path}: {key} is not finite")
+    return scalar
+
+
+def load_archive(directory: Path, input_index: int) -> dict | None:
     path = directory / f"verify_in{input_index}.npz"
     if not path.exists():
         return None
     with np.load(path) as data:
         amplitudes = np.asarray(data["amplitudes"], dtype=complex)
+        resolution = _load_scalar_metadata(data, "resolution", path)
+        periods = _load_scalar_metadata(data, "periods", path)
     if amplitudes.ndim != 2 or amplitudes.shape[0] != 3 or amplitudes.shape[1] < 2:
         raise SystemExit(f"{path}: expected shape (3, lanes), got {amplitudes.shape}")
     if not np.isfinite(amplitudes).all():
         raise SystemExit(f"{path}: archive has non-finite values")
-    return amplitudes
+    return {
+        "amplitudes": amplitudes,
+        "resolution": resolution,
+        "periods": periods,
+    }
+
+
+def metadata_problems(
+    coarse: dict,
+    fine: dict,
+    coarse_resolution: float,
+    fine_resolution: float,
+) -> list[str]:
+    problems = []
+    for label, archive, expected_resolution in (
+        ("coarse", coarse, coarse_resolution),
+        ("fine", fine, fine_resolution),
+    ):
+        resolution = archive["resolution"]
+        periods = archive["periods"]
+        if resolution is None:
+            problems.append(f"{label} archive has no resolution")
+        elif not np.isclose(resolution, expected_resolution, rtol=0.0, atol=1e-9):
+            problems.append(
+                f"{label} resolution {resolution:g} does not match expected "
+                f"{expected_resolution:g} px/um"
+            )
+        if periods is None:
+            problems.append(f"{label} archive has no periods")
+        elif periods <= 0.0:
+            problems.append(f"{label} periods {periods:g} is not positive")
+
+    if coarse["periods"] is not None and fine["periods"] is not None:
+        if not np.isclose(coarse["periods"], fine["periods"], rtol=0.0, atol=1e-9):
+            problems.append(
+                f"period counts differ: coarse {coarse['periods']:g} vs "
+                f"fine {fine['periods']:g}"
+            )
+    return problems
 
 
 def metrics(amplitudes: np.ndarray) -> dict:
@@ -163,12 +222,18 @@ def main(argv=None) -> int:
     parser.add_argument("--fine", type=Path, default=DEFAULT_BASE / "monitors_r40")
     parser.add_argument("--coarse-label", default="30")
     parser.add_argument("--fine-label", default="40")
+    parser.add_argument("--coarse-resolution", type=float, default=30.0)
+    parser.add_argument("--fine-resolution", type=float, default=40.0)
     parser.add_argument("--inputs", type=int, nargs="+", default=list(DEFAULT_INPUTS))
     args = parser.parse_args(argv)
 
     print(
         f"Compare {args.coarse_label} px/um ({args.coarse}) -> "
         f"{args.fine_label} px/um ({args.fine})"
+    )
+    print(
+        f"Expected archive resolutions: coarse {args.coarse_resolution:g} px/um, "
+        f"fine {args.fine_resolution:g} px/um; period counts must match"
     )
     print(
         f"Acceptance rule: peak strength +/-{STRENGTH_LIMIT:.0%}, "
@@ -185,6 +250,7 @@ def main(argv=None) -> int:
     passed = []
     failed = []
     missing = []
+    rejected = []
     for index in args.inputs:
         coarse = load_archive(args.coarse, index)
         fine = load_archive(args.fine, index)
@@ -192,17 +258,36 @@ def main(argv=None) -> int:
             print(f"Input {index}: no {args.coarse_label} px/um archive in {args.coarse} (skipped)")
             missing.append(index)
             continue
-        c = metrics(coarse)
+        if fine is None:
+            c = metrics(coarse["amplitudes"])
+            print(
+                f"| {index} | {args.coarse_label} | {c['peak_lane']} "
+                f"| {_second_lane_text(c['second_lanes'])} | {c['mean_ratio']:.4f} "
+                f"| {c['peak_strength']:.5f} | | | |"
+            )
+            print(f"| {index} | {args.fine_label} | missing archive | | | | | | |")
+            missing.append(index)
+            continue
+        problems = metadata_problems(
+            coarse,
+            fine,
+            args.coarse_resolution,
+            args.fine_resolution,
+        )
+        if problems:
+            print(f"Input {index}: REJECTED")
+            for problem in problems:
+                print(f"  reject: {problem}")
+            print()
+            rejected.append(index)
+            continue
+        c = metrics(coarse["amplitudes"])
         print(
             f"| {index} | {args.coarse_label} | {c['peak_lane']} "
             f"| {_second_lane_text(c['second_lanes'])} | {c['mean_ratio']:.4f} "
             f"| {c['peak_strength']:.5f} | | | |"
         )
-        if fine is None:
-            print(f"| {index} | {args.fine_label} | missing archive | | | | | | |")
-            missing.append(index)
-            continue
-        result = compare(coarse, fine)
+        result = compare(coarse["amplitudes"], fine["amplitudes"])
         f = result["fine"]
         print(
             f"| {index} | {args.fine_label} | {f['peak_lane']} "
@@ -233,9 +318,10 @@ def main(argv=None) -> int:
     print(
         f"Pass: {', '.join(str(i) for i in passed) or 'none'} | "
         f"Fail: {', '.join(str(i) for i in failed) or 'none'} | "
+        f"Rejected: {', '.join(str(i) for i in rejected) or 'none'} | "
         f"Missing {args.fine_label} archive: {', '.join(str(i) for i in missing) or 'none'}"
     )
-    return 0
+    return 1 if rejected else 0
 
 
 if __name__ == "__main__":

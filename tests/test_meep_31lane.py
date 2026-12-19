@@ -122,3 +122,87 @@ def test_31lane_meep_setup_density_and_geometry_without_meep(tmp_path):
         vertex.y -= mean_y
     with pytest.raises(SystemExit, match="do not match GDS bounds"):
         verify.check_geometry(setup, SimpleNamespace(geometry=shifted))
+
+
+def test_31lane_verify_saves_resolution_and_periods(tmp_path, monkeypatch):
+    verify = _load_script("verify_meep_31lane_meta_test", "scripts/verify_meep_31lane.py")
+    geometry = tmp_path / "geometry.json"
+    setup_path = tmp_path / "setup.json"
+    geometry.write_text("{}", encoding="utf-8")
+    setup_path.write_text(
+        json.dumps({
+            "simulation": {"cell_um": [24.0, 132.0, 2.8]},
+            "forward_tasks": [{}],
+        }),
+        encoding="utf-8",
+    )
+    amplitudes = np.ones((3, 31), dtype=complex)
+    freqs_hz = [1.94e14, 1.93e14, 1.92e14]
+    monkeypatch.setattr(
+        verify,
+        "measure_input",
+        lambda *args, **kwargs: (amplitudes, freqs_hz, 12.5),
+    )
+    out_dir = tmp_path / "out"
+    assert verify.main([
+        "--geometry", str(geometry),
+        "--setup", str(setup_path),
+        "--out", str(out_dir),
+        "--input", "0",
+        "--resolution", "20",
+        "--periods", "100",
+        "--run",
+    ]) == 0
+    with np.load(out_dir / "verify_in0.npz") as data:
+        assert float(data["resolution"]) == 20.0
+        assert float(data["periods"]) == 100.0
+        np.testing.assert_allclose(data["amplitudes"], amplitudes)
+
+
+def test_compare_meep_31lane_rejects_metadata_mismatch(tmp_path, capsys):
+    compare = _load_script(
+        "compare_meep_31lane_meta_test", "scripts/compare_meep_31lane_convergence.py"
+    )
+    amplitudes = np.zeros((3, 31), dtype=complex)
+    amplitudes[:, 2] = 1.0
+    amplitudes[:, 3] = 0.3
+
+    def write_archive(folder: Path, *, resolution=None, periods=None):
+        folder.mkdir(parents=True, exist_ok=True)
+        payload = {"amplitudes": amplitudes, "freqs_hz": np.asarray([1.0, 2.0, 3.0])}
+        if resolution is not None:
+            payload["resolution"] = np.float64(resolution)
+        if periods is not None:
+            payload["periods"] = np.float64(periods)
+        np.savez(folder / "verify_in2.npz", **payload)
+
+    coarse = tmp_path / "c30"
+    fine = tmp_path / "f40"
+    mismatch = tmp_path / "f40_p500"
+    missing = tmp_path / "no_meta"
+    wrong_res = tmp_path / "f30"
+    write_archive(coarse, resolution=30, periods=50)
+    write_archive(fine, resolution=40, periods=50)
+    write_archive(mismatch, resolution=40, periods=500)
+    write_archive(missing)
+    write_archive(wrong_res, resolution=30, periods=50)
+
+    assert compare.main([
+        "--coarse", str(coarse), "--fine", str(fine), "--inputs", "2"
+    ]) == 0
+    assert "Input 2: PASS" in capsys.readouterr().out
+
+    assert compare.main([
+        "--coarse", str(coarse), "--fine", str(mismatch), "--inputs", "2"
+    ]) == 1
+    assert "REJECTED" in capsys.readouterr().out
+
+    assert compare.main([
+        "--coarse", str(coarse), "--fine", str(missing), "--inputs", "2"
+    ]) == 1
+    assert "no periods" in capsys.readouterr().out
+
+    assert compare.main([
+        "--coarse", str(coarse), "--fine", str(wrong_res), "--inputs", "2"
+    ]) == 1
+    assert "does not match expected 40 px/um" in capsys.readouterr().out

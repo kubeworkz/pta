@@ -307,7 +307,13 @@ def main(argv=None) -> int:
             args.periods,
         )
         path = args.out / f"verify_in{index}.npz"
-        np.savez(path, amplitudes=amplitudes, freqs_hz=np.asarray(freqs_hz, dtype=float))
+        np.savez(
+            path,
+            amplitudes=amplitudes,
+            freqs_hz=np.asarray(freqs_hz, dtype=float),
+            resolution=np.float64(args.resolution),
+            periods=np.float64(args.periods),
+        )
         print(
             f"verify_in{index}: saved {path} | resolution {args.resolution:g} px/um "
             f"| periods {args.periods:g} | shape {amplitudes.shape} | {elapsed:.1f} s",
