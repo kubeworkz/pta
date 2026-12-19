@@ -287,6 +287,17 @@ floorplan check and `configs/em_solve_plan.yaml` read that manifest. The 31 lane
 The cell card carries that bank's freeform core variant with 62 ports in the same 24 × 130 µm
 cell, so a 31-lane build picks its core cell by port count.
 
+**Lightmatter metric mapping.** The table maps the published Lightmatter figures to our report files. "Same definition" means the same operation count and power boundary.
+
+| Lightmatter metric | Lightmatter value and definition | Matching report file and field | Same-definition conversion | Definition gap |
+|---|---|---|---|---|
+| Throughput | 65.5 TOPS, four 128 × 128 cores, measured, one operation per MAC | `throughput_report.json` → `lightmatter_target` (31 lanes, 3 lines, 25 GBd); `metrics.json` → `tops` | Our `tops` is `2·N²·K·baud` and counts multiply and add separately. Halve it: 144.2 TOPS becomes 72.1 TOPS on one operation per MAC, 1.10× Lightmatter. | Model output at the assumed 25 GBd, not measured. |
+| Power | 79.6 W: 78 W electrical plus 1.6 W optical | `metrics.json` → `power_w.total` and its `laser`, `rf_drive`, `dac_adc`, and `thermal_tuning` parts; the same target row in `throughput_report.json` | Use total wall-plug power with electrical and optical power included. | Laser wall-plug efficiency and trimmer power are assumptions; the report sweeps both. |
+| Energy efficiency | 0.82 TOPS/W = 65.5 TOPS / 79.6 W | `metrics.json` → `tops_per_w` and `energy_per_mac_fj`; `throughput_report.json` efficiency ratio to Lightmatter | Use the same one-operation-per-MAC count and total power. Halving throughput keeps power the same: 72.1 TOPS / 20.3 W = 3.55 TOPS/W on one operation per MAC. | Model output only; it rests on unmeasured laser wall-plug efficiency and trimmer power. |
+| Precision | 16-bit block floating point, 7 bits per weight cell, and accuracy on real networks | `metrics.json` → `snr_db` and `enob_bits`; `verification.json` signed matrix-vector error; `verify_in*.npz` lane amplitudes | No direct conversion. `enob_bits = (snr_db − 1.76) / 6.02` is an analog noise figure, not block floating-point accuracy. | A network-level accuracy result with the same network, bit format, and scoring rule is missing. The golden 4×4 build values (48 dB SNR, 7.68-bit ENOB, and 0.51% error) do not match Lightmatter's precision claim. |
+
+Supporting physical-input reports are `mux_resonance_fit.json` (ring detuning against the 20 pm limit), `mux_smatrix.npz` (imported drop path for drop loss), and `em_block_report.json` (which block models are solve-backed). Through rejection comes from the solved monitor data, not from a field in `mux_smatrix.npz`.
+
 **The GPU target, and the die it costs.** The card's third target answers the fastest row
 in the table rather than the measured photonic field: 40 lanes on 8 lines at 40 GBd, which
 the model puts at 1024.0 TOPS (512.0 on one operation per MAC) and 12.97 TOPS/W (6.48 on
