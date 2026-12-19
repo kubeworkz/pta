@@ -285,7 +285,7 @@ def main(argv=None) -> int:
             cells = round(cell[0] * args.resolution) * round(cell[1] * args.resolution) * round(cell[2] * args.resolution)
             print(
                 f"dry-run: input {index} | cell {cell} um | resolution {args.resolution:g} px/um "
-                f"| ~{cells} cells | geometry {checked['objects']} objects "
+                f"| periods {args.periods:g} | ~{cells} cells | geometry {checked['objects']} objects "
                 f"| bounds {checked['bounds_um']} "
                 f"| monitors {len(monitors)} | sources {len(sim.sources)} | no solve run",
                 flush=True,
@@ -294,6 +294,11 @@ def main(argv=None) -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     for index in inputs:
+        print(
+            f"verify_in{index}: start {args.out} | resolution {args.resolution:g} px/um "
+            f"| periods {args.periods:g}",
+            flush=True,
+        )
         amplitudes, freqs_hz, elapsed = measure_input(
             setup,
             index,
@@ -304,7 +309,8 @@ def main(argv=None) -> int:
         path = args.out / f"verify_in{index}.npz"
         np.savez(path, amplitudes=amplitudes, freqs_hz=np.asarray(freqs_hz, dtype=float))
         print(
-            f"verify_in{index}: saved {path} | shape {amplitudes.shape} | {elapsed:.1f} s",
+            f"verify_in{index}: saved {path} | resolution {args.resolution:g} px/um "
+            f"| periods {args.periods:g} | shape {amplitudes.shape} | {elapsed:.1f} s",
             flush=True,
         )
     return 0
