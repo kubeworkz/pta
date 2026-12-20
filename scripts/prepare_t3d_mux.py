@@ -33,6 +33,10 @@ from pta.config import load_config  # noqa: E402
 CONFIG_PATH = ROOT / "configs" / "pta.yaml"
 OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 
+# Ring 0 radius calibrated from the Meep 16 px/um wide-band trial: the m = 81
+# mode moved from 1538.309 nm to the 1545 nm target.
+RING_RADIUS_CALIBRATION_UM = {0: 12.029931839521845}
+
 # Measured 31-lane core verification task (same reference as
 # prepare_t3d_31lane.py): 410,801,490 grid cells, run time 500/freq0 at the
 # comb centre, 6.47154 credits.
@@ -265,6 +269,9 @@ def main() -> int:
 
     neff = _mode_neff(cfg)
     mode_order, radii = _ring_radii(cfg, neff)
+    radii = np.array(radii, dtype=float, copy=True)
+    for ring, radius in RING_RADIUS_CALIBRATION_UM.items():
+        radii[ring] = radius
     freq0 = float(np.mean(cfg.freqs_hz))
     tau = cfg.ring_q / (2.0 * math.pi * freq0)
     run_time = RING_LIFETIMES * tau
