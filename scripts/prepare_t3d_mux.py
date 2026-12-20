@@ -36,6 +36,16 @@ OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 # Ring 0 radius calibrated from the Meep 16 px/um wide-band trial: the m = 81
 # mode moved from 1538.309 nm to the 1545 nm target.
 RING_RADIUS_CALIBRATION_UM = {0: 12.029931839521845}
+RING_RADIUS_CALIBRATION_META = {
+    0: {
+        "source": "Meep 16 px/um wide-band ring 0 trial",
+        "trial": "artifacts/meep_mux/full_r16_band30",
+        "measured_peak_nm": 1538.309,
+        "target_wavelength_nm": 1545.0,
+        "radius_shift_nm": 58.93880271142571,
+        "mode_order": 81,
+    }
+}
 
 # Measured 31-lane core verification task (same reference as
 # prepare_t3d_31lane.py): 410,801,490 grid cells, run time 500/freq0 at the
@@ -309,20 +319,21 @@ def main() -> int:
             ring_specs.append(entry)
             job_credits.append(credits)
         y_side = radius + gap + cfg.wg_width
-        rings.append(
-            {
-                "ring": k,
-                "comb_line_um": float(cfg.wavelengths_um[k]),
-                "target_wavelength_nm": float(cfg.wavelengths_um[k] * 1e3),
-                "mode_order": mode_order,
-                "n_eff_mode": float(neff[k]),
-                "radius_um": radius,
-                "radius_offset_nm": (radius - cfg.ring_radius_um) * 1e3,
-                "bus_centers_y_um": [y_side, -y_side],
-                "gds": str(gds_path.relative_to(ROOT)),
-                "specs": [entry["spec"] for entry in ring_specs],
-            }
-        )
+        ring_entry = {
+            "ring": k,
+            "comb_line_um": float(cfg.wavelengths_um[k]),
+            "target_wavelength_nm": float(cfg.wavelengths_um[k] * 1e3),
+            "mode_order": mode_order,
+            "n_eff_mode": float(neff[k]),
+            "radius_um": radius,
+            "radius_offset_nm": (radius - cfg.ring_radius_um) * 1e3,
+            "bus_centers_y_um": [y_side, -y_side],
+            "gds": str(gds_path.relative_to(ROOT)),
+            "specs": [entry["spec"] for entry in ring_specs],
+        }
+        if k in RING_RADIUS_CALIBRATION_META:
+            ring_entry["radius_calibration"] = RING_RADIUS_CALIBRATION_META[k]
+        rings.append(ring_entry)
 
     cost = {
         "schema": "pta.tidy3d.mux_cost_estimate.v2",
