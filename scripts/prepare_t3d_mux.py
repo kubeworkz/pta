@@ -33,18 +33,39 @@ from pta.config import load_config  # noqa: E402
 CONFIG_PATH = ROOT / "configs" / "pta.yaml"
 OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 
-# Ring 0 radius calibrated from the Meep 16 px/um wide-band trial: the m = 81
-# mode moved from 1538.309 nm to the 1545 nm target.
-RING_RADIUS_CALIBRATION_UM = {0: 12.029931839521845}
+# Ring radii calibrated from the measured dispersion in the Meep 16 px/um
+# wide-band ring 0 trial: the m = 81 and m = 80 peaks were at 1538.309 nm and
+# 1555.282 nm. Apply that dispersion at fixed m = 81 for all three comb lines.
+RING_RADIUS_CALIBRATION_UM = {
+    0: 12.029931839521845,
+    1: 12.07401950685073,
+    2: 12.118144859004644,
+}
 RING_RADIUS_CALIBRATION_META = {
     0: {
-        "source": "Meep 16 px/um wide-band ring 0 trial",
+        "source": "Meep 16 px/um wide-band ring 0 trial dispersion",
         "trial": "artifacts/meep_mux/full_r16_band30",
-        "measured_peak_nm": 1538.309,
+        "measured_peaks_nm": {"m81": 1538.309, "m80": 1555.282},
         "target_wavelength_nm": 1545.0,
         "radius_shift_nm": 58.93880271142571,
         "mode_order": 81,
-    }
+    },
+    1: {
+        "source": "Meep 16 px/um wide-band ring 0 trial dispersion",
+        "trial": "artifacts/meep_mux/full_r16_band30",
+        "measured_peaks_nm": {"m81": 1538.309, "m80": 1555.282},
+        "target_wavelength_nm": 1550.0,
+        "radius_shift_nm": 58.84289966703271,
+        "mode_order": 81,
+    },
+    2: {
+        "source": "Meep 16 px/um wide-band ring 0 trial dispersion",
+        "trial": "artifacts/meep_mux/full_r16_band30",
+        "measured_peaks_nm": {"m81": 1538.309, "m80": 1555.282},
+        "target_wavelength_nm": 1555.0,
+        "radius_shift_nm": 58.76578086733275,
+        "mode_order": 81,
+    },
 }
 
 # Measured 31-lane core verification task (same reference as

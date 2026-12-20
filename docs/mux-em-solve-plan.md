@@ -33,32 +33,33 @@ resonances fall at the same wavelengths, but the comb lines are 5 nm apart and
 the FSR is 14.58 nm. Thermal trim alone cannot fix this: at the design heater
 efficiency (25 mW per pi) the 2.5 mW trim budget reaches only 0.73 nm.
 
-Rings 1 and 2 use small radius offsets from the resonance condition
+The base radius placement uses the resonance condition
 `m * lambda = 2 pi R n_eff(lambda)` for one fixed azimuthal mode order `m`.
 `n_eff` comes from a local Tidy3D mode solve of the 0.8 x 0.3 um SiN strip at
 the three comb lines: 1.663809, 1.663055, 1.662305. The mode order is the
 integer that keeps the radii closest to the drawn 12.0 um: `m = 81`.
 
-Ring 0 uses a calibrated radius from the Meep 16 px/um wide-band ring 0 trial in
-`artifacts/meep_mux/full_r16_band30`. That trial put its `m = 81` peak at
-1538.309 nm. The calibrated radius adds +58.94 nm to the mode-solve radius to
-move that peak to the 1545 nm line. The calibration is stored as
-`RING_RADIUS_CALIBRATION_UM` in `scripts/prepare_t3d_mux.py`, so setup generation
-keeps it.
+All three rings use measured dispersion from the Meep 16 px/um wide-band ring 0
+trial in `artifacts/meep_mux/full_r16_band30`. That trial measured the `m = 81`
+peak at 1538.309 nm and the `m = 80` peak at 1555.282 nm. The calibrated radii
+apply that dispersion at fixed `m = 81` and add +58.94 nm, +58.84 nm, and
++58.77 nm to the base mode-solve radii for rings 0, 1, and 2. The calibration is
+stored as `RING_RADIUS_CALIBRATION_UM` and `RING_RADIUS_CALIBRATION_META` in
+`scripts/prepare_t3d_mux.py`, so setup generation keeps it and records the source
+in each ring entry.
 
 | Ring | Comb line | Radius (um) | Offset from 12.0 um |
 |---|---|---|---|
 | 0 | 1545 nm | 12.029932 | +29.9 nm |
-| 1 | 1550 nm | 12.015177 | +15.2 nm |
-| 2 | 1555 nm | 12.059379 | +59.4 nm |
+| 1 | 1550 nm | 12.074020 | +74.0 nm |
+| 2 | 1555 nm | 12.118145 | +118.1 nm |
 
-With the calibrated ring 0 radius, ring 1 is 14.8 nm smaller than ring 0 and
-ring 2 is 29.4 nm larger than ring 0. Rings 1 and 2 keep the mode-solve radii
-until they are calibrated. Both buses move with each ring's radius, so the
-0.3 um coupling gap stays exact. The drawn mux in `src/pta/blocks.py` applies
-the original mode-solve offsets through `mux_ring_radii`; the calibrated ring 0
-radius is currently only in the EM setup source. The drop-port y positions stay
-on their 40 um pitch and the s-bend absorbs the small per-ring drop-plane shift.
+Ring 1 is +44.1 nm from ring 0 and ring 2 is +88.2 nm from ring 0. Both buses
+move with each ring's radius, so the 0.3 um coupling gap stays exact. The drawn
+mux in `src/pta/blocks.py` applies the original mode-solve offsets through
+`mux_ring_radii`; the calibrated radii are currently only in the EM setup
+source. The drop-port y positions stay on their 40 um pitch and the s-bend
+absorbs the small per-ring drop-plane shift.
 
 The radius offset is the coarse placement. After the FDTD run, fit each ring's
 resonance. A residual inside the heater reach (0.73 nm at the design heater,
