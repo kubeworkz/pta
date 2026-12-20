@@ -7,8 +7,8 @@ the launched wave and the drop wave at both ends of the upper bus.  Meep's
 coefficient index 0 is the +x mode and index 1 is the -x mode, so the left drop
 monitor uses index 1 and the right drop monitor uses index 0.  The outgoing drop
 amplitudes are divided by the launched amplitude, and a Lorentzian is fitted to
-the drop power to report the resonance wavelength, detuning from the target comb
-line and Q.
+the drop power only inside a narrow local window around the target line to report
+the resonance wavelength, detuning from the target comb line and Q.
 
 This is a trial script only.  It does not modify the mux import path or any
 existing Tidy3D artifacts.
@@ -56,6 +56,7 @@ MONITOR_WIDTH_UM = 2.0
 MONITOR_HEIGHT_UM = 1.5
 SOURCE_FWIDTH_FRACTION = 0.05
 DEFAULT_BAND_NM = 2.0
+DEFAULT_FIT_WINDOW_NM = 1.0
 DEFAULT_FREQ_POINTS = 401
 DEFAULT_TOLERANCE_PM = 20.0
 
@@ -156,12 +157,29 @@ def _lorentzian_power(wavelength_nm, centre_nm, fwhm_nm, peak, baseline):
     return baseline + peak / (1.0 + offset * offset)
 
 
-def fit_resonance(wavelength_nm: np.ndarray, power: np.ndarray, target_nm: float, design_q: float) -> dict[str, Any]:
-    w = np.asarray(wavelength_nm, dtype=float)
-    p = np.asarray(power, dtype=float)
-    peak_guess = float(np.max(p))
+def fit_resonance(
+    wavelength_nm: np.ndarray,
+    power: np.ndarray,
+    target_nm: float,
+    design_q: float,
+    fit_window_nm: float = DEFAULT_FIT_WINDOW_NM,
+) -> dict[str, Any]:
+    all_w = np.asarray(wavelength_nm, dtype=float)
+    all_p = np.asarray(power, dtype=float)
+    mask = np.abs(all_w - target_nm) <= fit_window_nm
+    w = all_w[mask]
+    p = all_p[mask]
+    if w.size < 5:
+        return {
+            "fit_ok": False,
+            "fit_error": f"only {w.size} points in +/-{fit_window_nm:g} nm fit window",
+        }
+    peak_index = int(np.argmax(p))
+    if peak_index in (0, w.size - 1):
+        return {"fit_ok": False, "fit_error": "peak is at the fit-window edge"}
+    peak_guess = float(p[peak_index])
     baseline_guess = float(np.min(p))
-    centre_guess = float(w[int(np.argmax(p))])
+    centre_guess = float(w[peak_index])
     nominal_fwhm_nm = max(target_nm / design_q, 1e-4)
     width = float(w.max() - w.min())
     lower = [float(w.min()), 1e-6, 0.0, -0.1]
@@ -194,11 +212,15 @@ def fit_resonance(wavelength_nm: np.ndarray, power: np.ndarray, target_nm: float
     centre_nm, fwhm_nm, peak, baseline = (float(value) for value in params)
     if not np.all(np.isfinite(params)) or fwhm_nm <= 0.0:
         return {"fit_ok": False, "fit_error": "fit produced non-finite values or zero width"}
-    step_nm = float(np.mean(np.diff(w))) if w.size > 1 else 0.0
-    if centre_nm <= float(w.min()) + step_nm or centre_nm >= float(w.max()) - step_nm:
-        return {"fit_ok": False, "fit_error": "fit centre is at the band edge"}
     if peak <= 0.0 or fwhm_nm >= width:
         return {"fit_ok": False, "fit_error": "fit has no peak inside the band"}
+    step_nm = float(np.mean(np.diff(w))) if w.size > 1 else 0.0
+    edge_margin = max(fwhm_nm, step_nm)
+    if centre_nm <= float(w.min()) + edge_margin or centre_nm >= float(w.max()) - edge_margin:
+        return {
+            "fit_ok": False,
+            "fit_error": "fit peak is cut off by the fit-window edge",
+        }
     return {
         "fit_ok": True,
         "fitted_wavelength_nm": centre_nm,
@@ -221,9 +243,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resolution", type=float, default=16.0, help="pixels per um")
     parser.add_argument("--lifetimes", type=float, default=10.0, help="run time in ring photon lifetimes")
     parser.add_argument("--band-nm", type=float, default=DEFAULT_BAND_NM, help="half-width of monitor band")
+    parser.add_argument(
+        "--fit-window-nm",
+        type=float,
+        default=DEFAULT_FIT_WINDOW_NM,
+        help="half-width of local fit window around the target line",
+    )
     parser.add_argument("--nfreq", type=int, default=DEFAULT_FREQ_POINTS)
     parser.add_argument("--run", action="store_true", help="run the solve; default is a dry run")
     args = parser.parse_args(argv)
+
+    if args.fit_window_nm <= 0.0:
+        parser.error("--fit-window-nm must be positive")
+    if args.fit_window_nm > args.band_nm:
+        parser.error("--fit-window-nm must not exceed --band-nm")
 
     setup, ring = load_ring(args.setup, args.ring)
     target_nm = float(ring["target_wavelength_nm"])
@@ -234,7 +267,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"dry-run: ring {args.ring} | target {target_nm:g} nm | radius {ring['radius_um']:.6f} um "
             f"| resolution {args.resolution:g} px/um | lifetimes {args.lifetimes:g} | "
-            f"band +/-{args.band_nm:g} nm ({args.nfreq} points) | cell {CELL_UM} um | no solve run",
+            f"band +/-{args.band_nm:g} nm ({args.nfreq} points) | fit +/-{args.fit_window_nm:g} nm "
+            f"| cell {CELL_UM} um | no solve run",
             flush=True,
         )
         return 0
@@ -271,8 +305,8 @@ def main(argv: list[str] | None = None) -> int:
     drop_left = normalized(coeffs["drop_left"], 1)[order]  # -x on upper bus
     drop_right = normalized(coeffs["drop_right"], 0)[order]  # +x on upper bus
 
-    fit_left = fit_resonance(wavelength_nm, drop_left, target_nm, design_q)
-    fit_right = fit_resonance(wavelength_nm, drop_right, target_nm, design_q)
+    fit_left = fit_resonance(wavelength_nm, drop_left, target_nm, design_q, args.fit_window_nm)
+    fit_right = fit_resonance(wavelength_nm, drop_right, target_nm, design_q, args.fit_window_nm)
     # Pick the port with the larger fitted peak height, not the larger raw
     # level, so a baseline or noise floor cannot select the wrong port.
     def _peak_height(fit: dict[str, Any]) -> float:
@@ -318,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         "elapsed_s": elapsed,
         "rank_maxrss_mb": maxrss_kb / 1024.0,
         "monitor_band_nm": args.band_nm,
+        "fit_window_nm": args.fit_window_nm,
         "nfreq": args.nfreq,
         "drop_port": chosen_name,
         "max_drop_left_power": max_left,
