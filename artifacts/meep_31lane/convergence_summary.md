@@ -6,7 +6,7 @@
 - Solves: `verify_meep_31lane.py`, 50 periods, 16 MPI ranks.
 - Period-count warning: the 30 px/µm runs used 50 periods, while the first 40 px/µm runs used 500 periods (the script default). Do not compare those archives until the period counts match.
 - Time-test p50 note: the 20 px/µm 50-period archive (`time_conv_in2_r20/p50/verify_in2.npz`) has no resolution or periods metadata because it started before the script update. Its peak lane 2 strength (0.014310712397) matches the earlier 20 px/µm 50-period value (0.014310712400).
-- Time-test convergence note: 20 px/µm input 2 `p50` is under-converged (t = 77.5, lane 2 strength 0.0143), while `p100` and `p200` agree within 0.05% (0.4304). Thus 50 periods is insufficient, and 100 periods is the current stable candidate.
+- Time-test convergence note: 20 px/µm input 2 `p50` is under-converged (t = 77.5, lane 2 strength 0.0143). `p100` (0.430426), `p200` (0.430629), and `p500` (0.430627630635) agree within 0.05%. Thus 50 periods is insufficient, and the chosen period count is 100 periods.
 - 30 px/µm period-count caution: the existing 30 px/µm 50-period archives may also be under-converged. Do not use them for resolution comparisons until they are rerun at 100 periods.
 - Resolution 10 and 20 px/µm: double precision.
 - Resolution 30 px/µm: single precision.
