@@ -212,8 +212,10 @@ def fit_resonance(
     centre_nm, fwhm_nm, peak, baseline = (float(value) for value in params)
     if not np.all(np.isfinite(params)) or fwhm_nm <= 0.0:
         return {"fit_ok": False, "fit_error": "fit produced non-finite values or zero width"}
-    if peak <= 0.0 or fwhm_nm >= width:
+    if peak <= 0.0:
         return {"fit_ok": False, "fit_error": "fit has no peak inside the band"}
+    if fwhm_nm >= width:
+        return {"fit_ok": False, "fit_error": "peak is too broad for the fit window"}
     step_nm = float(np.mean(np.diff(w))) if w.size > 1 else 0.0
     edge_margin = max(fwhm_nm, step_nm)
     if centre_nm <= float(w.min()) + edge_margin or centre_nm >= float(w.max()) - edge_margin:
