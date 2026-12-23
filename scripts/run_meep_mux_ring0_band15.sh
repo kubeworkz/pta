@@ -6,6 +6,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 MUX="$BASE/artifacts/meep_mux"
+QUEUE_LOCK="$MUX/queue_ring1_ring2.lock"
 MEEP_ENV="$HOME/.mamba/envs/meep_single"
 MPIRUN="$MEEP_ENV/bin/mpirun"
 PYTHON="$MEEP_ENV/bin/python"
@@ -83,11 +84,34 @@ case "$OUT_REL" in
 esac
 REPORT="$OUT/ring0_meep_trial.json"
 
-if pgrep -f "queue_ring1_ring2.sh" >/dev/null 2>&1; then
+queue_running() {
+  [ -f "$QUEUE_LOCK" ] || return 1
+  ! flock -n "$QUEUE_LOCK" true >/dev/null 2>&1
+}
+
+trial_running() {
+  local pid exe args
+  for pid in /proc/[0-9]*; do
+    pid="${pid#/proc/}"
+    [ "$pid" = "$$" ] && continue
+    exe="$(readlink "/proc/$pid/exe" 2>/dev/null)" || continue
+    args="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || continue
+    case "$args" in
+      *scripts/run_meep_mux_ring.py*)
+        case "$exe" in
+          */python*|*/mpirun*) return 0 ;;
+        esac
+        ;;
+    esac
+  done
+  return 1
+}
+
+if queue_running; then
   echo "Queue is still running. Wait for it to finish before this rerun." >&2
   exit 1
 fi
-if pgrep -f "scripts/run_meep_mux_ring.py" >/dev/null 2>&1; then
+if trial_running; then
   echo "A mux ring trial is still running. Wait for it to finish before this rerun." >&2
   exit 1
 fi
