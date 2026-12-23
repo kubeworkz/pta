@@ -9,8 +9,78 @@ MUX="$BASE/artifacts/meep_mux"
 MEEP_ENV="$HOME/.mamba/envs/meep_single"
 MPIRUN="$MEEP_ENV/bin/mpirun"
 PYTHON="$MEEP_ENV/bin/python"
-OUT_REL="artifacts/meep_mux/ring0_r16_band15_fit12"
-OUT="$MUX/ring0_r16_band15_fit12"
+
+BAND_NM="15"
+FIT_WINDOW_NM="12"
+OUT_ARG=""
+
+usage() {
+  cat <<'EOF'
+Usage: run_meep_mux_ring0_band15.sh [options]
+  --band-nm N          monitor half-width in nm (default: 15)
+  --fit-window-nm N    fit half-width in nm (default: 12; must be <= band)
+  --out DIR            output folder (default: artifacts/meep_mux/ring0_r16_band15_fit12)
+  -h, --help           show this help
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --band-nm)
+      [ $# -ge 2 ] || { echo "--band-nm needs a value" >&2; exit 2; }
+      BAND_NM="$2"
+      shift 2
+      ;;
+    --band-nm=*)
+      BAND_NM="${1#*=}"
+      shift
+      ;;
+    --fit-window-nm)
+      [ $# -ge 2 ] || { echo "--fit-window-nm needs a value" >&2; exit 2; }
+      FIT_WINDOW_NM="$2"
+      shift 2
+      ;;
+    --fit-window-nm=*)
+      FIT_WINDOW_NM="${1#*=}"
+      shift
+      ;;
+    --out)
+      [ $# -ge 2 ] || { echo "--out needs a value" >&2; exit 2; }
+      OUT_ARG="$2"
+      shift 2
+      ;;
+    --out=*)
+      OUT_ARG="${1#*=}"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if ! awk -v b="$BAND_NM" -v f="$FIT_WINDOW_NM" 'BEGIN { exit !(b > 0 && f > 0 && f <= b) }'; then
+  echo "--band-nm and --fit-window-nm must be positive, and fit window must not exceed band." >&2
+  exit 2
+fi
+
+printf -v BAND_TAG '%g' "$BAND_NM"
+printf -v FIT_TAG '%g' "$FIT_WINDOW_NM"
+if [ -z "$OUT_ARG" ]; then
+  OUT_ARG="artifacts/meep_mux/ring0_r16_band${BAND_TAG}_fit${FIT_TAG}"
+fi
+OUT_REL="${OUT_ARG//\{ring\}/0}"
+OUT_REL="${OUT_REL%/}"
+case "$OUT_REL" in
+  /*) OUT="$OUT_REL" ;;
+  *) OUT="$BASE/$OUT_REL" ;;
+esac
 REPORT="$OUT/ring0_meep_trial.json"
 
 if pgrep -f "queue_ring1_ring2.sh" >/dev/null 2>&1; then
@@ -23,16 +93,17 @@ if pgrep -f "scripts/run_meep_mux_ring.py" >/dev/null 2>&1; then
 fi
 if [ -f "$REPORT" ]; then
   echo "Ring 0 rerun report already exists: $REPORT" >&2
-  echo "Move it or change OUT_REL if you need another rerun." >&2
+  echo "Move it or pass --out with a new folder if you need another rerun." >&2
   exit 1
 fi
 
 cd "$BASE" || exit 1
 mkdir -p "$OUT"
 echo "Start ring 0 wide rerun at $(date -u +%FT%TZ), log: $OUT/run.log"
+echo "Settings: band +/-${BAND_NM} nm, fit +/-${FIT_WINDOW_NM} nm, nfreq 3001"
 "$MPIRUN" -np 16 "$PYTHON" scripts/run_meep_mux_ring.py \
   --ring 0 --resolution 16 --lifetimes 10 \
-  --band-nm 15 --nfreq 3001 --fit-window-nm 12.0 \
+  --band-nm "$BAND_NM" --nfreq 3001 --fit-window-nm "$FIT_WINDOW_NM" \
   --out "$OUT_REL" --run 2>&1 | tee "$OUT/run.log"
 rc=${PIPESTATUS[0]}
 echo "End ring 0 wide rerun at $(date -u +%FT%TZ), exit code $rc"
