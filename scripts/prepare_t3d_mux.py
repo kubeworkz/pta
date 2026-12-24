@@ -33,37 +33,32 @@ from pta.config import load_config  # noqa: E402
 CONFIG_PATH = ROOT / "configs" / "pta.yaml"
 OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 
-# Ring radii calibrated from the measured dispersion in the Meep 16 px/um
-# wide-band ring 0 trial: the m = 81 and m = 80 peaks were at 1538.309 nm and
-# 1555.282 nm. Apply that dispersion at fixed m = 81 for all three comb lines.
-RING_RADIUS_CALIBRATION_UM = {
-    0: 12.029931839521845,
-    1: 12.07401950685073,
-    2: 12.118144859004644,
-}
+# Fit notes for the ring radius offsets in configs/pta.yaml (ring 0 wide-band
+# Meep fit: 1544.507 nm at 12.029932 um, Q 263.01). The radii themselves come
+# from cfg.ring_radius_offsets_nm, so setup and schematic use the same numbers.
 RING_RADIUS_CALIBRATION_META = {
     0: {
-        "source": "Meep 16 px/um wide-band ring 0 trial dispersion",
-        "trial": "artifacts/meep_mux/full_r16_band30",
-        "measured_peaks_nm": {"m81": 1538.309, "m80": 1555.282},
+        "source": "Meep 16 px/um wide-band ring 0 fit",
+        "trial": "artifacts/meep_mux/ring0_r16_band15_fit12",
+        "fitted_wavelength_nm": 1544.507100782081,
+        "fitted_q": 263.01,
         "target_wavelength_nm": 1545.0,
-        "radius_shift_nm": 58.93880271142571,
         "mode_order": 81,
     },
     1: {
-        "source": "Meep 16 px/um wide-band ring 0 trial dispersion",
-        "trial": "artifacts/meep_mux/full_r16_band30",
-        "measured_peaks_nm": {"m81": 1538.309, "m80": 1555.282},
+        "source": "Meep 16 px/um wide-band ring 0 fit",
+        "trial": "artifacts/meep_mux/ring0_r16_band15_fit12",
+        "fitted_wavelength_nm": 1544.507100782081,
+        "fitted_q": 263.01,
         "target_wavelength_nm": 1550.0,
-        "radius_shift_nm": 58.84289966703271,
         "mode_order": 81,
     },
     2: {
-        "source": "Meep 16 px/um wide-band ring 0 trial dispersion",
-        "trial": "artifacts/meep_mux/full_r16_band30",
-        "measured_peaks_nm": {"m81": 1538.309, "m80": 1555.282},
+        "source": "Meep 16 px/um wide-band ring 0 fit",
+        "trial": "artifacts/meep_mux/ring0_r16_band15_fit12",
+        "fitted_wavelength_nm": 1544.507100782081,
+        "fitted_q": 263.01,
         "target_wavelength_nm": 1555.0,
-        "radius_shift_nm": 58.76578086733275,
         "mode_order": 81,
     },
 }
@@ -299,10 +294,15 @@ def main() -> int:
     spec_dir.mkdir(parents=True, exist_ok=True)
 
     neff = _mode_neff(cfg)
-    mode_order, radii = _ring_radii(cfg, neff)
-    radii = np.array(radii, dtype=float, copy=True)
-    for ring, radius in RING_RADIUS_CALIBRATION_UM.items():
-        radii[ring] = radius
+    mode_order, mode_radii = _ring_radii(cfg, neff)
+    mode_radii = np.array(mode_radii, dtype=float, copy=True)
+    offsets = tuple(float(value) for value in cfg.ring_radius_offsets_nm)
+    if len(offsets) == cfg.K:
+        radii = np.array(
+            [cfg.ring_radius_um + offset * 1e-3 for offset in offsets], dtype=float
+        )
+    else:
+        radii = mode_radii
     freq0 = float(np.mean(cfg.freqs_hz))
     tau = cfg.ring_q / (2.0 * math.pi * freq0)
     run_time = RING_LIFETIMES * tau
@@ -352,8 +352,10 @@ def main() -> int:
             "gds": str(gds_path.relative_to(ROOT)),
             "specs": [entry["spec"] for entry in ring_specs],
         }
-        if k in RING_RADIUS_CALIBRATION_META:
-            ring_entry["radius_calibration"] = RING_RADIUS_CALIBRATION_META[k]
+        if k in RING_RADIUS_CALIBRATION_META and len(offsets) == cfg.K:
+            calibration = dict(RING_RADIUS_CALIBRATION_META[k])
+            calibration["radius_shift_nm"] = float((radius - mode_radii[k]) * 1e3)
+            ring_entry["radius_calibration"] = calibration
         rings.append(ring_entry)
 
     cost = {

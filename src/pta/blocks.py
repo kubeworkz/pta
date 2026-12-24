@@ -88,8 +88,6 @@ def mux_ring_radii(cfg: AcceleratorConfig) -> list[float]:
     offsets = tuple(float(value) for value in cfg.ring_radius_offsets_nm)
     if len(offsets) == len(wavelengths):
         return [cfg.ring_radius_um + offset * 1e-3 for offset in offsets]
-    if len(offsets) == cfg.K:
-        return [cfg.ring_radius_um + offset * 1e-3 for offset in offsets]
     estimate = 2.0 * np.pi * cfg.ring_radius_um * _mux_mode_neff(wavelengths[0]) / wavelengths[0]
     order = max(1, int(round(estimate)))
     return [order * wavelength / (2.0 * np.pi * _mux_mode_neff(wavelength)) for wavelength in wavelengths]
