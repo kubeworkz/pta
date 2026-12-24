@@ -120,8 +120,8 @@ def test_linewidth_is_the_ring_q(cfg):
     np.testing.assert_allclose(
         fwhm, np.asarray(cfg.wavelengths_um) * 1e3 / cfg.ring_q, rtol=0.0, atol=0.0
     )
-    # Q = 20000 at 1550 nm is a 77.5 pm channel: far narrower than the 5 nm line spacing.
-    assert fwhm[1] == pytest.approx(0.0775, abs=1e-4)
+    # Q = 263 at 1550 nm is a 5.893 nm channel: wider than the 5 nm line spacing.
+    assert fwhm[1] == pytest.approx(5.8935, abs=1e-4)
 
 
 def test_resonance_shift_is_lambda_times_the_index_change_over_the_group_index(cfg):
@@ -170,7 +170,7 @@ def test_width_dominates_and_the_knobs_add_in_quadrature(cfg):
 
 def test_a_nominal_design_needs_the_trimmers_and_the_report_says_so(cfg):
     nominal = variation.report(cfg)
-    assert nominal["yield"]["pre_tuning"] < 0.05, "no untrimmed ring survives 10 nm of width error"
+    assert nominal["yield"]["pre_tuning"] < 0.5, "with Q = 263 the untuned yield is still under half"
     assert nominal["yield"]["post_tuning"] > 0.9, "the trimmers are what make it manufacturable"
     assert nominal["tuning"]["p50_mw"] < nominal["tuning"]["p99_mw"]
 
@@ -559,4 +559,4 @@ def test_cli_prints_the_margin_beside_the_nominal_point(tmp_path, monkeypatch, c
     assert (tmp_path / "artifacts" / "metrics.json").exists()
     saved = (tmp_path / "artifacts" / "metrics.json").read_text(encoding="utf-8")
     assert '"variation"' in saved
-    assert AcceleratorConfig().ring_q == 20000.0
+    assert AcceleratorConfig().ring_q == 263.0

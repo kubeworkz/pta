@@ -76,16 +76,20 @@ def _mux_mode_neff(wavelength_um: float) -> float:
 def mux_ring_radii(cfg: AcceleratorConfig) -> list[float]:
     """Centreline radius of each mux ring, one per comb line.
 
-    A ring resonance follows ``m * lambda = 2 pi R n_eff(lambda)``.  The drawn
-    rings are all ``ring_radius_um``, so they share one cold resonance set.  To put
-    ring k on comb line k, each radius is offset for one fixed azimuthal mode
-    order close to the drawn radius: -29.0, +15.2 and +59.4 nm at the golden
-    comb.  The through and drop buses move with each ring, so the 0.3 um gap to
-    both buses is kept.
+    The config carries an explicit offset per ring, measured from the ring 0
+    wide-band Meep fit: +33.8, +77.9 and +122.0 nm from ``ring_radius_um`` at the
+    golden comb.  When the offsets do not match the comb-line count, the older
+    mode-index estimate is used.  The through and drop buses move with each ring,
+    so the 0.3 um gap to both buses is kept.
     """
     wavelengths = [float(value) for value in cfg.wavelengths_um]
     if not wavelengths:
         return []
+    offsets = tuple(float(value) for value in cfg.ring_radius_offsets_nm)
+    if len(offsets) == len(wavelengths):
+        return [cfg.ring_radius_um + offset * 1e-3 for offset in offsets]
+    if len(offsets) == cfg.K:
+        return [cfg.ring_radius_um + offset * 1e-3 for offset in offsets]
     estimate = 2.0 * np.pi * cfg.ring_radius_um * _mux_mode_neff(wavelengths[0]) / wavelengths[0]
     order = max(1, int(round(estimate)))
     return [order * wavelength / (2.0 * np.pi * _mux_mode_neff(wavelength)) for wavelength in wavelengths]

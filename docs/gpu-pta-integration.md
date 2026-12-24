@@ -105,11 +105,11 @@ path electrical until there is a reason to rebuild the input encoder.
 ## 4. Can the PTA sit on top of a hot GPU?
 
 The channel that cares is the **mux ring**, not the modulator: TFLN's Pockels effect is not
-thermally sensitive, but a SiN ring at Q = 20 000 has a 77.5 pm channel.
+thermally sensitive, but a SiN ring at Q = 263 has a 5893.5 pm channel.
 
 | Quantity | Value | Source |
 |---|---|---|
-| Mux channel FWHM | 77.5 pm | λ/Q at Q = 20 000 |
+| Mux channel FWHM | 5893.5 pm | λ/Q at Q = 263 |
 | Resonance shift | 10.6 pm/K = **0.137 linewidth/K** | `dn_eff_per_k` 1.5e-5, n_g 2.186 |
 | Trim power to track temperature | **3.65 µW/K** per ring | `tuning_power_mw`, π per 2.5 mW |
 | Trim reach at the 2.5 mW budget | 7.29 nm ≈ **685 K** | same, `thermal.reach_k` |

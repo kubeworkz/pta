@@ -498,10 +498,10 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | Parameter | Value | Unit |
 |---|---|---|
 | `ring_radius_um` | 12.0 | µm |
-| ring radius, rings 0 / 1 / 2 | 11.971 / 12.015 / 12.059 | µm |
-| radius offset, rings 0 / 1 / 2 | −29.0 / +15.2 / +59.4 | nm |
-| `ring_q` | 20 000 | — |
-| FWHM | `λ_c / Q` ≈ 0.0775 | nm |
+| ring radius, rings 0 / 1 / 2 | 12.034 / 12.078 / 12.122 | µm |
+| radius offset, rings 0 / 1 / 2 | +33.8 / +77.9 / +122.0 | nm |
+| `ring_q` | 263 | — |
+| FWHM | `λ_c / Q` ≈ 5.8935 | nm |
 | `mux_loss_db` | 0.60 | dB |
 | ring–bus gap | `drc_min_gap + 0.05` = 0.300 | µm |
 | drop path (phase) | 40.0 | µm |
@@ -510,15 +510,15 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | heater | 16.8 × 2.4 µm TiN per ring | µm |
 
 The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
-on its comb line: ring 0 (1545 nm) is 29.0 nm below nominal, ring 1 (1550 nm) is
-15.2 nm above, and ring 2 (1555 nm) is 59.4 nm above. The through bus and the drop
+on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
+77.9 nm above, and ring 2 (1555 nm) is 122.0 nm above. The through bus and the drop
 waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the shared
 through bus and its own drop waveguide. The ring centers and the drop-port y positions
 stay on the nominal 40 µm grid.
 
 The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
-on its comb line: ring 0 (1545 nm) is 29.0 nm below nominal, ring 1 (1550 nm) is
-15.2 nm above, and ring 2 (1555 nm) is 59.4 nm above. The through bus and the drop
+on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
+77.9 nm above, and ring 2 (1555 nm) is 122.0 nm above. The through bus and the drop
 waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the shared
 through bus and its own drop waveguide. The ring centers and the drop-port y positions
 stay on the nominal 40 µm grid.
@@ -860,33 +860,33 @@ and reports what survives; `metrics.json` carries the result under `variation`, 
 nominal TOPS/W and ENOB, and `pta metrics` prints one line of it.
 
 The question it answers is the mux, not the electronics, and in a mux the only currency that
-means anything is the linewidth. A ring at `Q = 20000` at 1550 nm has a **77.5 pm** linewidth,
-so a 5 nm comb step is **65 linewidths**: the grid has room, the ring does not. A quarter of a
-linewidth, 19 pm, is where a Lorentzian drop has lost about 1 dB (3 dB is at half a
-linewidth), and that is the window this section calls "on the line". Read every number below
-as a count of those 77.5 pm and it survives a change of process.
+means anything is the linewidth. A ring at `Q = 263` at 1550 nm has a **5893.5 pm** linewidth,
+so a 5 nm comb step is **0.85 linewidths**: the channels nearly touch, and the ring cannot
+separate them. A quarter of a linewidth, 1473 pm, is where a Lorentzian drop has lost about
+1 dB (3 dB is at half a linewidth), and that is the window this section calls "on the line".
+Read every number below as a count of those 5893.5 pm and it survives a change of process.
 
 | Change | Resonance shift, `dλ = λ·Δn_eff/n_g` | Linewidths |
 |---|---|---|
-| 1 nm of waveguide width | 0.28 nm | 3.66 |
-| 1 nm of SiN thickness | 0.11 nm | 1.37 |
-| 1 nm of TFLN thickness | 14 pm | 0.18 |
-| 1e-3 uniform effective index | 0.71 nm | 9.15 |
-| 1 K of die temperature | 11 pm | 0.14 |
+| 1 nm of waveguide width | 0.28 nm | 0.05 |
+| 1 nm of SiN thickness | 0.11 nm | 0.02 |
+| 1 nm of TFLN thickness | 14 pm | 0.00 |
+| 1e-3 uniform effective index | 0.71 nm | 0.12 |
+| 1 K of die temperature | 11 pm | 0.00 |
 
 The nanometre column is the sensitivity — 0.40, 0.15 and 0.02 of `n_eff` per µm of geometry,
 1.5e-5 per K, converted with `dλ = λ·Δn_eff/n_g` and `n_g = 2.186` (§8) — and the linewidth
-column is that divided by 77.5 pm. **The sensitivities are the assumptions**, and they live
+column is that divided by 5893.5 pm. **The sensitivities are the assumptions**, and they live
 in `configs/process.yaml` rather than in code: they are order-of-magnitude fits for the
 800 × 300 nm stack, in the same spirit as §6 refusing to invent a heater efficiency.
 Replacing them with an EM sweep of the cross-section, or the tolerances with a fab's corner
-data, is a YAML edit; the 77.5 pm linewidth, the 65-linewidth grid step and the 1 dB window
+data, is a YAML edit; the 5893.5 pm linewidth, the 0.85-linewidth grid step and the 1 dB window
 above do not move.
 
 With the shipped placeholder card the six 1σ tolerances are 10 nm of width, 5 nm of each
 thickness, 1e-3 of index, 10 pm of laser grid and 1 K. The knobs are independent, so their
-sigmas add in quadrature: **2.97 nm, 38 linewidths at 1σ**; worst-case sum 4.16 nm. Width
-dominates, 36.6 of the 38 linewidths, which is the usual result for a strip: the sidewall is
+sigmas add in quadrature: **2.97 nm, 0.50 linewidths at 1σ**; worst-case sum 4.16 nm. Width
+dominates, 0.48 of the 0.50 linewidths, which is the usual result for a strip: the sidewall is
 what a fab controls least well and the mode feels most. The 10 pm laser grid term moves every
 line together and is taken at the worst line, 1555 nm, which is why the yield below is quoted
 at 2.98 nm rather than 2.97.
@@ -896,8 +896,8 @@ value — a folded normal — and the report is closed form: inside a window of 
 `2Φ(w/σ) − 1`, the 99th percentile is `2.576σ`, the median `0.674σ`.
 
 The trimmers are what make that manufacturable. Each ring has one, and §6's nominal π of
-phase per 2.5 mW sets the cost of pulling a resonance back: 0.34 mW per nm of shift, 26 µW
-per linewidth, so at 1σ the worst line needs about 0.69 mW (median) and 2.62 mW at the 99th
+phase per 2.5 mW sets the cost of pulling a resonance back: 0.34 mW per nm of shift, 2.0 mW
+per linewidth, so at 1σ the worst line needs about 0.68 mW (median) and 2.62 mW at the 99th
 percentile, against the 2.5 mW per trimmer that `trim_budget_mw` in `configs/pta.yaml` charges
 in the power table and judges here; the layout does not size the heaters from it (§6). The
 budget is derated by the trimmer efficiency 1σ (to 2.375 mW) rather than sampling it, which
@@ -905,9 +905,9 @@ keeps the criterion one folded normal. The report therefore quotes a yield on an
 every comb line pulled inside a quarter of a linewidth (≈1 dB of drop penalty) for no more
 than the trim budget:
 
-- untuned: **0.5 %** of builds have all three lines inside the window on their own;
-- tuned: **98.1 %** can be trimmed back, i.e. the design is manufacturable because of the
-  heaters, not in spite of them.
+- untuned: **38.0 %** of builds have all three lines inside the window on their own;
+- tuned: **98.1 %** can be trimmed back, i.e. the heaters still recover almost all builds,
+  even at the Q = 263 fit values.
 
 The report echoes every number it used, and names the card it read, under
 `variation.assumptions`. A test reads these sentences and the shipped

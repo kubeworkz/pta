@@ -133,7 +133,15 @@ class AcceleratorConfig:
     hybrid_excess_db: float = 0.20
     lo_boost_db: float = 6.0
     ring_radius_um: float = 12.0
-    ring_q: float = 20000.0
+    ring_q: float = 263.0
+    #: Per-ring radius offsets from ``ring_radius_um``, one per comb line. The values
+    #: come from the ring 0 wide-band Meep fit (1544.507 nm at 12.029932 um, Q 263.01):
+    #: the same relative radius correction is applied to all three calibrated rings.
+    ring_radius_offsets_nm: tuple[float, ...] = (
+        33.77095686375853,
+        77.87269390895268,
+        122.01212780555082,
+    )
 
     # System model
     baud_ghz: float = 25.0
@@ -273,7 +281,7 @@ class AcceleratorConfig:
         for key, value in changes.items():
             if value is None:
                 continue
-            if key == "wavelengths_um":
+            if key in ("wavelengths_um", "ring_radius_offsets_nm"):
                 value = tuple(float(w) for w in value)
             if key == "layers":
                 value = {k: tuple(v) for k, v in value.items()}

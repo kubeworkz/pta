@@ -61,7 +61,10 @@ mux_loss_db: 0.60           # per-lane microring mux excess loss
 hybrid_excess_db: 0.20      # 3 dB coupler excess loss
 lo_boost_db: 6.0            # LO comb power relative to signal comb
 ring_radius_um: 12.0        # microring radius (FSR 14.6 nm by lambda^2/(n_g*2*pi*R), n_g 2.186; clears the 10 nm comb span)
-ring_q: 20000.0             # loaded quality factor of the add-drop rings
+# Ring radius offsets from 12.0 um, from the ring 0 wide-band Meep fit: fitted 1544.507 nm
+# at 12.029932 um, so all calibrated radii get the same +0.031913 % correction.
+ring_radius_offsets_nm: [33.77095686375853, 77.87269390895268, 122.01212780555082]
+ring_q: 263.0               # loaded Q from the ring 0 wide-band Meep fit (was 20000)
 
 # --- Co-packaged optical link (CPO) ------------------------------------------
 # One-way loss of each segment of the in-package path from the host GPU's optical chiplet
