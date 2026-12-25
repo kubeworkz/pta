@@ -54,7 +54,7 @@ def test_block_without_install_fails_in_the_guard(cfg, foreign_default):
 
     port = pdk.port(cfg, (0.0, 0.0), 0.0)
     assert isinstance(port.spec, pf.PortSpec)
-    assert port.spec.width == pytest.approx(cfg.wg_width)
+    assert port.spec.width == pytest.approx(cfg.wg_width + 2.0 * pdk.PORT_MARGIN_UM)
 
     with pytest.raises(RuntimeError, match=r"pdk\.install\(cfg\) was not called") as info:
         blocks.s_connector(cfg, "ROUTE_TEST", 100.0, 0.0, cfg.freqs_hz)
@@ -77,10 +77,13 @@ def test_a_steep_connector_stays_inside_its_two_ports(cfg):
     route = blocks.s_connector(cfg, "ROUTE_STEEP", dx, dy, cfg.freqs_hz)
 
     lower, upper = route.bounds()
+    # The bounds include the port cross-section, which is wider than the core by the
+    # port margin on each side; the heater still sets the 1.2 um floor.
+    pad = max(1.2, 0.5 * route.ports["A"].spec.width)
     assert lower[0] >= -1e-6
     assert upper[0] <= dx + 1e-6
-    assert lower[1] >= -1.2 - 1e-6
-    assert upper[1] <= dy + 0.4 + 1e-6
+    assert lower[1] >= -pad - 1e-6
+    assert upper[1] <= dy + pad + 1e-6
 
     for sign in (1.0, -1.0):
         spine = np.asarray(blocks._connector_path(cfg, dx, sign * dy).spine())

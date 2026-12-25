@@ -15,6 +15,10 @@ import tidy3d as td
 from .config import AcceleratorConfig
 
 PORT_SPEC = "SiN"
+# Lateral margin beyond the SiN core on each side of the port window.  The core is
+# wg_width wide; the extra room lets port detection match the core edges and covers
+# the evanescent tails in the mode solve.
+PORT_MARGIN_UM = 1.0
 
 
 @lru_cache(maxsize=8)
@@ -45,7 +49,7 @@ def _technology_cached(
 
     port_spec = pf.PortSpec(
         description="SiN 800 nm single-mode strip",
-        width=wg_width,
+        width=wg_width + 2.0 * PORT_MARGIN_UM,
         limits=(-t_sin / 2, t_sin / 2),
         num_modes=1,
         polarization="TE",

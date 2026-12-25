@@ -6,16 +6,22 @@ before the load, or the layers map to PhotonForge's basic default.
 
 After the load, the script looks for SiN ports on the top-level cells and on every
 leaf cell (a cell with no sub-cells).  It prints what it finds.  It does not add
-the ports to the components and does not write or change the GDS file.
+the ports to the components and does not change the GDS file.
+
+Use ``--leaves-only`` to skip top-level cells, ``--boundary`` to keep only ports on
+a component boundary, and ``--ports-json`` to write the detected ports to
+``<name>.ports.json`` next to each GDS file.
 
 Usage:
     python scripts/load_gds_photonforge.py artifacts/pta_core.gds
-    python scripts/load_gds_photonforge.py artifacts/pta_chip.gds artifacts/lo_splitter.gds
+    python scripts/load_gds_photonforge.py artifacts/pta_chip.gds --leaves-only --boundary xy
+    python scripts/load_gds_photonforge.py artifacts/pta_core.gds --ports-json
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -28,16 +34,39 @@ import photonforge as pf  # noqa: E402
 from pta import pdk  # noqa: E402
 from pta.config import load_config  # noqa: E402
 
+BOUNDARY_CHOICES = ("xy", "x", "+x", "-x", "y", "+y", "-y")
 
-def print_ports(component) -> None:
+
+def port_entry(port) -> dict:
+    """Describe one detected port as JSON-safe data."""
+    center = port.center
+    if isinstance(center, complex):
+        x, y = center.real, center.imag
+    else:
+        x, y = float(center[0]), float(center[1])
+    spec = port.spec
+    return {
+        "center_um": [x, y],
+        "input_direction_deg": float(port.input_direction),
+        "spec": spec.description if isinstance(spec, pf.PortSpec) else str(spec),
+    }
+
+
+def detect_one(component, boundary: str | None) -> list[dict]:
     """Detect SiN ports on *component* and print them."""
-    ports = component.detect_ports([pdk.PORT_SPEC])
+    ports = component.detect_ports([pdk.PORT_SPEC], on_boundary=boundary)
     print(f"  {component.name}: {len(ports)} {pdk.PORT_SPEC} port(s) detected")
     for port in ports:
         print(f"    {port}")
+    return [port_entry(port) for port in ports]
 
 
-def load_one(path: Path) -> dict:
+def load_one(
+    path: Path,
+    leaves_only: bool = False,
+    boundary: str | None = None,
+    write_json: bool = False,
+) -> dict:
     """Load one GDS file with the PTA technology, detect ports, and return its components."""
     components = pf.load_layout(str(path))
     top_level = pf.find_top_level(*components.values())
@@ -48,13 +77,32 @@ def load_one(path: Path) -> dict:
     for component in top_level:
         print(f"  {component.name}: references={len(component.references)}")
 
-    print(f"ports ({pdk.PORT_SPEC} spec):")
-    for component in top_level:
-        print_ports(component)
     top_names = {c.name for c in top_level}
+    targets: list[tuple[object, str]] = []
+    if not leaves_only:
+        targets.extend((c, "top") for c in top_level)
     for component in leaves:
-        if component.name not in top_names:
-            print_ports(component)
+        if leaves_only or component.name not in top_names:
+            targets.append((component, "leaf"))
+
+    print(f"ports ({pdk.PORT_SPEC} spec):")
+    cells: dict[str, dict] = {}
+    for component, role in targets:
+        ports = detect_one(component, boundary)
+        cells[component.name] = {"role": role, "ports": ports}
+
+    if write_json:
+        out = path.with_suffix(".ports.json")
+        data = {
+            "file": str(path),
+            "port_spec": pdk.PORT_SPEC,
+            "port_width_um": float(pf.config.default_technology.ports[pdk.PORT_SPEC].width),
+            "leaves_only": leaves_only,
+            "boundary": boundary,
+            "cells": cells,
+        }
+        out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {out}")
     return components
 
 
@@ -62,6 +110,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("gds", nargs="+", type=Path, help="GDSII or OASIS file to load")
     parser.add_argument("--config", type=Path, default=None, help="config YAML (default: configs/pta.yaml)")
+    parser.add_argument(
+        "--leaves-only",
+        action="store_true",
+        help="detect ports only on leaf cells (cells with no sub-cells)",
+    )
+    parser.add_argument(
+        "--boundary",
+        choices=BOUNDARY_CHOICES,
+        default=None,
+        help="keep only ports on this component boundary (PhotonForge on_boundary)",
+    )
+    parser.add_argument(
+        "--ports-json",
+        action="store_true",
+        help="write detected ports to <name>.ports.json next to each GDS file",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -78,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     for path in args.gds:
-        load_one(path)
+        load_one(path, leaves_only=args.leaves_only, boundary=args.boundary, write_json=args.ports_json)
     return 0
 
 
