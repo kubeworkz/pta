@@ -139,7 +139,7 @@ class AcceleratorConfig:
     #: the same relative radius correction is applied to all three calibrated rings.
     ring_radius_offsets_nm: tuple[float, ...] = (
         33.77095686375853,
-        77.87269390895268,
+        80.6428528855907,
         122.01212780555082,
     )
 

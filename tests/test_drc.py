@@ -145,7 +145,7 @@ def test_mux_rings_keep_their_line_offsets_and_bus_gaps(tmp_path, cfg):
 
     _bus_x0, bus_y0, _bus_x1, _bus_y1 = box(bus[0])
     # Offsets from the EM mux plan, in nm; GDS writes on a 1 nm grid.
-    expected_offsets_nm = (34.0, 78.0, 122.0)
+    expected_offsets_nm = (34.0, 81.0, 122.0)
     for k, (ring, drop) in enumerate(zip(rings, drops)):
         ring_x0, ring_y0, ring_x1, ring_y1 = box(ring)
         drop_x0, _drop_y0, drop_x1, drop_y1 = box(drop)
