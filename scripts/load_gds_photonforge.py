@@ -9,7 +9,7 @@ leaf cell (a cell with no sub-cells).  It prints what it finds.  It does not add
 the ports to the components and does not change the GDS file.
 
 Use ``--leaves-only`` to skip top-level cells, ``--boundary`` to keep only ports on
-a component boundary, and ``--ports-json`` to write the detected ports to
+the SiN layer boundary, and ``--ports-json`` to write the detected ports to
 ``<name>.ports.json`` next to each GDS file.
 
 Usage:
@@ -35,6 +35,7 @@ from pta import pdk  # noqa: E402
 from pta.config import load_config  # noqa: E402
 
 BOUNDARY_CHOICES = ("xy", "x", "+x", "-x", "y", "+y", "-y")
+BOUNDARY_TOLERANCE_UM = 1e-3
 
 
 def port_entry(port) -> dict:
@@ -52,9 +53,40 @@ def port_entry(port) -> dict:
     }
 
 
-def detect_one(component, boundary: str | None) -> list[dict]:
+def _on_sin_boundary(port, bounds, boundary: str) -> bool:
+    """Whether a port centre sits on the requested SiN layer boundary."""
+    (x0, y0), (x1, y1) = bounds
+    x, y = float(port.center[0]), float(port.center[1])
+    tol = BOUNDARY_TOLERANCE_UM
+    on_x0 = abs(x - x0) <= tol
+    on_x1 = abs(x - x1) <= tol
+    on_y0 = abs(y - y0) <= tol
+    on_y1 = abs(y - y1) <= tol
+    if boundary == "xy":
+        return on_x0 or on_x1 or on_y0 or on_y1
+    if boundary == "x":
+        return on_x0 or on_x1
+    if boundary == "+x":
+        return on_x1
+    if boundary == "-x":
+        return on_x0
+    if boundary == "y":
+        return on_y0 or on_y1
+    if boundary == "+y":
+        return on_y1
+    if boundary == "-y":
+        return on_y0
+    return False
+
+
+def detect_one(component, cfg, boundary: str | None) -> list[dict]:
     """Detect SiN ports on *component* and print them."""
-    ports = component.detect_ports([pdk.PORT_SPEC], on_boundary=boundary)
+    ports = component.detect_ports([pdk.PORT_SPEC])
+    if boundary is not None:
+        # Use the SiN layer bounds: the TFLN slab and device marker can extend past
+        # the waveguide ports and make the whole-component boundary too wide.
+        bounds = component.bounds(include_ports=False, layers=[cfg.layer("sin_core")])
+        ports = [port for port in ports if _on_sin_boundary(port, bounds, boundary)]
     print(f"  {component.name}: {len(ports)} {pdk.PORT_SPEC} port(s) detected")
     for port in ports:
         print(f"    {port}")
@@ -63,6 +95,7 @@ def detect_one(component, boundary: str | None) -> list[dict]:
 
 def load_one(
     path: Path,
+    cfg,
     leaves_only: bool = False,
     boundary: str | None = None,
     write_json: bool = False,
@@ -88,7 +121,7 @@ def load_one(
     print(f"ports ({pdk.PORT_SPEC} spec):")
     cells: dict[str, dict] = {}
     for component, role in targets:
-        ports = detect_one(component, boundary)
+        ports = detect_one(component, cfg, boundary)
         cells[component.name] = {"role": role, "ports": ports}
 
     if write_json:
@@ -142,7 +175,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     for path in args.gds:
-        load_one(path, leaves_only=args.leaves_only, boundary=args.boundary, write_json=args.ports_json)
+        load_one(
+            path,
+            cfg,
+            leaves_only=args.leaves_only,
+            boundary=args.boundary,
+            write_json=args.ports_json,
+        )
     return 0
 
 
