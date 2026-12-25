@@ -97,7 +97,7 @@ as a `td.Simulation`.
 
 ### P2 — Block library · **done (analytic models)**
 TFLN MZM (1×2 MMI splitter, 5 mm push-pull arms, GSG electrodes, Vπ = 5 V), ring WDM mux
-(R = 12 µm, Q = 20 k, 5 nm grid), 180° hybrid (2×2 MMI + 90° section), 1×N MMI splitter,
+(R = 12 µm, Q = 263 from the r16 Meep fit, likely mesh-limited, not a final physical Q, 5 nm grid), 180° hybrid (2×2 MMI + 90° section), 1×N MMI splitter,
 Euler S-bend connector with heater trimmer.
 **Gate G2**: every block exposes ports at the documented pitch and returns an S-matrix on
 the comb grid.
