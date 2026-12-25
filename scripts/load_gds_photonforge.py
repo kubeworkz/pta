@@ -1,0 +1,86 @@
+"""Load a PTA GDSII file back into PhotonForge with the PTA technology.
+
+PhotonForge imports GDSII/OASIS locally with ``photonforge.load_layout``.  A GDS file
+carries no technology, so the PTA technology from :mod:`pta.pdk` must be installed
+before the load, or the layers map to PhotonForge's basic default.
+
+After the load, the script looks for SiN ports on the top-level cells and on every
+leaf cell (a cell with no sub-cells).  It prints what it finds.  It does not add
+the ports to the components and does not write or change the GDS file.
+
+Usage:
+    python scripts/load_gds_photonforge.py artifacts/pta_core.gds
+    python scripts/load_gds_photonforge.py artifacts/pta_chip.gds artifacts/lo_splitter.gds
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+import photonforge as pf  # noqa: E402
+
+from pta import pdk  # noqa: E402
+from pta.config import load_config  # noqa: E402
+
+
+def print_ports(component) -> None:
+    """Detect SiN ports on *component* and print them."""
+    ports = component.detect_ports([pdk.PORT_SPEC])
+    print(f"  {component.name}: {len(ports)} {pdk.PORT_SPEC} port(s) detected")
+    for port in ports:
+        print(f"    {port}")
+
+
+def load_one(path: Path) -> dict:
+    """Load one GDS file with the PTA technology, detect ports, and return its components."""
+    components = pf.load_layout(str(path))
+    top_level = pf.find_top_level(*components.values())
+    leaves = [c for c in components.values() if len(c.references) == 0]
+    print(f"file: {path}")
+    print(f"  cells ({len(components)}): {', '.join(sorted(components))}")
+    print(f"  top level: {', '.join(c.name for c in top_level)}")
+    for component in top_level:
+        print(f"  {component.name}: references={len(component.references)}")
+
+    print(f"ports ({pdk.PORT_SPEC} spec):")
+    for component in top_level:
+        print_ports(component)
+    top_names = {c.name for c in top_level}
+    for component in leaves:
+        if component.name not in top_names:
+            print_ports(component)
+    return components
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("gds", nargs="+", type=Path, help="GDSII or OASIS file to load")
+    parser.add_argument("--config", type=Path, default=None, help="config YAML (default: configs/pta.yaml)")
+    args = parser.parse_args(argv)
+
+    cfg = load_config(args.config)
+    tech = pdk.install(cfg)
+    print(
+        f"{pdk.PORT_SPEC} port spec: width={tech.ports[pdk.PORT_SPEC].width:.3f} um "
+        f"(core {cfg.wg_width:.3f} um + {pdk.PORT_MARGIN_UM:.1f} um margin each side)"
+    )
+
+    missing = [p for p in args.gds if not p.is_file()]
+    if missing:
+        for path in missing:
+            print(f"missing: {path}", file=sys.stderr)
+        return 1
+
+    for path in args.gds:
+        load_one(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
