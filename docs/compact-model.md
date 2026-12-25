@@ -514,6 +514,12 @@ limited by the mesh resolution at r16, not a final physical Q. Higher-resolution
 need about 64 GB of RAM, more than the 30 GiB server has, so 263 is a conservative
 model value for now.
 
+Two wide-band ring fits at r16 support that value. Ring 0, at the old setup radius
+12.029932 µm, fitted 1544.5071 nm with Q = 263.01 and -492.9 pm detuning from 1545 nm.
+Ring 1, at the old setup radius 12.074020 µm, fitted 1549.1496 nm with Q = 261.41 and
+-850.4 pm detuning from 1550 nm. The ring 1 Q agrees with the ring 0 Q (about 0.6 % apart).
+
+
 The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
 on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
 77.9 nm above, and ring 2 (1555 nm) is 122.0 nm above. The through bus and the drop
