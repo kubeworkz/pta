@@ -111,7 +111,7 @@ r16 Meep fit value; it is likely limited by the mesh resolution, not a final phy
 | Quantity | Value | Source |
 |---|---|---|
 | Mux channel FWHM | 5893.5 pm | λ/Q at Q = 263 |
-| Resonance shift | 10.6 pm/K = **0.137 linewidth/K** | `dn_eff_per_k` 1.5e-5, n_g 2.186 |
+| Resonance shift | 10.6 pm/K = **0.002 linewidth/K** | `dn_eff_per_k` 1.5e-5, n_g 2.186 |
 | Trim power to track temperature | **3.65 µW/K** per ring | `tuning_power_mw`, π per 2.5 mW |
 | Trim reach at the 2.5 mW budget | 7.29 nm ≈ **685 K** | same, `thermal.reach_k` |
 | Trim reach if the heater needs 10× the modelled power | **68.5 K** | `heater_mw_per_pi_design` 25 mW/π, `thermal.reach_k_derated` |

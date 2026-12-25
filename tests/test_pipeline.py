@@ -167,7 +167,8 @@ def test_layout_manifest(pipeline_result):
     manifest = json.loads(pipeline_result.artifacts["layout"].read_text())
     assert manifest["chip"] == "PTA_GOLDEN_BUILD"
     assert manifest["bounds_um"]["width"] > 1000.0
-    assert len(manifest["connections"]) == pipeline_result.cfg.N * pipeline_result.cfg.K + 2 * pipeline_result.cfg.N
+    # MZM->mux (N*K), mux->core (N), core->hybrid (N) and the LO edge route per lane (N).
+    assert len(manifest["connections"]) == pipeline_result.cfg.N * pipeline_result.cfg.K + 3 * pipeline_result.cfg.N
     # The surrogate core is not sign-off material, so its status follows the backend:
     # an analytic S-matrix is labelled analytic like every other block in this build.
     core = next(block for block in manifest["blocks"] if block["kind"] == "freeform_core")
@@ -175,6 +176,25 @@ def test_layout_manifest(pipeline_result):
     assert core["status"] == "analytic"
     assert manifest["model_status"]["freeform_core"] == "analytic"
     assert {block["status"] for block in manifest["blocks"]} == {"analytic"}
+
+
+def test_lo_ports_are_on_the_right_edge(pipeline_result):
+    """Each LO port is launched from the right edge through a declared route to the hybrid."""
+    cfg = pipeline_result.cfg
+    manifest = json.loads(pipeline_result.artifacts["layout"].read_text())
+    x_max = manifest["bounds_um"]["x_max"]
+    for i in range(cfg.N):
+        port = manifest["ports"][f"COMB_LO_IN_{i}"]
+        assert port["center"][0] == pytest.approx(x_max, abs=1e-6)
+        assert port["direction"] == pytest.approx(180.0)
+    lo_routes = [
+        connection
+        for connection in manifest["connections"]
+        if connection["name"].startswith("ROUTE_LO_")
+    ]
+    assert len(lo_routes) == cfg.N
+    for route in lo_routes:
+        assert route["to"].endswith(".LO_IN")
 
 
 def test_ingested_core_without_density_fails_before_the_layout(tmp_path, cfg):

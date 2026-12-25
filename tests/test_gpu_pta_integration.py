@@ -40,7 +40,7 @@ from conftest import (
     COMPACT_MODEL, DOCS, ROOT, backticked, doc_section, layout_manifest,
     module_source,
 )
-from pta import bundle, cli, cpo, drc, layout, metrics, throughput, variation, verify, weights
+from pta import bundle, cli, cpo, drc, em_import, layout, metrics, throughput, variation, verify, weights
 from pta.config import ARTIFACTS
 
 DOC = DOCS / "gpu-pta-integration.md"
@@ -630,12 +630,15 @@ def test_the_provenance_sentence_names_modules_that_exist():
 #: Every file §11's "This build has" column claims, with the code that writes it: an
 #: `ARTIFACTS` key for the pipeline's own output, or a module name for a file written
 #: somewhere the config does not index (`bundle` writes its manifest beside the archive).
+#: `em_import` writes `mux_smatrix.npz` on demand through `ARTIFACTS["mux_npz"]`; the build
+#: itself does not run it, so the file is held to the importer, not to the build's output.
 #: Declared rather than scraped so that dropping a name from the table fails here too — a
 #: regex over the section would happily accept a table with a row removed.
 _SUBMISSION_FILES = {
     "pta_chip.gds": ("artifacts", "chip_gds"),
     "pta_core.gds": ("artifacts", "core_gds"),
     "core_smatrix.npz": ("artifacts", "core_npz"),
+    "mux_smatrix.npz": ("em_import", "mux_npz"),
     "layout_manifest.json": ("artifacts", "layout"),
     "drc_core.json": ("artifacts", "drc_core"),
     "drc_chip.json": ("artifacts", "drc_chip"),
@@ -695,7 +698,7 @@ def test_the_artifacts_section_11_names_are_files_the_build_writes(small_cfg, pi
         "that lost its artifact needs the entry dropped in the same commit"
     )
 
-    sources = {"bundle": module_source(bundle)}
+    sources = {"bundle": module_source(bundle), "em_import": module_source(em_import)}
     for name, (written_by, key) in _SUBMISSION_FILES.items():
         if written_by == "artifacts":
             assert ARTIFACTS[key] == name, (
@@ -709,6 +712,11 @@ def test_the_artifacts_section_11_names_are_files_the_build_writes(small_cfg, pi
         else:
             assert f'"{key}"' in sources[written_by], (
                 f"§11 says the build has `{name}`; `{written_by}` no longer writes that name"
+            )
+        if written_by == "em_import":
+            assert ARTIFACTS[key] == name, (
+                f"§11 says `em_import` writes `{name}`; `ARTIFACTS[{key!r}]` is "
+                f"{ARTIFACTS[key]!r}"
             )
 
     # The row says the manifest indexes the files with sizes and sha256, which is the whole
@@ -1321,6 +1329,7 @@ def _printed_payloads(cfg) -> dict[str, dict]:
     return {
         "pta metrics": metrics.evaluate(cfg, variation=False),
         "pta cpo": cpo.build(cfg),
+        "pta throughput": throughput.report(throughput.load_card(), cfg),
     }
 
 
@@ -1329,12 +1338,13 @@ def _payload_names(node: object, out: set[str]) -> None:
 
     ``headroom`` is cited bare while it lives inside ``thermal``, so a bare name is looked for
     at any depth rather than only at the top level. A ``parameter`` value is a TBD row's name
-    (``host_light_source``), which the writeup cites the same way.
+    (``host_light_source``), and a ``name`` value is an option's or target's name
+    (``lightmatter_target``), which the writeup cites the same way.
     """
     if isinstance(node, dict):
         for key, value in node.items():
             out.add(key)
-            if key == "parameter" and isinstance(value, str):
+            if key in ("parameter", "name") and isinstance(value, str):
                 out.add(value)
             _payload_names(value, out)
     elif isinstance(node, list):
@@ -1365,6 +1375,22 @@ def _model_names(cfg) -> set[str]:
     return names
 
 
+#: Reports the writeup cites as supporting inputs that a script writes rather than the build:
+#: the guard holds each name to the script that produces it.
+_SCRIPT_REPORTS = {
+    "mux_resonance_fit.json": "fit_mux_resonances.py",
+}
+
+
+def _script_writes(name: str) -> bool:
+    """Whether a script under `scripts/` writes the file the writeup cites."""
+    script = _SCRIPT_REPORTS.get(name)
+    if script is None:
+        return False
+    path = ROOT / "scripts" / script
+    return path.is_file() and name in path.read_text(encoding="utf-8")
+
+
 def _is_tree_file(name: str) -> bool:
     """Whether the writeup is naming a file: an artifact the pipeline writes, or one in the tree.
 
@@ -1390,7 +1416,7 @@ def _unresolved(payload: dict, path: str) -> str | None:
 
 def _unresolved_name(name: str, known: set[str], payloads: dict[str, dict]) -> str | None:
     """``None`` if the writeup's name still exists in the tree, else what was looked for."""
-    if _is_tree_file(name):
+    if _is_tree_file(name) or _script_writes(name):
         return None
     if "." in name:
         head, attribute = name.split(".", 1)

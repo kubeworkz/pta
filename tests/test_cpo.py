@@ -235,7 +235,7 @@ def test_the_section_2_2_thermal_figures_are_the_ones_the_model_computes(cfg):
         f"{thermal['operating_temperature_c']:.1f} °C"
     )
     assert _doc_row(section, "Shift of a mux resonance") == (
-        f"{thermal['shift_pm_per_k']:.1f} pm/K = {thermal['linewidths_per_k']:.2f} linewidth/K"
+        f"{thermal['shift_pm_per_k']:.1f} pm/K = {thermal['linewidths_per_k']:.3f} linewidth/K"
     )
     assert _doc_row(section, "Trim power to hold a ring") == f"{thermal['mw_per_nm']:.3f} mW/nm"
     assert _doc_row(section, "Trim budget per ring") == f"{thermal['budget_mw']:.1f} mW"

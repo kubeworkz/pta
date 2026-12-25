@@ -596,7 +596,28 @@ def build_chip(
             lane=i,
         )
 
-        top.add_port(hybrid_ref["LO_IN"], port_name=f"COMB_LO_IN_{i}")
+        # The hybrid's LO_IN faces +x on its left face, 140 um inboard of the right edge.
+        # The LO edge route brings the port out to the right edge: it leaves the edge below
+        # the hybrid, hairpins under it and enters LO_IN from the left. That puts the LO
+        # launch on the same edge as the PD outputs, where an edge fibre array can reach it.
+        lo_x = hybrid_x - blocks.HYBRID_HALF_LENGTH
+        lo_y = lane_y - 0.5 * blocks.HYBRID_PORT_PITCH
+        edge_x = hybrid_x + blocks.HYBRID_HALF_LENGTH
+        edge_y = lo_y - blocks.LO_ROUTE_DROP_UM
+        lo_route = blocks.lo_edge_route(cfg, f"ROUTE_LO_L{i}", freqs_hz)
+        lo_ref = top.add_reference(lo_route).translate((edge_x, edge_y))
+        top.add_port(lo_ref["EDGE"], port_name=f"COMB_LO_IN_{i}")
+        result.connections.append(
+            {
+                "name": f"ROUTE_LO_L{i}",
+                "from": f"{lo_route.name}.EDGE",
+                "to": f"{hybrid.name}.LO_IN",
+                "source_um": [edge_x, edge_y],
+                "target_um": [lo_x, lo_y],
+                "dx_um": lo_x - edge_x,
+                "dy_um": lo_y - edge_y,
+            }
+        )
         top.add_port(hybrid_ref["PD_POS"], port_name=f"PD_POS_{i}")
         top.add_port(hybrid_ref["PD_NEG"], port_name=f"PD_NEG_{i}")
 

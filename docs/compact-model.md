@@ -55,7 +55,7 @@ SiN core 0.300 µm thick, 0.050 µm gap to the 0.300 µm bonded TFLN slab. Ampli
 | Port name | Count | Block port | Reference plane (µm, chip frame) | Direction | Domain |
 |---|---|---|---|---|---|
 | `COMB_SIG_IN_{i}_{k}` | `N·K = 12` | `MZM_L{i}_C{k}.OPT_IN` | `(0, lane_y − (k − (K−1)/2)·127)` | 0 | optical in |
-| `COMB_LO_IN_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.LO_IN` | `(hybrid_x − 70, lane_y − 6)` | 0 | optical in |
+| `COMB_LO_IN_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.LO_IN` | `(hybrid_x + 70, lane_y − 6 − 80)` | 180 | optical in |
 | `PD_POS_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.PD_POS` | `(hybrid_x + 70, lane_y + 6)` | 180 | optical out |
 | `PD_NEG_{i}` | `N = 4` | `HOMODYNE_HYBRID_L{i}.PD_NEG` | `(hybrid_x + 70, lane_y − 6)` | 180 | optical out |
 
@@ -64,10 +64,16 @@ with `i = 0..N−1` (lane, i.e. matrix row/column index), `k = 0..K−1` (comb l
 in the checked-in golden build (read `layout_manifest.json → floorplan_um`; `hybrid_x` is
 computed from lengths, not fixed).
 
+`COMB_LO_IN_{i}` is the right die edge, not the hybrid's inboard port: `ROUTE_LO_L{i}` is an
+edge route that leaves the edge 80 µm below the hybrid, hairpins under it and enters the
+hybrid's `LO_IN` from the left, so an edge fibre array can launch the LO comb. The mode stays
+in the SiN strip and the route has the same loss and phase model as every other route.
+
 Checked against `artifacts/layout_manifest.json` of the golden build: `P = 24`, all 24 names as
-above, `COMB_SIG_IN_0_0` at `(0, −819.5)`, `COMB_LO_IN_0` at `(11 679.0, −952.5)`,
+above, `COMB_SIG_IN_0_0` at `(0, −819.5)`, `COMB_LO_IN_0` at `(11 819.0, −1032.5)`,
 `PD_POS_0` at `(11 819.0, −940.5)`, `PD_NEG_0` at `(11 819.0, −952.5)`, 21 blocks
-(12 MZM, 4 mux, 4 hybrids, 1 core), 20 routes in `connections`.
+(12 MZM, 4 mux, 4 hybrids, 1 core), 24 routes in `connections` (12 MZM to mux, 4 mux to
+core, 4 core to hybrid, 4 LO edge routes).
 
 Modulator rows descend with `k` inside a lane (`mzm_y = lane_y − (k − (K−1)/2)·127`), because
 the mux drops descend with `k`. A model that assumes ascending rows will invert the channel
@@ -314,7 +320,7 @@ The mux rings, not the modulator, are what heat moves, and the file prices that 
 | Quantity | Value | Where |
 |---|---|---|
 | Optics operating point | 65.0 °C | `optics_temperature_c` |
-| Shift of a mux resonance | 10.6 pm/K = 0.14 linewidth/K | `dn_eff_per_k` and `n_g` |
+| Shift of a mux resonance | 10.6 pm/K = 0.002 linewidth/K | `dn_eff_per_k` and `n_g` |
 | Trim power to hold a ring | 0.343 mW/nm | `tuning_power_mw` at π per 2.5 mW |
 | Trim budget per ring | 2.5 mW | `trim_budget_mw` |
 | Reach at that budget | 685 K | the rows above |
@@ -452,7 +458,7 @@ Golden-build values from `configs/pta.yaml`. `N = 4`, `K = 3`, comb `1545 / 1550
 | heater | 2.4 µm wide TiN over 80 % of the 60 µm lead-in | µm |
 | evaluation point | heater at nominal power, no phase target of its own | — |
 
-Transfer: `10^(−0.30·L·1e-4/10) · exp(+j2π·n_eff·L/λ)`; 20 routes, none crossing.
+Transfer: `10^(−0.30·L·1e-4/10) · exp(+j2π·n_eff·L/λ)`; 24 routes, none crossing.
 
 **Known inconsistency, deliberately not hidden:** the phase model uses `n_eff = 2.0955`,
 while the Tidy3D straight-guide fit gives a *group* index of `n_g = 2.186`. Those are
