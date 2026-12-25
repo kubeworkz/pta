@@ -509,6 +509,11 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | drop port pitch | 40.0 | µm |
 | heater | 16.8 × 2.4 µm TiN per ring | µm |
 
+`ring_q` = 263 comes from the r16 (16 px/um) ring 0 wide-band Meep fit. It is likely
+limited by the mesh resolution at r16, not a final physical Q. Higher-resolution checks
+need about 64 GB of RAM, more than the 30 GiB server has, so 263 is a conservative
+model value for now.
+
 The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
 on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
 77.9 nm above, and ring 2 (1555 nm) is 122.0 nm above. The through bus and the drop
@@ -864,6 +869,10 @@ means anything is the linewidth. A ring at `Q = 263` at 1550 nm has a **5893.5 p
 so a 5 nm comb step is **0.85 linewidths**: the channels nearly touch, and the ring cannot
 separate them. A quarter of a linewidth, 1473 pm, is where a Lorentzian drop has lost about
 1 dB (3 dB is at half a linewidth), and that is the window this section calls "on the line".
+Note: `Q = 263` is the r16 Meep fit value. It is likely limited by the mesh resolution,
+not a final physical Q. A higher Q would make the line narrower and the variation
+yields better; these numbers stay conservative until a finer mesh check is done.
+
 Read every number below as a count of those 5893.5 pm and it survives a change of process.
 
 | Change | Resonance shift, `dλ = λ·Δn_eff/n_g` | Linewidths |

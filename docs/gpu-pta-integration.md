@@ -105,7 +105,8 @@ path electrical until there is a reason to rebuild the input encoder.
 ## 4. Can the PTA sit on top of a hot GPU?
 
 The channel that cares is the **mux ring**, not the modulator: TFLN's Pockels effect is not
-thermally sensitive, but a SiN ring at Q = 263 has a 5893.5 pm channel.
+thermally sensitive, but a SiN ring at Q = 263 has a 5893.5 pm channel. Q = 263 is the
+r16 Meep fit value; it is likely limited by the mesh resolution, not a final physical Q.
 
 | Quantity | Value | Source |
 |---|---|---|

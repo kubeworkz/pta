@@ -64,7 +64,10 @@ ring_radius_um: 12.0        # microring radius (FSR 14.6 nm by lambda^2/(n_g*2*p
 # Ring radius offsets from 12.0 um, from the ring 0 wide-band Meep fit: fitted 1544.507 nm
 # at 12.029932 um, so all calibrated radii get the same +0.031913 % correction.
 ring_radius_offsets_nm: [33.77095686375853, 77.87269390895268, 122.01212780555082]
-ring_q: 263.0               # loaded Q from the ring 0 wide-band Meep fit (was 20000)
+# Loaded Q from the r16 (16 px/um) ring 0 wide-band Meep fit (was 20000). The
+# fitted Q is likely limited by the mesh resolution at r16; treat 263 as a
+# conservative model value, not a final physical Q.
+ring_q: 263.0
 
 # --- Co-packaged optical link (CPO) ------------------------------------------
 # One-way loss of each segment of the in-package path from the host GPU's optical chiplet
