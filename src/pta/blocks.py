@@ -197,6 +197,37 @@ def port_joins(
     return True
 
 
+def _trim_near_stubs(
+    cfg: AcceleratorConfig,
+    islands: list[gdstk.Polygon],
+    stubs: list[gdstk.Polygon],
+) -> list[gdstk.Polygon]:
+    """Keep non-joining islands at least the freeform gap rule away from the stubs.
+
+    The stubs are added after the density cleaning, so an island can sit closer than
+    ``drc_freeform_um`` to a stub without overlapping it. Islands that join a stub are
+    left alone; every other island is trimmed by the keepout offset so the gap rule
+    still holds after the stub is drawn.
+    """
+    if not stubs:
+        return islands
+    radius = cfg.drc_freeform_um + cfg.dl_opt
+    keepout = gdstk.offset(
+        stubs, radius, join="round", tolerance=1e-4, precision=1e-3, use_union=False
+    )
+    result: list[gdstk.Polygon] = []
+    for island in islands:
+        if any(gdstk.boolean([island], [stub], "and", precision=1e-3) for stub in stubs):
+            result.append(island)
+            continue
+        result.extend(
+            piece
+            for piece in (gdstk.boolean([island], keepout, "not", precision=1e-3) or [])
+            if piece.area() > 1e-6
+        )
+    return result
+
+
 def freeform_core(
     cfg: AcceleratorConfig,
     core,
@@ -216,8 +247,6 @@ def freeform_core(
     """
     comp = pf.Component("FREEFORM_CORE", technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
-    for points in polygons:
-        comp.add(layer, pf.Polygon(points))
 
     # The stub must reach into the design region until it shares real area with an island.
     # A fixed 0.3 um overlap left four of the eight ports floating: the pattern has a void
@@ -229,22 +258,31 @@ def freeform_core(
         raise ValueError("the freeform core has no pattern polygons")
     landings: dict[str, float] = {}
     limit = stub_landing_limit(cfg, core)
+    placed: list[tuple[gdstk.Polygon, float, float, str]] = []
     for i in range(cfg.N):
         y = cfg.port_y(i)
-        for sign, port_name, angle in ((-1.0, f"IN_{i}", 0.0), (1.0, f"OUT_{i}", 180.0)):
+        for sign, port_name in ((-1.0, f"IN_{i}"), (1.0, f"OUT_{i}")):
             stub, depth = _stub_landing(cfg, islands, y, sign, port_name, limit)
             landings[port_name] = depth
-            (x0, _), (x1, _) = stub.bounding_box()
-            comp.add(
-                layer,
-                pf.Rectangle(
-                    center=(0.5 * (x0 + x1), y), size=(x1 - x0, cfg.wg_width)
-                ),
-            )
-            comp.add_port(
-                pdk.port(cfg, (sign * (cfg.design_lx / 2 + cfg.stub_len), y), angle),
-                port_name=port_name,
-            )
+            placed.append((stub, y, sign, port_name))
+
+    stubs = [stub for stub, _, _, _ in placed]
+    trimmed = _trim_near_stubs(cfg, islands, stubs)
+    for island in trimmed:
+        comp.add(layer, pf.Polygon(island.points))
+    for stub, y, sign, port_name in placed:
+        (x0, _), (x1, _) = stub.bounding_box()
+        comp.add(
+            layer,
+            pf.Rectangle(
+                center=(0.5 * (x0 + x1), y), size=(x1 - x0, cfg.wg_width)
+            ),
+        )
+        angle = 0.0 if sign < 0 else 180.0
+        comp.add_port(
+            pdk.port(cfg, (sign * (cfg.design_lx / 2 + cfg.stub_len), y), angle),
+            port_name=port_name,
+        )
 
     comp.add(
         cfg.layer("tfln_slab"),

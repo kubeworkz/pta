@@ -60,6 +60,30 @@ def test_core_stub_must_find_an_island(cfg):
         blocks._stub_landing(cfg, [far], y, -1.0, "IN_2", cfg.stub_landing_max_um)
 
 
+def test_stub_neighbor_is_trimmed_to_the_gap_rule(cfg):
+    """An island that does not join the stub is cut back to the freeform gap rule."""
+    y = cfg.port_y(1)
+    half = 0.5 * cfg.wg_width
+    stub = gdstk.rectangle((-10.5, y - half), (-8.8, y + half))
+    joined = gdstk.rectangle((-9.0, y - 0.18), (-7.0, y + 1.0))
+    neighbor = gdstk.rectangle((-8.95, y - 2.46), (-4.84, y - 0.46))
+    assert (y - half) - neighbor.bounding_box()[1][1] == pytest.approx(0.06, abs=1e-9)
+
+    radius = cfg.drc_freeform_um + cfg.dl_opt
+    keepout = gdstk.offset(
+        [stub], radius, join="round", tolerance=1e-4, precision=1e-3
+    )
+    assert gdstk.boolean([neighbor], keepout, "and", precision=1e-3)
+
+    trimmed = blocks._trim_near_stubs(cfg, [joined, neighbor], [stub])
+    assert any(piece.area() == pytest.approx(joined.area()) for piece in trimmed)
+    for piece in trimmed:
+        if piece.area() == pytest.approx(joined.area()):
+            continue
+        assert piece.area() < neighbor.area()
+        assert not gdstk.boolean([piece], keepout, "and", precision=1e-3)
+
+
 def test_ingested_core_uses_a_tight_stub_limit(cfg):
     """A real core cannot hide a multi-micron lead behind the surrogate allowance."""
     assert blocks.stub_landing_limit(cfg, build_core(cfg)) == cfg.stub_landing_max_um
