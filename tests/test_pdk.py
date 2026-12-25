@@ -15,7 +15,7 @@ import photonforge as pf
 import pytest
 import tidy3d as td
 
-from pta import blocks, pdk
+from pta import blocks, layout, pdk
 
 FOREIGN = "NOT_THE_PTA_TECHNOLOGY"
 
@@ -68,6 +68,19 @@ def test_installed_block_builds(cfg):
     route = blocks.s_connector(cfg, "ROUTE_TEST", 100.0, 0.0, cfg.freqs_hz)
     assert route.technology.name == tech.name
     assert set(route.ports) == {"A", "B"}
+
+
+def test_manifest_bounds_exclude_the_port_cross_section(cfg):
+    """Block bounds in the manifest follow the drawn shapes, not the port window."""
+    pdk.install(cfg)
+    route = blocks.s_connector(cfg, "ROUTE_BOUNDS", 100.0, 0.0, cfg.freqs_hz)
+    port_half = 0.5 * route.ports["A"].spec.width
+    # The heater is 2.4 um tall; the port window reaches further than that.
+    assert port_half > 1.2
+    assert route.bounds()[0][1] == pytest.approx(-port_half)
+
+    bounds = layout._describe(route, "route", "route", "analytic")["bounds_um"]
+    assert bounds == pytest.approx([0.0, -1.2, 100.0, 1.2], abs=1e-6)
 
 
 def test_a_steep_connector_stays_inside_its_two_ports(cfg):
