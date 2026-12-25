@@ -120,7 +120,9 @@ class LayoutResult:
 
 
 def _bounds_of(component: pf.Component) -> tuple[float, float, float, float]:
-    values = np.asarray(component.bounds(), dtype=float).reshape(-1)
+    # The drawn geometry only: the port cross-section window is larger than the core and
+    # must not stretch the manifest bounds past what the GDS cell contains.
+    values = np.asarray(component.bounds(include_ports=False), dtype=float).reshape(-1)
     if values.size != 4:
         raise ValueError(f"unexpected bounds shape from PhotonForge: {values}")
     return tuple(float(value) for value in values)  # type: ignore[return-value]
