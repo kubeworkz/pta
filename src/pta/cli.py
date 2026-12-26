@@ -568,6 +568,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with bounds and optical ports (default: layout_manifest.json)",
     )
+    larger_parser = subparsers.add_parser(
+        "larger-accelerator",
+        help="plan the larger accelerator: HBM-class memory, on-chip LO, tighter thermal",
+        parents=[common],
+    )
+    larger_parser.add_argument(
+        "--card",
+        default=None,
+        help="larger accelerator card (default: configs/larger_accelerator.yaml)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -794,8 +804,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "pdk", "em_blocks", "em_plan",
                                              "scaling", "module_card", "laser_tile",
                                              "laser_package_gds", "laser_package_svg",
-                                             "laser_package", "verify", "metrics",
-                                             "t3d_design")]
+                                             "laser_package", "larger_accelerator",
+                                             "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
             # The export re-reads chip_smatrix.npz, so bundling it solves nothing; do it here
@@ -1176,6 +1186,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         for check in package.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<12} {check['detail']}")
+        return 0
+
+    if args.command == "larger-accelerator":
+        from . import larger_accelerator as larger_module
+
+        try:
+            planned = larger_module.run(cfg, card_path=args.card)
+        except larger_module.LargerAcceleratorError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {planned.report_path}")
+        print("")
+        print(f"  {larger_module.summarize(planned.report)}")
+        for check in planned.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<15} {check['detail']}")
         return 0
 
     if args.command == "submission":

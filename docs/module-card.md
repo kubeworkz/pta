@@ -252,8 +252,11 @@ failing check named.
 * An in-package laser tile and fibre feedthrough (stage 3 / CPO; plan and local package
   drawing in [`docs/laser-tile.md`](laser-tile.md), link budget in `pta cpo` and
   [`docs/compact-model.md`](compact-model.md) §2.2).
-* A larger accelerator, HBM-class memory interface or multi-chip scale-out (see
-  [`docs/gpu-pta-integration.md`](gpu-pta-integration.md) and `pta throughput`).
+* A larger accelerator with HBM-class memory, on-chip LO distribution and tighter
+  thermal control (plan in [`docs/larger-accelerator.md`](larger-accelerator.md); scale
+  bounds in [`docs/gpu-pta-integration.md`](gpu-pta-integration.md) and `pta throughput`).
+* Multi-chip scale-out (see [`docs/gpu-pta-integration.md`](gpu-pta-integration.md) and
+  `pta throughput`).
 * Foundry DRC/LVS sign-off, production packaging and test of a fabricated board.
 * Measured selection of real driver, TIA, converter, clock, MCU, DRAM or host-link parts.
 

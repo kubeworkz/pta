@@ -25,6 +25,7 @@ from . import (
     io,
     laser_package as laser_package_module,
     laser_tile as laser_tile_module,
+    larger_accelerator as larger_accelerator_module,
     layout,
     metrics,
     module_card as module_card_module,
@@ -499,6 +500,12 @@ def run_pipeline(
     artifacts["laser_package_gds"] = package.gds_path
     artifacts["laser_package_svg"] = package.svg_path
     artifacts["laser_package"] = package.report_path
+
+    # -- 6f. larger accelerator plan -----------------------------------------
+    # Plans the next scale (16 lanes, 8 lines, 40 GBd) with an HBM-class memory
+    # interface, on-chip LO distribution and tighter thermal control.
+    larger_plan = larger_accelerator_module.run(cfg)
+    artifacts["larger_accelerator"] = larger_plan.report_path
 
     # -- 7. Tidy3D hand-off ------------------------------------------------
     artifacts["t3d_design"] = t3d.write_design_spec(cfg, core.weights, cfg.path("t3d_design"))

@@ -1,0 +1,94 @@
+# Larger accelerator plan card: the next scale after the golden build.
+#
+# The golden build (`configs/pta.yaml`) is 4 lanes, 3 comb lines and 25 GBd. This card
+# plans the first larger step: 16 lanes, 8 comb lines and 40 GBd, matching the
+# `lanes_16_baud_40` option in configs/throughput_options.yaml. Everything here is a local
+# planning choice, not a vendor part or a measurement:
+#   - `scale` selects the larger build; metrics, die envelope and die count are computed
+#     by the models, not carried in this card;
+#   - `memory` lists local interface options. The stage-2 LPDDR5X-class local DRAM
+#     (640 GB/s shared) is the baseline; an HBM3-class option and a faster HBM4-class
+#     option are local placeholders with their bandwidth, capacity and power marked as
+#     assumptions. The report checks the selected option against the raw converter
+#     streams from the stage-2 converter rules;
+#   - `lo_distribution` chooses one on-chip 1xN MMI star splitter fed by one LO feedthrough
+#     fibre, with the splitter column facing the hybrid ports. The split loss is read from
+#     `smodels.lo_splitter_model`, not repeated here;
+#   - `thermal_control` sets a tighter operating point than the base 65 C target, a local
+#     control tolerance, a local minimum headroom to the stage-3 feedthrough face limit, and
+#     a local cooling capacity placeholder. The thermal model is still absent;
+#   - `architecture` lists the blocks the PTA actually uses and the GPU-only blocks it
+#     must not copy (tensor/shader cores, caches, rasterizer, display/media and ray tracing).
+#     The report fails if a required PTA function is missing or a GPU-only block is added.
+version: 1
+name: PTA larger accelerator plan
+status: local
+source: >-
+  local placeholder: larger-scale selection, HBM-class memory options, on-chip LO
+  splitter choice, thermal targets and block list are our planning assumptions, not vendor
+  parts or measurements
+
+scale:
+  lanes: 16
+  lines: 8
+  baud_ghz: 40.0
+
+memory:
+  selected: hbm4_class
+  options:
+    - name: local_dram
+      where: LPDDR5X-class local DRAM (stage-2 baseline)
+      bandwidth_gb_s: 640.0
+      capacity_gb: 4.0
+      power_w: 1.0
+    - name: hbm3_class
+      where: HBM3-class shared memory interface
+      bandwidth_gb_s: 3350.0
+      capacity_gb: 16.0
+      power_w: 4.0
+    - name: hbm4_class
+      where: HBM4-class shared memory interface
+      bandwidth_gb_s: 16000.0
+      capacity_gb: 64.0
+      power_w: 8.0
+
+lo_distribution:
+  topology: on_chip_mmi_star
+  input_fibres: 1
+  placement: hybrid_column_faces_splitter
+
+thermal_control:
+  optics_target_c: 50.0
+  control_tolerance_k: 1.0
+  max_tolerance_k: 1.0
+  min_headroom_k: 20.0
+  zones: per_lane
+  cooling_capacity_w: 60.0
+
+architecture:
+  required_blocks:
+    - photonic_core
+    - mzm_bank
+    - ring_mux_bank
+    - homodyne_hybrids
+    - photodiodes
+    - lane_heaters
+    - dac_array
+    - adc_array
+    - driver_amplifiers
+    - tia_receivers
+    - clock
+    - control_mcu
+    - host_link
+    - memory_interface
+    - on_chip_lo_splitter
+    - thermal_control_loop
+  excluded_gpu_blocks:
+    - tensor_core
+    - shader_core
+    - l1_cache
+    - l2_cache
+    - rasterizer
+    - display_engine
+    - video_codec
+    - ray_tracing_unit

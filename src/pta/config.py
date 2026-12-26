@@ -43,6 +43,7 @@ ARTIFACTS = {
     "laser_package_gds": "pta_laser_package.gds",
     "laser_package_svg": "pta_laser_package.svg",
     "laser_package": "laser_package_report.json",
+    "larger_accelerator": "larger_accelerator_report.json",
     "metrics_pareto": "metrics_pareto.json",
     "drc_core": "drc_core.json",
     "drc_chip": "drc_chip.json",

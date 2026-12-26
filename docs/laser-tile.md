@@ -212,8 +212,11 @@ bad layout card, a missing manifest port or a broken drawing fails with the chec
   ([`docs/module-card.md`](module-card.md)).
 * A host-side optical transmitter or optical data modulation: the electrical operand path
   is unchanged and only CW light crosses the package path.
-* HBM-class memory, a wider accelerator or multi-chip scale-out (see
-  [`docs/gpu-pta-integration.md`](gpu-pta-integration.md) and `pta throughput`).
+* HBM-class memory, a wider accelerator, on-chip LO distribution and tighter thermal
+  control (plan in [`docs/larger-accelerator.md`](larger-accelerator.md)); this page
+  covers the golden build only.
+* Multi-chip scale-out (see [`docs/gpu-pta-integration.md`](gpu-pta-integration.md) and
+  `pta throughput`).
 * Foundry DRC/LVS sign-off, package qualification and measured selection of real laser,
   fibre, ferrule or feedthrough parts.
 
