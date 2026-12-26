@@ -1,0 +1,63 @@
+# Stage-2 module/card card: the electrical and memory side around the photonic chip.
+#
+# Stage 1 (`docs/bench-system.md`) uses bench instruments on the 80 pads. Stage 2 moves
+# those functions onto a module or card: custom driver and TIA chips, DACs and ADCs, a
+# clock, a control MCU, a host link and memory. No board, ASIC or module exists yet, so
+# this is a plan card and every number it carries is a local placeholder, not a vendor
+# part or a measurement.
+#
+# `pta module-card` reads this card and the build configuration and computes the channel
+# counts, swings, power, raw stream rates and memory fit. The card carries only choices
+# and assumptions:
+#   - chips are partitioned into channels per chip, so the report can count packages;
+#   - converter widths (8 bits each) are the local baseline; the ADC must still clear
+#     the link model's ENOB floor;
+#   - `adc_architecture: per_line` gives one ADC per (lane, line), matching the model's
+#     `N*K` electrical channels; `per_pair` gives one per balanced pair;
+#   - the clock's 0.1 UI skew limit is the bench acceptance target;
+#   - the host link is PCIe Gen5 x16 at 63 GB/s per direction, and the local DRAM option
+#     is 640 GB/s shared with 4 GB capacity. The golden build's raw sample streams are
+#     300 GB/s in and 300 GB/s out at 8 bits, so host DRAM over that link cannot carry
+#     them directly; `memory: local_dram` selects the local buffer, while the host link
+#     carries control, weights and buffered transfers.
+#
+# A vendor part or a measured link replaces the link block and nothing else changes.
+version: 1
+name: PTA stage-2 module/card
+status: local
+source: >-
+  local placeholder: chip partition, 8-bit converters, clock skew, memory choice and the
+  host-link and local-DRAM bandwidths are our planning assumptions, not vendor parts or
+  measurements
+
+driver:
+  # 12 MZM drive pairs on the golden build, six differential channels per chip.
+  channels_per_chip: 6
+
+receiver:
+  # 4 balanced detector pairs on the golden build, four pairs per TIA chip.
+  channels_per_chip: 4
+
+converters:
+  dac_bits: 8
+  adc_bits: 8
+  dac_channels_per_chip: 4
+  adc_channels_per_chip: 4
+  adc_architecture: per_line
+
+control:
+  # 36 heater channels on the golden build, twelve current-source channels per chip.
+  heater_channels_per_chip: 12
+  bus: SPI
+
+clock:
+  distribution: shared
+  skew_ui: 0.1
+
+link:
+  host: PCIe Gen5 x16
+  host_gb_s_per_direction: 63.0
+  local_dram: LPDDR5X-class local DRAM
+  local_dram_gb_s: 640.0
+  local_dram_capacity_gb: 4.0
+  memory: local_dram

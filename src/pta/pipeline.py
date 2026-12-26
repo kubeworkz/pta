@@ -25,6 +25,7 @@ from . import (
     io,
     layout,
     metrics,
+    module_card as module_card_module,
     pdk,
     polygons,
     smodels,
@@ -471,6 +472,15 @@ def run_pipeline(
     # baseline row is this build and not a copy of it.
     scale = throughput_module.run(cfg, metrics=system)
     artifacts["scaling"] = scale.report_path
+
+    # -- 6c. stage-2 module/card plan --------------------------------------
+    # Not a board: this counts the driver, TIA, converter, clock and heater channels,
+    # checks the pad count against the manifest just written and compares host memory
+    # with local DRAM. The card holds the assumptions; the report is tied to the model.
+    module_plan = module_card_module.run(
+        cfg, manifest_path=artifacts["layout"], metrics=system
+    )
+    artifacts["module_card"] = module_plan.report_path
 
     # -- 7. Tidy3D hand-off ------------------------------------------------
     artifacts["t3d_design"] = t3d.write_design_spec(cfg, core.weights, cfg.path("t3d_design"))

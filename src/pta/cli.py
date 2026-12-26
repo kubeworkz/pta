@@ -518,6 +518,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest the baseline die is held to (default: layout_manifest.json)",
     )
+    module_parser = subparsers.add_parser(
+        "module-card",
+        help="plan the stage-2 module/card electronics and memory, and check them",
+        parents=[common],
+    )
+    module_parser.add_argument(
+        "--card",
+        default=None,
+        help="module/card card (default: configs/module_card.yaml at the repository root)",
+    )
+    module_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the drawn terminals (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -742,7 +757,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "frame_gds", "frame", "test_gds", "test_structures",
                                              "bench_gds", "bench_svg", "bench_carrier",
                                              "pdk", "em_blocks", "em_plan",
-                                             "scaling",
+                                             "scaling", "module_card",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -1064,6 +1079,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             mark = "ok  " if check["passes"] else "FAIL"
             # 10 is the widest check name ('floorplan'): a narrower field pushes that row's
             # detail right and breaks the column the others line up on.
+            print(f"    {mark} {check['check']:<10} {check['detail']}")
+        return 0
+
+    if args.command == "module-card":
+        from . import module_card as module_card_module
+
+        try:
+            planned = module_card_module.run(
+                cfg, card_path=args.card, manifest_path=args.manifest
+            )
+        except module_card_module.ModuleCardError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {planned.report_path}")
+        print("")
+        print(f"  {module_card_module.summarize(planned.report)}")
+        for check in planned.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<10} {check['detail']}")
         return 0
 

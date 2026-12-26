@@ -252,7 +252,8 @@ each result with the temperature, bias and fibre alignment it was taken at.
 
 ## 8. Not in stage 1
 
-* Custom driver and TIA ASICs (stage 2).
+* Custom driver and TIA ASICs (stage 2; module/card plan in
+  [`docs/module-card.md`](module-card.md)).
 * An in-package laser tile and fibre feedthrough (stage 3 / CPO).
 * Foundry DRC/LVS sign-off and packaging.
 

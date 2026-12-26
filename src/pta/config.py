@@ -56,6 +56,7 @@ ARTIFACTS = {
     "bench_gds": "pta_bench_carrier.gds",
     "bench_svg": "pta_bench_carrier.svg",
     "bench_carrier": "bench_carrier_report.json",
+    "module_card": "module_card_report.json",
     "pdk": "pdk_report.json",
     "em_blocks": "em_block_report.json",
     "em_plan": "em_solve_plan_report.json",
