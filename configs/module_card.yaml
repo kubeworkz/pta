@@ -20,15 +20,18 @@
 #     300 GB/s in and 300 GB/s out at 8 bits, so host DRAM over that link cannot carry
 #     them directly; `memory: local_dram` selects the local buffer, while the host link
 #     carries control, weights and buffered transfers.
+#   - `power` holds local placeholder estimates for blocks the system model does not
+#     charge: TIA, clock, control MCU, host link and local DRAM. They are order-of-magnitude
+#     assumptions, not vendor data or measurements, and the report marks them local.
 #
 # A vendor part or a measured link replaces the link block and nothing else changes.
 version: 1
 name: PTA stage-2 module/card
 status: local
 source: >-
-  local placeholder: chip partition, 8-bit converters, clock skew, memory choice and the
-  host-link and local-DRAM bandwidths are our planning assumptions, not vendor parts or
-  measurements
+  local placeholder: chip partition, 8-bit converters, clock skew, memory choice, the
+  host-link and local-DRAM bandwidths and the local power estimates are our planning
+  assumptions, not vendor parts or measurements
 
 driver:
   # 12 MZM drive pairs on the golden build, six differential channels per chip.
@@ -61,3 +64,17 @@ link:
   local_dram_gb_s: 640.0
   local_dram_capacity_gb: 4.0
   memory: local_dram
+
+# Local power estimates for blocks the system model does not charge. These are
+# order-of-magnitude placeholders, not vendor data sheet figures or measurements; the
+# report marks the block `status: local` and prints the rule for each estimate.
+power:
+  status: local
+  source: >-
+    local placeholder estimates: order-of-magnitude guesses for blocks the system model
+    does not charge; no vendor data sheet or measurement backs these numbers
+  tia_mw_per_pair: 25.0
+  clock_w: 0.200
+  control_mcu_w: 0.050
+  host_link_w: 1.500
+  local_dram_w: 1.000

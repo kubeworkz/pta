@@ -29,11 +29,15 @@ What the report states and checks:
 * **memory** — the raw input and output streams compared with host DRAM over the host
   link and with local DRAM. The golden build's 300 GB/s in and 300 GB/s out exceed a
   PCIe Gen5 x16 host link, so the report selects local DRAM and records why.
-* **power** — the model's host-side RF, conversion and heater power, with the parts the
-  system model does not charge (TIA, clock, MCU, host link, DRAM) named separately.
+* **power** — the model's host-side RF, conversion and heater power, plus local
+  placeholder estimates for the blocks the system model does not charge (TIA, clock,
+  control MCU, host link, local DRAM), all marked ``status: local`` with their rules, and
+  whole-card totals with and without the laser. Board, regulation, cooling and thermal
+  design stay outside the estimate.
 
-``status: local`` travels with the report: the card's choices and bandwidths are ours,
-and every figure is a plan or model output, not a measurement.
+``status: local`` travels with the report: the card's choices, bandwidths and local
+power estimates are ours, and every figure is a plan, model output or marked local
+assumption, not a measurement.
 """
 
 from __future__ import annotations
@@ -110,6 +114,17 @@ class LinkRule:
 
 
 @dataclass(frozen=True)
+class PowerRule:
+    status: str
+    source: str
+    tia_mw_per_pair: float
+    clock_w: float
+    control_mcu_w: float
+    host_link_w: float
+    local_dram_w: float
+
+
+@dataclass(frozen=True)
 class ModuleCard:
     name: str
     status: str
@@ -120,6 +135,7 @@ class ModuleCard:
     control: ControlRule
     clock: ClockRule
     link: LinkRule
+    power: PowerRule
 
 
 def _positive_number(value: Any, where: str) -> float:
@@ -165,6 +181,7 @@ def load_card(path: str | Path | None = None) -> ModuleCard:
         control_raw = payload["control"]
         clock_raw = payload["clock"]
         link_raw = payload["link"]
+        power_raw = payload["power"]
         parsed = ModuleCard(
             name=str(payload["name"]),
             status=str(payload["status"]),
@@ -216,6 +233,19 @@ def load_card(path: str | Path | None = None) -> ModuleCard:
                 ),
                 memory=_required_text(link_raw["memory"], "link.memory"),
             ),
+            power=PowerRule(
+                status=_required_text(power_raw["status"], "power.status"),
+                source=_required_text(power_raw["source"], "power.source"),
+                tia_mw_per_pair=_positive_number(
+                    power_raw["tia_mw_per_pair"], "power.tia_mw_per_pair"
+                ),
+                clock_w=_positive_number(power_raw["clock_w"], "power.clock_w"),
+                control_mcu_w=_positive_number(
+                    power_raw["control_mcu_w"], "power.control_mcu_w"
+                ),
+                host_link_w=_positive_number(power_raw["host_link_w"], "power.host_link_w"),
+                local_dram_w=_positive_number(power_raw["local_dram_w"], "power.local_dram_w"),
+            ),
         )
     except KeyError as exc:
         raise ModuleCardError(f"card {card_path} has no {exc.args[0]!r} entry") from exc
@@ -229,6 +259,11 @@ def load_card(path: str | Path | None = None) -> ModuleCard:
         raise ModuleCardError(
             f"link.memory must be one of {', '.join(_MEMORY_OPTIONS)}, got "
             f"{parsed.link.memory!r}"
+        )
+    if parsed.power.status != "local":
+        raise ModuleCardError(
+            "power.status must be 'local' for these placeholder estimates, got "
+            f"{parsed.power.status!r}"
         )
     return parsed
 
@@ -624,7 +659,37 @@ def build(
             f"laser {p_laser:.6f} W plus host share {p_host_modelled:.6f} W disagrees with "
             f"model total {p_total:.6f} W"
         )
+    tia_local_w = detector_pairs * card.power.tia_mw_per_pair * 1e-3
+    local_estimate_parts = {
+        "tia": tia_local_w,
+        "clock": float(card.power.clock_w),
+        "control_mcu": float(card.power.control_mcu_w),
+        "host_link": float(card.power.host_link_w),
+        "local_dram": float(card.power.local_dram_w),
+    }
+    local_total_w = sum(local_estimate_parts.values())
+    local_estimates_w = {**local_estimate_parts, "total": local_total_w}
+    card_without_laser_w = p_host_modelled + local_total_w
+    card_with_laser_w = p_total + local_total_w
+    if abs(local_total_w - sum(local_estimate_parts.values())) > 1e-12:
+        power_problems.append("local power estimates do not sum to their total")
+    if abs(card_with_laser_w - (p_laser + card_without_laser_w)) > 1e-9:
+        power_problems.append(
+            f"whole card with laser {card_with_laser_w:.6f} W disagrees with laser plus "
+            f"without-laser total {p_laser + card_without_laser_w:.6f} W"
+        )
+    local_estimate_rules = {
+        "tia": (
+            f"{card.power.tia_mw_per_pair:g} mW per balanced pair x {detector_pairs} pair(s)"
+        ),
+        "clock": f"one {card.clock.distribution} clock distribution, local placeholder",
+        "control_mcu": "one control MCU and heater driver logic, excluding heater power",
+        "host_link": f"{card.link.host} endpoint, local placeholder",
+        "local_dram": f"{card.link.local_dram}, local placeholder",
+    }
     power = {
+        "status": card.power.status,
+        "source": card.power.source,
         "modelled_w": {
             "rf_drive": p_rf,
             "dac_adc": p_conversion,
@@ -633,13 +698,26 @@ def build(
             "laser": p_laser,
             "total": p_total,
         },
-        "not_modelled": ["tia", "clock", "control_mcu", "host_link", "local_dram"],
+        "local_estimates_w": local_estimates_w,
+        "local_estimate_rules": local_estimate_rules,
+        "whole_card_w": {
+            "modelled_host_share": p_host_modelled,
+            "local_estimates_total": local_total_w,
+            "without_laser": card_without_laser_w,
+            "with_laser": card_with_laser_w,
+            "model_total_without_local_estimates": p_total,
+        },
+        "not_modelled": ["board_losses", "power_regulation", "cooling", "thermal_design"],
     }
     power_detail = (
         f"model host electronics {p_host_modelled:.3f} W (RF {p_rf:.3f} + DAC/ADC "
-        f"{p_conversion:.3f} + heaters {p_thermal:.3f}); whole model {p_total:.2f} W "
-        f"includes laser {p_laser:.2f} W; TIA, clock, control MCU, host link and local "
-        "DRAM power are not modelled"
+        f"{p_conversion:.3f} + heaters {p_thermal:.3f}); local power assumptions "
+        f"{local_total_w:.3f} W (TIA {tia_local_w:.3f} + clock {local_estimates_w['clock']:.3f} "
+        f"+ control MCU {local_estimates_w['control_mcu']:.3f} + host link "
+        f"{local_estimates_w['host_link']:.3f} + local DRAM {local_estimates_w['local_dram']:.3f}), "
+        f"marked {card.power.status}; whole card {card_without_laser_w:.3f} W without laser, "
+        f"{card_with_laser_w:.2f} W with the {p_laser:.2f} W laser; board, regulation, cooling "
+        "and thermal design are not modelled"
     )
     power_check = _check(
         "power",

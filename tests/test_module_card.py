@@ -138,13 +138,35 @@ def test_shipped_card_passes_on_the_golden_build(cfg):
     assert power["dac_adc"] == pytest.approx(0.600)
     assert power["thermal_tuning"] == pytest.approx(0.090)
     assert power["total"] == pytest.approx(2.62, abs=0.01)
-    assert report["power"]["not_modelled"] == [
-        "tia",
-        "clock",
-        "control_mcu",
-        "host_link",
-        "local_dram",
+
+    local_power = report["power"]
+    assert local_power["status"] == "local"
+    assert "local placeholder" in local_power["source"]
+    estimates = local_power["local_estimates_w"]
+    assert estimates["tia"] == pytest.approx(0.100)
+    assert estimates["clock"] == pytest.approx(0.200)
+    assert estimates["control_mcu"] == pytest.approx(0.050)
+    assert estimates["host_link"] == pytest.approx(1.500)
+    assert estimates["local_dram"] == pytest.approx(1.000)
+    assert estimates["total"] == pytest.approx(2.850)
+    assert local_power["local_estimate_rules"]["tia"] == (
+        "25 mW per balanced pair x 4 pair(s)"
+    )
+    assert "local placeholder" in local_power["local_estimate_rules"]["clock"]
+    totals = local_power["whole_card_w"]
+    assert totals["modelled_host_share"] == pytest.approx(1.425)
+    assert totals["local_estimates_total"] == pytest.approx(2.850)
+    assert totals["without_laser"] == pytest.approx(4.275)
+    assert totals["with_laser"] == pytest.approx(5.47, abs=0.01)
+    assert totals["model_total_without_local_estimates"] == pytest.approx(2.62, abs=0.01)
+    assert local_power["not_modelled"] == [
+        "board_losses",
+        "power_regulation",
+        "cooling",
+        "thermal_design",
     ]
+    assert "local power assumptions" in _check(report, "power")["detail"]
+    assert "whole card 4.275 W without laser" in _check(report, "power")["detail"]
 
     assert [check["check"] for check in report["checks"]] == [
         "pads",
@@ -185,6 +207,12 @@ def test_a_small_build_reads_the_manifest_and_checks_its_pads(pipeline_result, s
     assert report["converters"]["raw_input_gb_s"] == pytest.approx(100.0)
     assert report["converters"]["raw_output_gb_s"] == pytest.approx(100.0)
     assert report["memory"]["raw_io_gb_s"] == pytest.approx(200.0)
+    assert report["power"]["status"] == "local"
+    assert report["power"]["local_estimates_w"]["tia"] == pytest.approx(0.050)
+    assert report["power"]["local_estimates_w"]["total"] == pytest.approx(2.800)
+    assert report["power"]["whole_card_w"]["without_laser"] == pytest.approx(
+        report["power"]["whole_card_w"]["modelled_host_share"] + 2.800
+    )
     assert "manifest and configuration agree" in _check(report, "pads")["detail"]
     assert report["provenance"]["manifest"] == str(pipeline_result.artifacts["layout"])
 
@@ -261,6 +289,8 @@ def test_clock_skew_above_the_bench_target_fails_clock(cfg, tmp_path):
         ("converters", {"adc_architecture": "mystery"}, "adc_architecture"),
         ("link", {"memory": "hbm"}, "link.memory"),
         ("clock", {"skew_ui": -0.1}, "positive number"),
+        ("power", {"clock_w": 0.0}, "positive number"),
+        ("power", {"status": "vendor"}, "power.status must be 'local'"),
     ],
 )
 def test_invalid_card_values_are_refused(tmp_path, section, values, match):
@@ -329,6 +359,10 @@ def test_the_stage_2_doc_holds_the_report_figures_and_checks(cfg):
         "6.67 ms",
         "1.425 W",
         "2.62 W",
+        "2.850 W",
+        "4.275 W",
+        "5.47 W",
+        "local assumptions",
     ):
         assert phrase in doc, f"docs/module-card.md no longer states {phrase!r} from the report"
     for check in payload["checks"]:

@@ -182,11 +182,24 @@ The model charges the electronics it knows: **1.425 W** modelled host share, mad
 0.735 W RF drive, 0.600 W DAC/ADC conversion and 0.090 W heater tuning. The whole model
 total is 2.62 W with the laser at 1.20 W; the laser is still external at stage 2.
 
-The TIA, clock, control MCU, host-link endpoint and local DRAM power are **not** modelled.
-No board loss, regulator loss, cooling or thermal design is included. The power check only
-holds the modelled sum to its parts and to the system model's total. A real card power
-budget needs estimates or measurements for every missing block before it can size a
-supply or a heatsink.
+The report adds local placeholder estimates for the five blocks the system model does not
+charge. They are local assumptions, not vendor data or measurements, and the report marks
+them `status: local` with their source and per-block rules:
+
+| Block | Local estimate | Rule |
+|---|---:|---|
+| TIA | 0.100 W | 25 mW per balanced pair × 4 pairs |
+| Clock | 0.200 W | one shared clock distribution |
+| Control MCU | 0.050 W | one MCU and heater driver logic, excluding heater power |
+| Host link | 1.500 W | PCIe Gen5 x16 endpoint |
+| Local DRAM | 1.000 W | 4 GB, 640 GB/s local DRAM option |
+| **Total** | **2.850 W** | Sum of the five local assumptions |
+
+The local estimates are **2.850 W** total. The whole card is **4.275 W** without the laser
+and **5.47 W** with the 1.20 W laser. The power check holds the modelled host share to its
+parts, the local estimates to their per-block rules, and the whole-card totals to both.
+Board losses, power regulation, cooling and thermal design are not modelled. Replace the
+card's `power` values with part data or measurements before sizing a supply or heatsink.
 
 ## 6. Card, report and checks
 
@@ -213,7 +226,7 @@ power sections, both memory options, the source and config provenance, and eight
 | `clock` | 25 GS/s shared clock, skew limit at or below 0.1 UI (4.00 ps), jitter reported as not modelled |
 | `control` | 36 heaters in 3 chips of 12, 90 mW total, model heater count and power agree, 8 detector pads named as calibration observables, settling reported as null |
 | `memory` | The selected option fits the raw streams: local DRAM 640 GB/s or more for 600 GB/s total; host DRAM over the 63 GB/s link fails the 300 GB/s per-direction need |
-| `power` | Host share 1.425 W equals RF + DAC/ADC + heaters, whole model 2.62 W includes the 1.20 W laser, unmodelled blocks named |
+| `power` | Host share 1.425 W equals RF + DAC/ADC + heaters; local assumptions 2.850 W listed with rules for TIA, clock, control MCU, host link and local DRAM; whole card 4.275 W without laser and 5.47 W with the 1.20 W laser; board, regulation, cooling and thermal design named as not modelled |
 
 A bad card fails with a clear error: a missing key, a non-positive count, an unknown ADC
 architecture or an unknown memory option is refused before any report is written. A card
@@ -231,7 +244,7 @@ failing check named.
 | 4 | Clock distribution and skew | The 4 ps skew limit is a target. No clock tree, buffer, PLL or jitter measurement exists |
 | 5 | Heater drive and calibration | Heater resistance, drive range, settling time and thermal crosstalk are unknown. Only 8 detector pads are observables, so the calibration procedure needs a prototype and firmware |
 | 6 | Host link and memory are placeholders | 63 GB/s per direction and 640 GB/s / 4 GB are assumptions. No host interface, DRAM part, controller or measured throughput exists, and the link limits batch loading |
-| 7 | Missing power and thermal budget | TIA, clock, MCU, host link, local DRAM, board losses and cooling are not modelled. The 1.425 W host share is not a card power budget |
+| 7 | Power budget still rests on local estimates | TIA, clock, MCU, host link and local DRAM now have local placeholder estimates (2.850 W total), giving a whole-card estimate of 4.275 W without the laser and 5.47 W with it. Board losses, power regulation, cooling and thermal design are still not modelled, so the card needs part data and a thermal budget |
 | 8 | Assembly and package do not exist | No card floorplan, connector, 16-fibre attach, 80-pad interconnect, RF launch or PD bias network has been drawn or checked |
 
 ## 8. Not in stage 2
