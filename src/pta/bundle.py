@@ -106,7 +106,12 @@ power near 1 and weak backward/reflection power; the full checklist is in
    ports (12 `COMB_SIG_IN_*` at x = 0 and 4 `COMB_LO_IN_*` at x = 11889). The 8
    `PD_POS_*`/`PD_NEG_*` manifest ports sit inside the chip on the hybrids. The plain run
    without `--boundary xy` over-reports ports (1844 on the top cell) because it detects raw
-   polygon corners, so pass `--boundary xy`.
+   polygon corners, so pass `--boundary xy`. Check the two block files the same way:
+   `artifacts/pta_core.gds` holds 1 cell (`FREEFORM_CORE`) with 8 boundary SiN ports (4
+   inputs at x = -10.5 and 4 outputs at x = 10.5; the plain run finds 16, with the extra 8
+   at the inner stub ends), and `artifacts/lo_splitter.gds` holds 1 cell
+   (`LO_MMI_SPLITTER`) with 5 SiN ports (1 input at x = 0 and 4 outputs at x = 160). The
+   same 8 core ports appear on the chip cell.
 
 ## Sign-off checklist
 
@@ -125,7 +130,9 @@ power near 1 and weak backward/reflection power; the full checklist is in
       size and ports; the cells are ours until a foundry PDK replaces `configs/pdk_cells.yaml`
 - [ ] GDS import check clean: `python scripts/load_gds_photonforge.py artifacts/pta_chip.gds
       --boundary xy` finds 46 cells and 16 chip-edge ports; the plain run over-reports ports
-      (1844 on the top cell) from raw polygon corners
+      (1844 on the top cell) from raw polygon corners. The same check on
+      `artifacts/pta_core.gds` finds 1 cell and 8 boundary ports (16 raw), and on
+      `artifacts/lo_splitter.gds` 1 cell and 5 ports
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Every block label backed by its artifact (see `em_block_report.json`): on this build
       0 of 4 kinds are solve-backed, and the report names the gaps
