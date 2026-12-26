@@ -100,6 +100,13 @@ power near 1 and weak backward/reflection power; the full checklist is in
    card whose lane count has gone stale fails both checks and each names the setting to
    write. Its numbers are ours (`status: local`); a foundry's requirements
    replace `configs/throughput_options.yaml`.
+13. GDS import check: with the PTA technology installed, run
+   `python scripts/load_gds_photonforge.py artifacts/pta_chip.gds --boundary xy`. It must
+   find 46 cells (the top cell `PTA_GOLDEN_BUILD` with 45 references) and 16 chip-edge SiN
+   ports (12 `COMB_SIG_IN_*` at x = 0 and 4 `COMB_LO_IN_*` at x = 11889). The 8
+   `PD_POS_*`/`PD_NEG_*` manifest ports sit inside the chip on the hybrids. The plain run
+   without `--boundary xy` over-reports ports (1844 on the top cell) because it detects raw
+   polygon corners, so pass `--boundary xy`.
 
 ## Sign-off checklist
 
@@ -116,6 +123,9 @@ power near 1 and weak backward/reflection power; the full checklist is in
       until a foundry's card replaces `configs/test_structures.yaml`
 - [ ] Cell library checked (see `pdk_report.json`): every device is its cell's kind, layers,
       size and ports; the cells are ours until a foundry PDK replaces `configs/pdk_cells.yaml`
+- [ ] GDS import check clean: `python scripts/load_gds_photonforge.py artifacts/pta_chip.gds
+      --boundary xy` finds 46 cells and 16 chip-edge ports; the plain run over-reports ports
+      (1844 on the top cell) from raw polygon corners
 - [ ] Signed MVM relative error below the pass threshold (`verification.json`)
 - [ ] Every block label backed by its artifact (see `em_block_report.json`): on this build
       0 of 4 kinds are solve-backed, and the report names the gaps
