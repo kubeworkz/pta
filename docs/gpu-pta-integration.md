@@ -17,7 +17,7 @@ Assumptions are marked, and nothing here is a measured part.
 
 ## 1. Which chip is the chiplet
 
-**The PTA is the chiplet.** It is an 11.8 × 2.3 mm photonic tile with 24 optical ports on
+**The PTA is the chiplet.** It is an 11.9 × 2.3 mm photonic tile with 24 optical ports on
 its edge and 36 heater + 12 differential drive pairs (24 pads) + 8 detector terminals on top —
 a chiplet in the ordinary sense: a die that goes on a package next to a host die and talks to
 it over a defined interface.
@@ -78,9 +78,9 @@ modulator cuts both the driver swing and the RF power quadratically.
 | 20 | 1.25 V | 2.5 V | 0.046 W | ~1.93 W → ~1.24 |
 
 At 20 mm the drive is CMOS-swingable without a dedicated ASIC, and the saving is ~26 % of
-wall-plug. The price is area: 20 mm of electrode alongside a 11.8 mm die means a die 2.27×
-wider (60.4 mm² against 26.6 mm²), which places **423 dies on a 200 mm wafer against 1032**
-for the 5 mm build — 41 %, not half — and drops silicon efficiency from 0.0344 to 0.0206
+wall-plug. The price is area: 20 mm of electrode alongside an 11.9 mm die means a die 2.26×
+wider (60.5 mm² against 26.8 mm²), which places **422 dies on a 200 mm wafer against 1025**
+for the 5 mm build — 41 %, not half — and drops silicon efficiency from 0.0342 to 0.0205
 TOPS/W/mm². The count is a placement (`layout.dies_per_wafer`: rows along the wafer edge in
 both orientations, a die counted only when all four corners are inside the usable radius),
 not a square grid drawn around the wafer — that grid claimed 1376 dies, which is more silicon
@@ -190,7 +190,7 @@ the ratios below are the only place the two bases are mixed.
 | **This PTA**, 4 × 4 at 25 GBd | 2.4 TOPS | 0.92 TOPS/W | **no — model output at the assumed 25 GBd** | — |
 | **This PTA**, 35 lanes at 25 GBd, 10 % clear of PACE | 183.8 TOPS (91.9 on one operation per MAC) | 8.01 TOPS/W (4.01 on one operation per MAC) | **no — model output at the assumed 25 GBd** | — |
 | **This PTA**, 31 lanes at 25 GBd, 10 % clear of Lightmatter | 144.2 TOPS (72.1 on one operation per MAC) | 7.10 TOPS/W (3.55 on one operation per MAC) | **no — model output at the assumed 25 GBd** | — |
-| **This PTA**, 40 lanes on 8 lines at 40 GBd, 1.04× the H100's throughput, **631.6 mm² — 31.6 mm² over the card's 600 mm² limit** | 1024.0 TOPS (512.0 on one operation per MAC) | 12.97 TOPS/W (6.48 on one operation per MAC) | **no — model output at the assumed 40 GBd** | — |
+| **This PTA**, 40 lanes on 8 lines at 40 GBd, 1.04× the H100's throughput, **635.1 mm² — 35.1 mm² over the card's 600 mm² limit** | 1024.0 TOPS (512.0 on one operation per MAC) | 12.97 TOPS/W (6.48 on one operation per MAC) | **no — model output at the assumed 40 GBd** | — |
 | **NVIDIA H100 SXM**, 80 GB HBM3 | 989 TFLOPS fp16 tensor, dense (1,979 with sparsity); 3.35 TB/s memory bandwidth | 1.4 TFLOPS/W (derived) | vendor spec, not measured here | [7] |
 | Lightmatter, four 128 × 128 cores | 65.5 TOPS | 0.82 TOPS/W (derived) | measured | [1] |
 | Lightelligence PACE, 64 × 64 | 8.19 TOPS | 2.38 TOPS/W with lasers | measured | [2] |
@@ -304,7 +304,7 @@ in the table rather than the measured photonic field: 40 lanes on 8 lines at 40 
 the model puts at 1024.0 TOPS (512.0 on one operation per MAC) and 12.97 TOPS/W (6.48 on
 one operation per MAC). That is 1.04× the H100's throughput on the shared basis and 9.18×
 its derived efficiency, and it draws 79.0 W, inside the card's 150 W limit. The cost is the
-die: 631.6 mm² against the 600 mm² limit, 31.6 mm² over, which is 15.8 mm² for each of the
+die: 635.1 mm² against the 600 mm² limit, 35.1 mm² over, which is 15.9 mm² for each of the
 40 lanes at that rate. Nothing in the tree has placed or solved the wider bank, so read the
 row as the bound the lanes buy, not as a layout: the throughput follows from `2·N²·K·baud`
 and the area follows the same lanes. Where the PACE and Lightmatter targets state a margin

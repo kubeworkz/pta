@@ -13,11 +13,9 @@ with the net that pad carries. The pads and the nets are read from
 ``layout_manifest.json → terminals`` and ``→ nets``, so such a channel is a rectangle in
 ``pta_chip.gds`` with a coordinate and a net name, not a block port.
 
-Detection channels are the exception: the hybrid's ``PD_POS``/``PD_NEG`` are optical ports
-and no photodiode is drawn, so a channel there names its ``optical_port`` and carries the
-pad's name under ``planned_terminals`` with ``drawn: false`` — a name to plan against, not a
-rectangle to bond to. When a diode is drawn the pads join ``terminals`` and the channel can
-name them like the others.
+Detection channels name the drawn detector pad on the hybrid cell's on-die photodiode: the
+channel carries its ``optical_port`` (the optical model's detector plane) and its bondable
+``terminal``, a rectangle with a net on RF metal like every other drawn pad.
 
 Either way this is a connectivity list, not a circuit: nothing here is simulated
 electrically, no S-parameter or impedance is recorded and no bond pattern exists.
@@ -80,8 +78,7 @@ def build(
 
     Raises ``HostInterfaceError`` when the manifest does not carry what a channel is read
     from, rather than emitting a file with plausible channel names: a pad and its net for
-    each drive and heater channel, and an optical port for each detector channel, whose own
-    pad is named but not drawn.
+    each drive, heater and detector channel, and an optical port for each detector channel.
     """
     optical_ports = manifest.get("ports", {})
     terminals = manifest.get("terminals") or []
@@ -136,20 +133,25 @@ def build(
                 raise HostInterfaceError(
                     f"{port} is not in the layout manifest; run `pta layout` or `pta all` first"
                 )
+            anchor = f"HOMODYNE_HYBRID_L{i}"
+            role = f"pd_{sign.lower()}"
+            pad = pads.get((anchor, role))
+            if pad is None:
+                raise HostInterfaceError(
+                    f"{port} has no detector pad in the layout manifest; "
+                    "run `pta layout` or `pta all` first"
+                )
             detectors.append(
                 {
                     "name": port,
                     "lane": i,
                     "sign": "positive" if sign == "POS" else "negative",
-                    # Photodiodes are read optically, and no diode is drawn, so the channel is
-                    # the port. The pad that will carry its photocurrent is named only:
-                    # `drawn: false` means no metal exists in pta_chip.gds yet and the manifest
-                    # holds no area for it, so a host must not expect a rectangle to bond to.
+                    # The detector plane of the optical model and the bondable pad on the
+                    # on-die photodiode are one channel: light terminates at the port, and
+                    # the bench reads the pad's photocurrent.
                     "optical_port": port,
                     "center_um": [float(value) for value in optical_ports[port]["center"]],
-                    "planned_terminals": [
-                        {"name": port, "layer": "rf_metal", "drawn": False},
-                    ],
+                    "terminal": _terminal_ref(pad),
                 }
             )
 
@@ -170,6 +172,7 @@ def build(
         (
             {reference["net"] for pair in pairs for reference in pair["terminals"].values()}
             | {channel["net"] for channel in heaters}
+            | {channel["terminal"]["net"] for channel in detectors}
         )
         - net_names
     )
@@ -186,12 +189,11 @@ def build(
             "kind": "model",
             "netlist": None,
             "notes": [
-                "the pads named here are drawn (RF on layer 12/0, heaters on 10/0) but "
-                "there is no S-parameter and no measured pad impedance; §6 of "
+                "the pads named here are drawn (RF and detector pads on layer 12/0, heaters "
+                "on 10/0) but there is no S-parameter and no measured pad impedance; §6 of "
                 "docs/compact-model.md is the contract for them",
-                "each detector channel's planned_terminals name the photodiode pads with "
-                "drawn:false: no diode is drawn, so there is no detector metal on the die, "
-                "no area is set aside for one, and a host reading this binds to nothing there",
+                "each detector channel's terminal is a drawn pad feeding the on-die "
+                "photodiode in its hybrid cell",
                 "chip_smatrix.npz is optical only (P optical ports), so this file is the "
                 "only electrical description of the chip",
                 "every value is read from the configuration or the layout manifest, or is "

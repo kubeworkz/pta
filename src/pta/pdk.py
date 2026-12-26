@@ -43,6 +43,7 @@ def _technology_cached(
         "TFLN": pf.LayerSpec(tfln, "Bonded X-cut TFLN slab", "#f97316", conductive=False, min_width=min_width, min_spacing=min_gap),
         "HEATER": pf.LayerSpec(layers["heater"], "TiN thermo-optic heater", "#ef4444", conductive=True, min_width=1.0, min_spacing=1.0),
         "RF": pf.LayerSpec(layers["rf_metal"], "Au GSG travelling-wave electrode", "#eab308", conductive=True, min_width=4.0, min_spacing=4.0),
+        "PHOTODIODE": pf.LayerSpec(layers["photodiode"], "Photodiode absorber", "#a855f7", conductive=False),
         "PAD": pf.LayerSpec(layers["oxide_open"], "Passivation opening over pads", "#22c55e", conductive=False),
         "MARKER": pf.LayerSpec(layers["exclude"], "Device marker / DRC exclusion", "#94a3b8", conductive=False),
     }
@@ -86,7 +87,10 @@ def technology(cfg: AcceleratorConfig) -> pf.Technology:
         tuple(
             sorted(
                 (name, cfg.layer(name))
-                for name in ("sin_core", "tfln_slab", "heater", "rf_metal", "oxide_open", "exclude")
+                for name in (
+                    "sin_core", "tfln_slab", "heater", "rf_metal", "photodiode",
+                    "oxide_open", "exclude",
+                )
             )
         ),
         cfg.wg_width,

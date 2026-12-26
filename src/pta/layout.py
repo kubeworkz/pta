@@ -63,6 +63,12 @@ DIE_COUNT_BASIS = (
 LO_PAD_RISE_UM = 24.0  # LO-arm pad row, above the hybrid centreline
 RF_LEAD_UM = 6.0
 HEATER_LEAD_UM = 4.0
+#: Detector pads: one per on-die photodiode, on RF metal to the right of the hybrid. The
+#: POS pad sits above its lane centreline and the NEG pad below, 60 um apart so two 40 um
+#: pads clear each other; the pad centre and the die edge follow from the hybrid centre.
+DETECTOR_PAD_X_OFFSET_UM = 120.0
+DETECTOR_PAD_Y_OFFSET_UM = 30.0
+PD_LEAD_UM = 6.0
 
 
 @dataclass
@@ -160,7 +166,8 @@ def die_envelope_um(cfg: AcceleratorConfig) -> dict[str, float]:
         + cfg.design_lx  # freeform region
         + 2.0 * cfg.stub_len  # access stubs either side of it
         + 2200.0  # core output to the hybrid
-        + 70.0  # PD reference plane past the hybrid
+        + DETECTOR_PAD_X_OFFSET_UM
+        + 0.5 * PAD_UM  # hybrid centre to the detector pad centre to the right edge
     )
     # The top edge is whichever reaches further above the top modulator: the drawn cell, or
     # its RF pad row. ``RF_PAD_RISE_UM + PAD_UM / 2`` is 68 um and the cell is 24, so the pad
@@ -339,7 +346,7 @@ def build_chip(
         at the attach point's own height, which is how a ground lead leaves the end of its
         trace without climbing across the signal trace beside it.
         """
-        layer_name = "rf_metal" if kind == "rf" else "heater"
+        layer_name = "rf_metal" if kind in ("rf", "detector") else "heater"
         layer = cfg.layer(layer_name)
         (ax, ay), (px, py) = attach, pad
         if jog_y is not None and px != ax:
@@ -596,15 +603,37 @@ def build_chip(
             lane=i,
         )
 
-        # The hybrid's LO_IN faces +x on its left face, 140 um inboard of the right edge.
-        # The LO edge route brings the port out to the right edge: it leaves the edge below
-        # the hybrid, hairpins under it and enters LO_IN from the left. That puts the LO
-        # launch on the same edge as the PD outputs, where an edge fibre array can reach it.
+        # Detector pads for the hybrid cell's two on-die photodiodes. Each lead starts on
+        # the diode's top-metal contact, runs out to its own row clear of the other diode,
+        # and ends in a 40 um pad on RF metal; the pads push the right die edge out past
+        # the hybrid's PD port plane.
+        for sign, label in ((1.0, "POS"), (-1.0, "NEG")):
+            contact_x, contact_y = blocks.hybrid_pd_contact(cfg, sign)
+            pad_y = lane_y + sign * DETECTOR_PAD_Y_OFFSET_UM
+            terminal(
+                f"PD_{label}_{i}",
+                "detector",
+                f"pd_{label.lower()}",
+                hybrid.name,
+                attach=(hybrid_x + contact_x, lane_y + contact_y),
+                pad=(hybrid_x + DETECTOR_PAD_X_OFFSET_UM, pad_y),
+                lead_width=PD_LEAD_UM,
+                jog_y=pad_y,
+                lane=i,
+            )
+
+        # The hybrid's LO_IN faces +x on its left face. The LO edge route brings the port
+        # out to the right edge: it leaves the edge below the hybrid, hairpins under it and
+        # enters LO_IN from the left. The detector pads set the edge past the PD port
+        # plane, and the route's first leg takes that extra length.
         lo_x = hybrid_x - blocks.HYBRID_HALF_LENGTH
         lo_y = lane_y - 0.5 * blocks.HYBRID_PORT_PITCH
-        edge_x = hybrid_x + blocks.HYBRID_HALF_LENGTH
+        edge_offset = DETECTOR_PAD_X_OFFSET_UM + 0.5 * PAD_UM - blocks.HYBRID_HALF_LENGTH
+        edge_x = hybrid_x + blocks.HYBRID_HALF_LENGTH + edge_offset
         edge_y = lo_y - blocks.LO_ROUTE_DROP_UM
-        lo_route = blocks.lo_edge_route(cfg, f"ROUTE_LO_L{i}", freqs_hz)
+        lo_route = blocks.lo_edge_route(
+            cfg, f"ROUTE_LO_L{i}", freqs_hz, edge_offset_um=edge_offset
+        )
         lo_ref = top.add_reference(lo_route).translate((edge_x, edge_y))
         top.add_port(lo_ref["EDGE"], port_name=f"COMB_LO_IN_{i}")
         result.connections.append(
@@ -618,6 +647,8 @@ def build_chip(
                 "dy_um": lo_y - edge_y,
             }
         )
+        # The hybrid's PD ports are the detector reference planes of the optical model; the
+        # photodiodes sit on them inside the hybrid cell and the bench reads the pads.
         top.add_port(hybrid_ref["PD_POS"], port_name=f"PD_POS_{i}")
         top.add_port(hybrid_ref["PD_NEG"], port_name=f"PD_NEG_{i}")
 
@@ -626,7 +657,13 @@ def build_chip(
     # netlist's job is to say what a pad *is* electrically — which device, which side — not
     # to merge pads. It is the list to extend when two pads come to share a net, a common
     # ground or a daisy-chained heater bus being the obvious candidates.
-    net_kind = {"mzm_rf_p": "rf_signal", "mzm_rf_n": "rf_return", "mzm_rf_g": "rf_return"}
+    net_kind = {
+        "mzm_rf_p": "rf_signal",
+        "mzm_rf_n": "rf_return",
+        "mzm_rf_g": "rf_return",
+        "pd_pos": "photocurrent",
+        "pd_neg": "photocurrent",
+    }
     result.nets = [
         {
             "name": terminal["net"],

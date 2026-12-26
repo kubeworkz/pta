@@ -20,6 +20,7 @@ DEFAULT_LAYERS: dict[str, tuple[int, int]] = {
     "tfln_slab": (2, 0),
     "heater": (10, 0),
     "rf_metal": (12, 0),
+    "photodiode": (22, 0),
     "oxide_open": (70, 0),
     "exclude": (99, 0),  # device marker: freeform region exempt from waveguide rules
 }

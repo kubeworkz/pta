@@ -71,17 +71,20 @@ def test_every_channel_names_a_pad_or_port_the_layout_has(small_cfg, pipeline_re
         assert pair["center_um"] == pytest.approx(pads[f"RF_P_{name}"]["center_um"])
         assert pair["wavelength_nm"] == pytest.approx(small_cfg.wavelengths_um[pair["line"]] * 1000)
 
-    # Photodiodes are read optically and no diode is drawn, so the channel is the port and
-    # its pad is reserved by name only: drawn:false means there is no metal to bind to.
+    # Each detector channel names its optical detector plane and its drawn pad on the
+    # on-die photodiode inside the hybrid cell.
     detectors = payload["detection"]["channels"]
+    net_names = {net["name"] for net in manifest["nets"]}
     assert len(detectors) == 2 * small_cfg.N
     for detector in detectors:
         assert detector["optical_port"] == detector["name"]
         assert detector["center_um"] == pytest.approx(manifest["ports"][detector["name"]]["center"])
-        assert detector["planned_terminals"] == [
-            {"name": detector["name"], "layer": "rf_metal", "drawn": False}
-        ]
-        assert detector["name"] not in pads, "a reserved pad must not be in the manifest"
+        terminal = detector["terminal"]
+        assert terminal["name"] == detector["name"]
+        assert terminal["name"] in pads, "the channel must name a pad in the manifest"
+        assert terminal["center_um"] == pytest.approx(pads[terminal["name"]]["center_um"])
+        assert terminal["layer"] == "rf_metal"
+        assert terminal["net"] in net_names
 
     for channel in payload["heater_control"]["list"]:
         assert channel["name"] in pads, "every heater channel must name a drawn pad"
@@ -116,6 +119,8 @@ def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
         "mzm_rf_p": small_cfg.N * small_cfg.K,
         "mzm_rf_n": small_cfg.N * small_cfg.K,
         "mzm_rf_g": small_cfg.N * small_cfg.K,
+        "pd_pos": small_cfg.N,
+        "pd_neg": small_cfg.N,
         "mux_ring": small_cfg.N * small_cfg.K,
         "hybrid_lo_arm": small_cfg.N,
         "route_lead_in": small_cfg.N * (small_cfg.K + 2),
@@ -128,7 +133,9 @@ def test_manifest_terminals_are_the_drawn_pads(small_cfg, pipeline_result):
         # A pad inside the existing die: the terminals add no die area.
         assert bounds["x_min"] <= x - half and x + half <= bounds["x_max"]
         assert bounds["y_min"] <= y - half and y + half <= bounds["y_max"]
-        assert terminal["layer_xy"] == ([12, 0] if terminal["kind"] == "rf" else [10, 0])
+        assert terminal["layer_xy"] == (
+            [12, 0] if terminal["kind"] in ("rf", "detector") else [10, 0]
+        )
 
 
 def test_netlist_maps_every_pad_to_the_net_of_its_device(small_cfg, pipeline_result):
@@ -154,6 +161,7 @@ def test_netlist_maps_every_pad_to_the_net_of_its_device(small_cfg, pipeline_res
         # RF_N contacts the upper ground plane, RF_G the lower one: two returns per MZM.
         "rf_return": 2 * small_cfg.N * small_cfg.K,
         "thermal": 2 * small_cfg.N * small_cfg.K + 3 * small_cfg.N,
+        "photocurrent": 2 * small_cfg.N,
     }
 
     # The contract carries the same netlist, and every channel it lists is on one of them.
@@ -261,18 +269,17 @@ def test_section_2_1_2_asks_the_detector_rows_the_file_emits(small_cfg, pipeline
     named = {name for name in backticked_identifiers(paragraph) if name in rows}
     assert named == set(_DETECTOR_ROWS), f"the diode paragraph names {sorted(named)}"
 
-    # "No pad is drawn" is a claim about the mask, so the manifest is what checks it.
+    # "Drawn" is a claim about the mask, so the manifest is what checks it.
     pads = {terminal["name"] for terminal in manifest["terminals"]}
-    assert not [name for name in pads if name.startswith("PD_")], (
-        "the manifest holds a detector pad"
+    detector_pads = sorted(name for name in pads if name.startswith("PD_"))
+    assert len(detector_pads) == 2 * small_cfg.N, (
+        "the manifest does not hold one detector pad per photodiode"
     )
     for channel in payload["detection"]["channels"]:
-        planned = channel["planned_terminals"]
-        assert planned, f"{channel['name']} reserves no pad name"
-        for terminal in planned:
-            assert terminal["drawn"] is False, f"{terminal['name']} claims to be drawn"
-            assert terminal["name"] not in pads, f"{terminal['name']} is in the manifest"
-    assert "None drawn" in section and "drawn: false" in section
+        terminal = channel["terminal"]
+        assert terminal["name"] in pads, f"{channel['name']} names an undrawn pad"
+        assert terminal["name"].startswith("PD_")
+    assert "**Drawn**" in section and "None drawn" not in section
 
 
 #: Affirmative claims about a detector — a subject and the verb that would put it on the die.
@@ -330,21 +337,16 @@ def test_every_tbd_reason_still_describes_this_file(small_cfg, pipeline_result):
     rows = {row["parameter"]: row["reason"] for row in payload["tbd"]}
     detection = payload["detection"]
 
-    # The facts the reasons have to agree with: no diode, and drawn heater pads.
-    assert not [
-        terminal["name"] for terminal in manifest["terminals"] if terminal["name"].startswith("PD_")
-    ]
-    drawn = [
-        terminal["drawn"]
-        for channel in detection["channels"]
-        for terminal in channel["planned_terminals"]
-    ]
-    assert drawn and not any(drawn)
+    # The facts the reasons have to agree with: drawn detector and heater pads.
+    pads = {terminal["name"] for terminal in manifest["terminals"]}
+    assert len([name for name in pads if name.startswith("PD_")]) == 2 * small_cfg.N
+    drawn = [channel["terminal"]["name"] for channel in detection["channels"]]
+    assert drawn and all(name in pads for name in drawn)
     assert payload["heater_control"]["channels"] == payload["counts"]["heater_channels"] > 0
 
     for name in _DETECTOR_ROWS:
-        claims = _contradicted_claims(rows[name], _AFFIRMATIVE_DETECTOR_CLAIMS)
-        assert not claims, f"{name} asserts {claims} but no detector is drawn: {rows[name]!r}"
+        claims = _contradicted_claims(rows[name], _MISSING_PAD_CLAIMS)
+        assert not claims, f"{name} reports drawn detector pads as missing {claims}: {rows[name]!r}"
 
     for name in ("heater_settling", "heater_drive", "heater_bus"):
         claims = _contradicted_claims(rows[name], _MISSING_PAD_CLAIMS)

@@ -68,7 +68,7 @@ def test_heater_count_matches_the_drawn_heaters(pipeline_result, small_cfg):
 _TERMINALS = "## 6. Electrical and thermal terminals"
 _PAD_ROW = re.compile(r"^\|\s*(?P<names>[^|]+?)\s*\|\s*(?P<count>\d+)[^|]*\|")
 _MERGED = re.compile(r"\((\d+) merged layer-")
-_NET_COUNT = re.compile(r"(?P<count>\d+)\s+`(?P<kind>rf_signal|rf_return|thermal)`")
+_NET_COUNT = re.compile(r"(?P<count>\d+)\s+`(?P<kind>rf_signal|rf_return|thermal|photocurrent)`")
 
 
 #: The pad families §6's table names, and the count each must hold for a build of that
@@ -77,6 +77,7 @@ _NET_COUNT = re.compile(r"(?P<count>\d+)\s+`(?P<kind>rf_signal|rf_return|thermal
 _PAD_FAMILIES: dict[str, tuple[str, object]] = {
     # Signal and both ground planes of each modulator: RF_P, RF_N and RF_G.
     "RF_": ("RF_", lambda c: 3 * c.N * c.K),
+    "PD_": ("PD_", lambda c: 2 * c.N),
     "HEAT_RING_": ("HEAT_RING_", lambda c: c.N * c.K),
     "HEAT_LO_": ("HEAT_LO_", lambda c: c.N),
     "HEAT_ROUTE_": ("HEAT_ROUTE_", lambda c: c.N * (c.K + 2)),
@@ -128,6 +129,7 @@ def test_section_6_counts_the_pads_and_nets_the_build_produces(cfg, small_cfg, p
     assert kinds.count("rf_signal") == small_cfg.N * small_cfg.K
     assert kinds.count("rf_return") == 2 * small_cfg.N * small_cfg.K
     assert kinds.count("thermal") == 2 * small_cfg.N * small_cfg.K + 3 * small_cfg.N
+    assert kinds.count("photocurrent") == 2 * small_cfg.N
     assert len(kinds) == len(set(names)), "a pad must not carry two nets"
     quoted_kinds = {match["kind"]: int(match["count"]) for match in _NET_COUNT.finditer(section)}
     assert quoted_kinds, "§6 no longer quotes the nets per kind"
@@ -135,6 +137,7 @@ def test_section_6_counts_the_pads_and_nets_the_build_produces(cfg, small_cfg, p
         "rf_signal": cfg.N * cfg.K,
         "rf_return": 2 * cfg.N * cfg.K,
         "thermal": 2 * cfg.N * cfg.K + 3 * cfg.N,
+        "photocurrent": 2 * cfg.N,
     }, f"§6 quotes {quoted_kinds} nets"
 
     merged = _MERGED.search(section)

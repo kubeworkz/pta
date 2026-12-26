@@ -56,6 +56,26 @@ LO_ROUTE_DROP_UM = 2.0 * LO_ROUTE_RADIUS_UM
 LO_ROUTE_CONTROL_UM = 60.0
 LO_ROUTE_RETURN_UM = 70.0
 
+#: On-die photodiode drawn inside the hybrid cell at each of its output ports. The
+#: waveguide stub runs from the PD port plane into the absorber; the absorber sits on the
+#: photodiode layer and the top-metal contact gives the detector pad a surface to reach.
+#: Local coordinates: the PD port plane is at x = +HYBRID_HALF_LENGTH and the absorber
+#: extends PD_CELL_EXTENSION_UM to the right of it.
+PD_STUB_LENGTH_UM = 4.0
+PD_ABSORBER_LENGTH_UM = 14.0
+PD_CELL_EXTENSION_UM = PD_STUB_LENGTH_UM + PD_ABSORBER_LENGTH_UM
+PD_HALF_HEIGHT_UM = 2.4
+PD_CONTACT_LENGTH_UM = 10.0
+PD_CONTACT_HALF_HEIGHT_UM = 3.0
+
+
+def hybrid_pd_contact(cfg: AcceleratorConfig, sign: float) -> tuple[float, float]:
+    """Hybrid cell-local centre of the top-metal contact on the POS or NEG photodiode."""
+    return (
+        HYBRID_HALF_LENGTH + PD_STUB_LENGTH_UM + 6.0,
+        sign * HYBRID_PORT_PITCH / 2.0,
+    )
+
 
 def mzm_electrode_span(cfg: AcceleratorConfig) -> tuple[float, float]:
     """x range the drawn GSG traces occupy inside the MZM cell, slabs excluded."""
@@ -484,6 +504,35 @@ def homodyne_hybrid(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> 
         pf.Rectangle(center=HYBRID_LO_HEATER, size=HYBRID_LO_HEATER_SIZE),
     )
 
+    # On-die balanced photodiodes: each output port ends on a waveguide stub and an
+    # absorber on the photodiode layer, with a top-metal contact. The optical model still
+    # sees the hybrid's two PD ports as the detector planes, so the chip S-matrix and its
+    # port names do not move; the detector pads are drawn in the top cell by ``layout``.
+    for sign in (1.0, -1.0):
+        y = sign * port_pitch / 2.0
+        comp.add(
+            layer,
+            pf.Rectangle(
+                center=(half_length + 0.5 * PD_STUB_LENGTH_UM, y),
+                size=(PD_STUB_LENGTH_UM, width),
+            ),
+        )
+        comp.add(
+            cfg.layer("photodiode"),
+            pf.Rectangle(
+                center=(half_length + PD_STUB_LENGTH_UM + 0.5 * PD_ABSORBER_LENGTH_UM, y),
+                size=(PD_ABSORBER_LENGTH_UM, 2.0 * PD_HALF_HEIGHT_UM),
+            ),
+        )
+        contact_x, contact_y = hybrid_pd_contact(cfg, sign)
+        comp.add(
+            cfg.layer("rf_metal"),
+            pf.Rectangle(
+                center=(contact_x, contact_y),
+                size=(PD_CONTACT_LENGTH_UM, 2.0 * PD_CONTACT_HALF_HEIGHT_UM),
+            ),
+        )
+
     comp.add_port(pdk.port(cfg, (-half_length, port_pitch / 2), 0.0), port_name="SIG_IN")
     comp.add_port(pdk.port(cfg, (-half_length, -port_pitch / 2), 0.0), port_name="LO_IN")
     comp.add_port(pdk.port(cfg, (half_length, port_pitch / 2), 180.0), port_name="PD_POS")
@@ -492,22 +541,29 @@ def homodyne_hybrid(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> 
     return comp
 
 
-def lo_edge_route(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf.Component:
+def lo_edge_route(
+    cfg: AcceleratorConfig,
+    name: str,
+    freqs_hz: np.ndarray,
+    edge_offset_um: float = 0.0,
+) -> pf.Component:
     """Edge launch that brings one hybrid's LO input out to the right die edge.
 
-    The hybrid's ``LO_IN`` port is on its left face, ``2 * HYBRID_HALF_LENGTH`` (140 um)
-    inboard of the right edge, and faces ``+x``. An edge fibre enters from the right going
-    ``-x``, so the route leaves the edge at ``EDGE``, runs left below the hybrid, turns
-    through a hairpin and comes back right into ``LO`` on the hybrid's left face. The two
-    legs are ``LO_ROUTE_DROP_UM`` (80 um) apart, which is twice the 40 um minimum bend
-    radius. Local coordinates put ``EDGE`` at the origin, so placing the component at the
-    right edge puts ``LO`` exactly on the hybrid's port.
+    The hybrid's ``LO_IN`` port is on its left face and faces ``+x``. An edge fibre enters
+    from the right going ``-x``, so the route leaves the edge at ``EDGE``, runs left below
+    the hybrid, turns through a hairpin and comes back right into ``LO`` on the hybrid's
+    left face. The two legs are ``LO_ROUTE_DROP_UM`` (80 um) apart, which is twice the
+    40 um minimum bend radius. Local coordinates put ``EDGE`` at the origin, so placing the
+    component at the right edge puts ``LO`` exactly on the hybrid's port. ``edge_offset_um``
+    is how far the die edge sits past the hybrid's PD port plane (the detector pads push it
+    out), and lengthens the first leg by the same amount.
     """
     comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
     drop = LO_ROUTE_DROP_UM
-    turn_x = 2.0 * HYBRID_HALF_LENGTH + LO_ROUTE_RETURN_UM
+    lo_x = -(2.0 * HYBRID_HALF_LENGTH + edge_offset_um)
+    turn_x = 2.0 * HYBRID_HALF_LENGTH + edge_offset_um + LO_ROUTE_RETURN_UM
     path = pf.Path(origin=(0.0, 0.0), width=width)
     path.segment(endpoint=(-turn_x, 0.0))
     path.bezier(
@@ -518,12 +574,10 @@ def lo_edge_route(cfg: AcceleratorConfig, name: str, freqs_hz: np.ndarray) -> pf
         ],
         min_evals=PATH_EVALS,
     )
-    path.segment(endpoint=(-2.0 * HYBRID_HALF_LENGTH, drop))
+    path.segment(endpoint=(lo_x, drop))
     comp.add(layer, path)
     comp.add_port(pdk.port(cfg, (0.0, 0.0), 180.0), port_name="EDGE")
-    comp.add_port(
-        pdk.port(cfg, (-2.0 * HYBRID_HALF_LENGTH, drop), 180.0), port_name="LO"
-    )
+    comp.add_port(pdk.port(cfg, (lo_x, drop), 180.0), port_name="LO")
     length = float(path.length())
     comp.add_model(
         smodels.route_model(cfg, length, freqs_hz, ports=("EDGE", "LO")),

@@ -47,6 +47,7 @@ layers:
   tfln_slab: [2, 0]
   heater: [10, 0]
   rf_metal: [12, 0]
+  photodiode: [22, 0]          # on-die photodiode absorber at each hybrid output
   oxide_open: [70, 0]
   exclude: [99, 0]            # device marker around the freeform core
 

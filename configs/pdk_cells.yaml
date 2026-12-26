@@ -44,8 +44,8 @@ cells:
     ports: 62
   - name: HOMODYNE_HYBRID
     kind: homodyne_hybrid
-    layers: [sin_core, heater]
-    size_um: [140.0, 13.6]
+    layers: [sin_core, heater, photodiode, rf_metal]
+    size_um: [158.0, 18.0]
     ports: 4
   - name: WDM_MUX_2LINE
     kind: wdm_mux

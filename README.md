@@ -18,7 +18,7 @@ COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform cor
 
 | Metric | Value |
 |---|---|
-| Chip | 11.819 × 2.195 mm, 21 blocks, 24 ports, 24 routes |
+| Chip | 11.889 × 2.251 mm, 21 blocks, 24 ports, 24 routes |
 | Kernel | 4×4 signed complex, K = 3 lines @ 1545/1550/1555 nm |
 | Signed MVM error | **0.51 %** worst line (0.07 / 0.11 / 0.51 %) |
 | Throughput | 2.4 TOPS at 25 GBd |
@@ -207,7 +207,7 @@ spending credits.
 | `chip_smatrix.npz` | — | Full-chip circuit S-matrix, `(K, P, P)` complex |
 | `touchstone/*.s24p` | any circuit simulator | One Touchstone file per comb line; optical complex amplitudes, `R 1` placeholder. Written by `pta touchstone`, not `pta all` |
 | `layout_manifest.json` | PhotonForge | Bounding boxes, ports, connections, per-block model status, the drawn electrical/thermal pads (`terminals`) and the net each carries (`nets`), padded-port (core report) warnings |
-| `host_interface.json` | host die | The electrical contract of `docs/compact-model.md` §2.1 as data: MZM pairs and heater channels naming pads in `terminals`, PD pairs naming their optical port with the detector pad's name carried in `planned_terminals` (`drawn: false`: no such pad is in the GDS); the parameters the tree does not model stay `null` under `tbd` (the open questions, and what would close each, are the checklist in §2.1.6 of `docs/compact-model.md`). Written by `pta host-interface`, not `pta all` |
+| `host_interface.json` | host die | The electrical contract of `docs/compact-model.md` §2.1 as data: MZM pairs, heater channels and detector channels naming drawn pads in `terminals`; each detector channel also names its optical detector plane; the parameters the tree does not model stay `null` under `tbd` (the open questions, and what would close each, are the checklist in §2.1.6 of `docs/compact-model.md`). Written by `pta host-interface`, not `pta all` |
 | `cpo_link.json` | host package | The co-packaged optical path of `docs/compact-model.md` §2.2: the three one-way package segments (each `source: assumption`, no connector or chiplet exists to measure), the 24-lane port map, the power reaching each signal and LO port, the receiver cost with the laser-power alternative, and the mux trim reach in kelvin at `optics_temperature_c`, at the model's heater and derated to `heater_mw_per_pi_design`. Written by `pta cpo`, not `pta all`; ports are checked against the layout manifest when there is one |
 | `drc_core.json`, `drc_chip.json` | PhotonForge | Width, gap, cross-reference spacing, opening, shorts and connectivity defects |
 | `layer_map.json`, `device_list.json` (+ `.csv`) | fab | Every layer and datatype `pta_chip.gds` draws, and every instance with its position, size, port count and layers, as the two tables a submission asks for. `submission_report.json` holds the checks (a layer no one mapped, a name two instances share, a drawn box that is not the manifest's). Written by `pta submission`, and by `pta all` too |

@@ -27,6 +27,9 @@ layers:
   rf_metal:
     gds: [12, 0]
     purpose: Au travelling-wave electrode, its leads and its GSG pads
+  photodiode:
+    gds: [22, 0]
+    purpose: On-die photodiode absorber at each hybrid output (placeholder device)
   oxide_open:
     gds: [70, 0]
     purpose: Passivation opening over a bond pad

@@ -163,14 +163,14 @@ def test_a_cell_with_an_undeclared_layer_is_reported(tmp_path):
     gds, manifest = _chip(
         tmp_path,
         card,
-        homodyne_hybrid=lambda cell, rule: cell.add(_rect(-1.0, -1.0, 1.0, 1.0, 12, 0)),
+        homodyne_hybrid=lambda cell, rule: cell.add(_rect(-1.0, -1.0, 1.0, 1.0, 70, 0)),
     )
 
     report = cells_module.report(card, gds, manifest)
 
     layers = _check(report, "layers")
     assert not layers["passes"]
-    assert "rf_metal" in layers["detail"]
+    assert "oxide_open" in layers["detail"]
     assert "does not declare" in layers["detail"]
 
 

@@ -64,16 +64,24 @@ with `i = 0..N−1` (lane, i.e. matrix row/column index), `k = 0..K−1` (comb l
 in the checked-in golden build (read `layout_manifest.json → floorplan_um`; `hybrid_x` is
 computed from lengths, not fixed).
 
-`COMB_LO_IN_{i}` is the right die edge, not the hybrid's inboard port: `ROUTE_LO_L{i}` is an
-edge route that leaves the edge 80 µm below the hybrid, hairpins under it and enters the
-hybrid's `LO_IN` from the left, so an edge fibre array can launch the LO comb. The mode stays
-in the SiN strip and the route has the same loss and phase model as every other route.
+`COMB_LO_IN_{i}` is now 70 µm inboard of the right die edge, not the hybrid's own port:
+`ROUTE_LO_L{i}` is an edge route that leaves the right edge 80 µm below the hybrid, hairpins
+under it and enters the hybrid's `LO_IN` from the left, so an edge fibre array can launch the
+LO comb. The mode stays in the SiN strip and the route has the same loss and phase model as
+every other route. The extra 70 µm is the detector pad row: the on-die photodiodes and their
+40 µm pads sit right of the hybrid's PD plane, and the right edge moved out to hold them.
+
+`PD_POS_{i}` and `PD_NEG_{i}` are the on-die detector planes: each port lands on a photodiode
+drawn inside its `HOMODYNE_HYBRID_L{i}` cell, and the bench reads the detector pad, not a
+fibre. Their coordinates did not move; the chip no longer needs a right-edge optic at their
+12 µm pair pitch.
 
 Checked against `artifacts/layout_manifest.json` of the golden build: `P = 24`, all 24 names as
-above, `COMB_SIG_IN_0_0` at `(0, −819.5)`, `COMB_LO_IN_0` at `(11 819.0, −1032.5)`,
+above, `COMB_SIG_IN_0_0` at `(0, −819.5)`, `COMB_LO_IN_0` at `(11 889.0, −1032.5)`,
 `PD_POS_0` at `(11 819.0, −940.5)`, `PD_NEG_0` at `(11 819.0, −952.5)`, 21 blocks
 (12 MZM, 4 mux, 4 hybrids, 1 core), 24 routes in `connections` (12 MZM to mux, 4 mux to
-core, 4 core to hybrid, 4 LO edge routes).
+core, 4 core to hybrid, 4 LO edge routes), 80 terminals (72 drive and heater pads plus 8
+detector pads).
 
 Modulator rows descend with `k` inside a lane (`mzm_y = lane_y − (k − (K−1)/2)·127`), because
 the mux drops descend with `k`. A model that assumes ascending rows will invert the channel
@@ -92,7 +100,7 @@ off-chip comb source and the off-chip LO are boundary conditions, not parameters
 what a host die — grxgpu, until its interface list exists — has to drive and read for this
 build to work as modelled. **None of it is in the netlist.** `chip_smatrix.npz` is optical
 only (`P = 24`) and no electrical artifact is emitted; the GDS does carry the pads for the
-drive and trimmers, drawn on RF metal `(12,0)` and TiN `(10,0)` and named in
+drive, trimmers and on-die photodiodes, drawn on RF metal `(12,0)` and TiN `(10,0)` and named in
 `layout_manifest.json → terminals` (§6), but none of them is simulated, no impedance is
 extracted and no bond pattern exists. §7 lists the physics that is missing.
 
@@ -144,8 +152,9 @@ counterpart in the tree.
 
 | Parameter | Value | Where |
 |---|---|---|
-| Optical ports | 8: `PD_POS_{i}` and `PD_NEG_{i}`, `i = 0..N−1`, 12 µm pitch | §2, §5.4 |
-| Detector pads | **None drawn** — `PD_POS_{i}`/`PD_NEG_{i}` are names only (`planned_terminals`, `drawn: false`); their intended site is below each hybrid on `(12,0)`, where a photodiode's contact would land. Neither the GDS nor the manifest holds that area: it is free space today, and only a drawn pad would occupy it | §6 |
+| Optical ports | 8: `PD_POS_{i}` and `PD_NEG_{i}`, `i = 0..N−1`, 12 µm pitch; on-die detector planes, not fibre ports | §2, §5.4 |
+| Photodiodes | **Drawn** as on-die absorber cells inside each `HOMODYNE_HYBRID_L{i}` cell: an absorber on layer `(22,0)` behind each PD port, with a top-metal contact | §6 |
+| Detector pads | **Drawn** — one pad per photodiode (`PD_POS_{i}`, `PD_NEG_{i}`) on RF metal `(12,0)`, led from the absorber contact; the POS pad sits above and the NEG pad below its lane centreline, so the pair clears itself and the right die edge moves out to hold the row | §6 |
 | Pairs | 4, one per lane, read differentially | §4 |
 | Photocurrent | `y = R(\|E_pos\|² − \|E_neg\|²) = 2R·Re(E_sig·E_LO*)` | §4 |
 | Responsivity | 0.85 A/W | `configs/pta.yaml` |
@@ -159,7 +168,7 @@ counterpart in the tree.
 | Conversion energy | 1.2 pJ/symbol ADC + 0.8 pJ/symbol DAC, one combined assumption | `electrical_pj_per_symbol` |
 | TIA gain, bandwidth, output common mode | **TBD** — there is no TIA transfer function anywhere (§7) | — |
 | Line separation | **TBD** — see below | — |
-| Detector device: `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | **TBD** — four `null` rows in `host_interface.json → tbd`, because no diode is drawn (§6) | §2.1.2, §6 |
+| Detector device: `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | **TBD** — four `null` rows in `host_interface.json → tbd`: no solved device backs those four numbers yet (§6) | §2.1.2, §6 |
 
 Each pair carries all `K = 3` comb lines at once: every mux drops onto the same bus and the
 hybrid sums them. The link model reads one photocurrent per `(lane, line)` — 12 electrical
@@ -170,12 +179,13 @@ here; the choice is the host's.
 
 **What the on-die diode would fill.** Four rows are kept `null` in `host_interface.json →
 tbd` rather than answered by the model: `responsivity_source` (0.85 A/W is a config
-constant; no absorber, coupling efficiency or solve backs it), `junction_capacitance` (no
-diode geometry, so `detector_bandwidth_ghz` stays the `0.75·symbol_rate` assumption),
-`dark_current` (the receiver is shot-limited by the LO, not by a diode) and `reverse_bias`
-(the photocurrent expression has no voltage dependence). They are what an on-die diode would
-have to state before its `PD_POS`/`PD_NEG` pads could carry a photocurrent; until one is drawn
-and sized, the detection side is the link model's, not a device's.
+constant; no measured coupling efficiency or solve backs it), `junction_capacitance` (the
+detector geometry is drawn, but no measured C_j or voltage-dependent depletion model exists,
+so `detector_bandwidth_ghz` stays the `0.75·symbol_rate` assumption), `dark_current` (the
+receiver is shot-limited by the LO, not by a diode) and `reverse_bias` (the photocurrent
+expression has no voltage dependence). The diode is drawn and its pads are bondable, but
+until its device values are solved or measured, the detection side is the link model's,
+not a device's.
 
 ### 2.1.3 Trimmer control — 36 heaters
 
@@ -205,6 +215,7 @@ outputs, so the only observables are the four `PD` pairs the MVM itself uses.
 | Optical ports on the chip | 24 (12 signal in, 4 LO in, 8 PD out) | 176 (128 signal in, 16 LO in, 32 PD out) |
 | MZM drive pairs | 12 | 128 (`N·K`) |
 | Balanced PD pairs | 4 | 16 (`N`) |
+| Detector pads | 8 | 32 (`2N`) |
 | Heater channels | 36 | 304 (`2NK + 3N`) |
 | Symbols per second per pair | 25 G | 40 G |
 | Efficiency at that point | 0.92 TOPS/W, model only | 5.19 TOPS/W, model only |
@@ -215,11 +226,9 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
 
 ### 2.1.5 What this section deliberately leaves open
 
-- The pads exist for the drive and the trimmers: `layout.build_chip` draws one per channel of
-  §2.1.1 and §2.1.3 and names it in the layout manifest. §2.1.2 has no pad — nothing on the
-  die carries a photocurrent, so the detector's name is reserved in `host_interface.json`
-  and nowhere else. No netlist does, none of them is simulated and none is packaged. §6 is
-  the contract for them.
+- The pads exist for the drive, the trimmers and the detectors: `layout.build_chip` draws one
+  per channel of §2.1.1, §2.1.2 and §2.1.3 and names it in the layout manifest. No netlist
+  does, none of them is simulated and none is packaged. §6 is the contract for them.
 - There is no driver, TIA, ADC, clock or control bus in this repository, so every value in
   the `TBD` rows above has to come from the host's own specification.
 - This contract says what the host must provide for the *modelled* chip. It does not
@@ -227,8 +236,8 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
   surrogate and the mux, MZM and hybrid are analytic fits (§7).
 - When the grxgpu interface is known, the TBDs belong here, next to the optical port table
   they pair with — not in §5, which is the per-block photonic parameter set. The four
-  detector rows of §2.1.2 are not host questions in the same sense: they describe a device
-  this tree would have to draw, so they close when a diode is built, not when grxgpu answers.
+  detector rows of §2.1.2 are not host questions in the same sense: they describe the drawn
+  diode, so they close when a solved diode replaces it, not when grxgpu answers.
 - `pta host-interface` writes this subsection as `artifacts/host_interface.json` (schema
   `pta-host-interface/1`): every value is read from the configuration and the layout
   manifest, and each `TBD` row above is emitted as a `null` with its reason, so the file
@@ -258,7 +267,7 @@ source. They fall into four groups, so one conversation with the host side can c
 | What is the TIA's gain, bandwidth, output common mode and input noise? | `tia_transfer` | transimpedance Ω, Hz, V, pA/√Hz |
 | What converter resolution reads the pair? | `adc_bits` | bits, and its full scale |
 | How are the `K` lines separated before conversion? | `line_separation` | per-line filters ahead of one converter, or `K` converters on the pair |
-| Does grxgpu supply the photodiodes? | `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | datasheet values if yes; if no, the four rows stay open until an on-die diode is drawn (§6) |
+| Does grxgpu supply the photodiodes? | `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | datasheet values if yes; if no, the four rows stay open until the drawn diode is solved (§6) |
 
 **Thermal.**
 
@@ -629,10 +638,10 @@ The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR
 
 ## 6. Electrical and thermal terminals — **pads and nets drawn, no circuit**
 
-The pads exist for the drive and the trimmers; the electrical model does not.
-`layout.build_chip` draws one pad per drive and heater channel on the layer its device
-already uses — RF metal `(12,0)` for the MZM electrodes, TiN `(10,0)` for the trimmers, each
-with a passivation opening on `(70,0)` — and records it in
+The pads exist for the drive, the trimmers and the detectors; the electrical model does not.
+`layout.build_chip` draws one pad per drive, heater and detector channel on the layer its
+device already uses — RF metal `(12,0)` for the MZM electrodes and detector pads, TiN
+`(10,0)` for the trimmers, each with a passivation opening on `(70,0)` — and records it in
 `layout_manifest.json → terminals` with its name, centre, size and the device it is anchored
 to. A pad is the same net as its device: it is either drawn over the device's own shape or
 joined to it by a lead that starts inside that shape. So the heater layer's component count
@@ -644,6 +653,7 @@ C0 and C1 pads 1 um apart, which shorted their `RF_P` nets, so one row per line 
 | Pad | Count | Layer | Anchored to |
 |---|---|---|---|
 | `RF_P_MZM_L{i}_C{k}`, `RF_N_MZM_L{i}_C{k}`, `RF_G_MZM_L{i}_C{k}` | 36 (12 triples) | `(12,0)` | signal trace, and both ground planes, of `MZM_L{i}_C{k}` |
+| `PD_POS_{i}`, `PD_NEG_{i}` | 8 | `(12,0)` | top-metal contact on the on-die photodiode in `HOMODYNE_HYBRID_L{i}` |
 | `HEAT_RING_L{i}_C{k}` | 12 | `(10,0)` | mux ring trimmer |
 | `HEAT_LO_{i}` | 4 | `(10,0)` | hybrid LO-arm trimmer |
 | `HEAT_ROUTE_MZM_L{i}_C{k}`, `HEAT_ROUTE_IN_{i}`, `HEAT_ROUTE_OUT_{i}` | 20 | `(10,0)` | the route's lead-in trimmer |
@@ -651,8 +661,9 @@ C0 and C1 pads 1 um apart, which shorted their `RF_P` nets, so one row per line 
 **Nets.** `layout_manifest.json → nets` says which pads are one electrical net, so wiring
 can key on a net id instead of parsing pad names. One net per pad today — 12 `rf_signal`
 (`RF_P_…` driven), 24 `rf_return` (`RF_N_…` and `RF_G_…`, the two ground planes of
-that modulator, so neither is left floating) and 36 `thermal` — each carrying the pad
-list, the device it is anchored to and its role:
+that modulator, so neither is left floating), 8 `photocurrent` (`PD_POS_…` and
+`PD_NEG_…` from the on-die photodiodes) and 36 `thermal` — each carrying the pad list, the
+device it is anchored to and its role:
 
 ```
 {"name": "NET_RF_P_MZM_L0_C0", "kind": "rf_signal", "pads": ["RF_P_MZM_L0_C0"],
@@ -664,23 +675,21 @@ a daisy-chained heater bus, would be one net with several `pads`, which is why t
 a list and not a single name. Nothing merges today, because the build draws one pad per
 drive and heater channel.
 
-**Detector pads — named, not drawn.** The balanced pair's pads are the one terminal the
-GDS does not carry, and the manifest holds no rectangle, no coordinate and no reserved area
-for them. The hybrid's `PD_POS`/`PD_NEG` are optical ports and no photodiode is drawn, so
-there is no device metal for a lead to start in; a pad there would be a bond target with
-nothing under it, on a die whose detector would still be the host's. So `pta host-interface`
-carries the names instead: each `detection.channels` entry lists `planned_terminals` with
-`drawn: false`, which says a `PD_POS_{i}`/`PD_NEG_{i}` pad is planned for the space on
-`(12,0)` below its hybrid and does not exist yet. Drawing bare metal now would spend eight
-openings on a placeholder; it arrives with the diode, and with it the `photocurrent` net
-kind the netlist would then carry.
+**On-die photodiodes and detector pads — drawn.** Each `HOMODYNE_HYBRID_L{i}` cell now
+carries its balanced photodiode pair on the hybrid's two PD port planes: a 4 µm waveguide
+stub, a 14 µm absorber on the photodiode layer `(22,0)` and a 10 × 6 µm top-metal contact
+over the absorber. The layout leads each contact to a 40 µm pad on `(12,0)` with a 40 µm
+passivation opening: `PD_POS_{i}` sits 30 µm above and `PD_NEG_{i}` 30 µm below its lane
+centreline, so the two pads clear each other and the other lanes. That pad row pushes the
+right die edge out by 70 µm, to `x = 11 889.0 µm`, and `COMB_LO_IN_{i}` moved with it. The
+detector's net is the new `photocurrent` kind, and each `host_interface.json`
+`detection.channels` entry names its drawn `terminal` (name, net, layer, centre, pad size).
 
 What is still missing: no S-parameter or impedance for any pad, no drive or thermal model,
 and no bond pattern. `pta host-interface` reads the pads and the nets and writes the
 contract of §2.1 as `artifacts/host_interface.json`, so a host binds to names and nets the
-build draws rather than to block ports — the detector names excepted, since those are
-reserved and not drawn. Anything below remains the proposed contract for the behaviour
-those pads will have; nothing here is currently simulated.
+build draws rather than to block ports. Anything below remains the proposed contract for
+the behaviour those pads will have; nothing here is currently simulated.
 
 | Proposed terminal | Block | Quantity | Reference |
 |---|---|---|---|
