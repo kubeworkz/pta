@@ -1,0 +1,42 @@
+# Bench carrier / probe-card fan-out for the chip's 40 um pads.
+#
+# The chip has 80 pads at 40 um: 72 drive and heater pads plus 8 detector pads. A probe
+# station or a bonded carrier cannot land on them directly. `pta bench-carrier` reads the
+# pad centres from layout_manifest.json, draws one 40 um footprint per pad, one test point
+# outside the die per pad, a leader and a carrier border, and checks the drawing against
+# this card.
+#
+# This is a local card, not a probe-card vendor's rules. No vendor has given us its pad
+# size or pitch, so the values below are the ones this build draws to, and `status: local`
+# travels with the report. A vendor's card replaces this file and nothing else changes.
+version: 1
+name: PTA bench carrier fan-out
+status: local
+source: >-
+  local placeholder: the test-point size, pitch, rows, gap, margin and line width
+  src/pta/bench.py draws to, not a probe-card vendor's rules
+
+fanout:
+  # Test-point pad side, um: large enough for a DC probe or a wire bond.
+  test_pad_um: 300.0
+  # Centre-to-centre test-point pitch, um: leaves a 200 um gap between pads.
+  pitch_um: 500.0
+  # Die-side pad side, um: must match the manifest's drawn pad size.
+  die_pad_um: 40.0
+  # Width of one leader line, um.
+  trace_um: 12.0
+  # Gap from the die edge to the nearest test-point row, um.
+  row_gap_um: 800.0
+  # Carrier border to the nearest pad, um.
+  margin_um: 1000.0
+  # Width of the drawn carrier border, um.
+  outline_um: 50.0
+  # Rows of test points: one above and one below the die (1 or 2).
+  rows: 2
+
+# The drawing's own layers. None may be a design layer (configs/layer_map.yaml) or the
+# layer a shuttle reserves for its frame and alignment marks (0/0).
+layers:
+  die_pad: [30, 0]
+  metal: [31, 0]
+  outline: [32, 0]

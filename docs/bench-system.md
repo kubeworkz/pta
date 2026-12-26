@@ -1,10 +1,14 @@
 # Stage-1 bench system
 
-Status: **plan only**. No board, probe card, fibre array or measurement exists yet.
-This document defines the first bench: the photonic chip plus bench instruments, bench
-DAC/RF boards and TIA/ADC evaluation boards, with no custom electronics. Stage 2 is the
-custom driver/TIA module. Every number below is read from `configs/pta.yaml`,
-`artifacts/layout_manifest.json` and `artifacts/host_interface.json` of the golden build.
+Status: **plan only**. No board, probe card, fibre array or measurement exists yet. The pad fan-out drawing `artifacts/pta_bench_carrier.gds` is generated from the layout
+manifest; it maps the 80 pads to 80 test points for the DC probe test (§4). Its SVG
+preview `artifacts/pta_bench_carrier.svg` shows the same pad map and test point rows
+without a GDS viewer. This document
+defines the first bench: the photonic chip plus bench instruments, bench DAC/RF boards
+and TIA/ADC evaluation boards, with no custom electronics. Stage 2 is the custom
+driver/TIA module. Every number below is read from `configs/pta.yaml`,
+`artifacts/layout_manifest.json`, `artifacts/host_interface.json` and
+`artifacts/bench_carrier_report.json` of the golden build.
 
 ## 1. What stage 1 proves
 
@@ -32,6 +36,7 @@ foundry DRC/LVS deck.
 | Photodiodes | On-die balanced pair in each `HOMODYNE_HYBRID_L{i}` cell; drawn 14 × 4.8 µm absorber with top-metal contact; not measured or solved yet |
 | Detector pads | 8 pads `PD_POS_{i}`, `PD_NEG_{i}` on RF metal (x = 11 869.0 µm, y = lane_y ± 30 µm), 40 × 40 µm |
 | Detector ports | 8 optical ports `PD_POS_{i}`, `PD_NEG_{i}` at x = 11 819.0 µm: on-die detector planes, **not fibre ports** |
+| Pad fan-out drawing | `artifacts/pta_bench_carrier.gds`: 80 test points TP01–TP80, one per pad, 300 × 300 µm at 500 µm pitch; pad map in §4 |
 | MZM drive | 12 differential pairs at 25 GBd, 10 V peak-to-peak differential, 50 Ω per terminal, null at 0 V |
 | RF pads | 12 GSG pad sets, 40 × 40 µm pads: P at x = 4970, N at 4920, G at 5040 µm |
 | Heater pads | 36 TiN pads, 40 × 40 µm, 2.5 mW model budget each (25 mW/π design heater) |
@@ -82,7 +87,122 @@ The right edge now carries only the 4 LO optical ports; the 8 PD ports are detec
 inside the die. The LO ports share the 631 µm lane pitch; each LO port is 80 µm below the
 lane's `PD_NEG` port plane.
 
-## 4. What has to be on the bench
+## 4. Pad map and test points
+
+`artifacts/pta_bench_carrier.gds`, `artifacts/pta_bench_carrier.svg` and
+`artifacts/bench_carrier_report.json` are the bench fan-out drawing, written by
+`pta bench-carrier` (and by `pta all`). The SVG is a simple preview of the drawing: it
+shows the carrier border, the die box, all leaders, the die-side footprints and every
+test point with its TP number. The card is `configs/bench_carrier.yaml` and its `status`
+reads `local`.
+
+The drawing covers all 80 pads at 40 × 40 µm: the 72 drive and heater pads and the 8
+detector pads. Each pad has one 40 × 40 µm die-side footprint on layer 30/0, one 300 ×
+300 µm test-point pad on layer 31/0, and one 12 µm leader from the footprint centre to the
+test-point centre. Layer 32/0 is a closed 50 µm border around the 22.800 × 6.451 mm
+carrier, 1.000 mm outside the die and test-point rows. The drawing is a probe-card needle
+map: the 80 leaders include 188 plan-view crossings. Crossings are allowed for needles
+and are not shorts. For a bonded carrier, each test point is a 300 µm bond or probe pad.
+
+Test points are in two rows outside the die, at 500 µm pitch. The gap between adjacent
+test points is 200 µm. Column `k` in a row is `x = x_first + (k − 1) · 500` µm.
+
+| Row | Test points | Count | y (µm) | x_first (µm) | x_last (µm) |
+|---|---|---|---|---|---|
+| Top | TP01–TP38 | 38 | 2103.5 | −3305.5 | 15 194.5 |
+| Bottom | TP39–TP80 | 42 | −2047.5 | −4305.5 | 16 194.5 |
+
+The divider between the top and bottom rows is the die centreline y = 28.0 µm: a pad
+above it goes to the top row, and a pad below it goes to the bottom row. Within a row,
+test points run left to right, and pads in one x column run nearest the row first. Every
+pad net is `NET_<pad name>` in `layout_manifest.json`. `bench_carrier_report.json` →
+`pad_map` holds each pad's centre, role, net and test-point coordinates.
+
+### 4.1 RF pad map — 36 pads, 12 GSG sets
+
+| Lane | Line | P pad | N pad | G pad | P test point | N test point | G test point |
+|---|---|---|---|---|---|---|---|
+| 0 | 0 | `RF_P_MZM_L0_C0` | `RF_N_MZM_L0_C0` | `RF_G_MZM_L0_C0` | TP47 | TP41 | TP59 |
+| 0 | 1 | `RF_P_MZM_L0_C1` | `RF_N_MZM_L0_C1` | `RF_G_MZM_L0_C1` | TP46 | TP40 | TP58 |
+| 0 | 2 | `RF_P_MZM_L0_C2` | `RF_N_MZM_L0_C2` | `RF_G_MZM_L0_C2` | TP45 | TP39 | TP57 |
+| 1 | 0 | `RF_P_MZM_L1_C0` | `RF_N_MZM_L1_C0` | `RF_G_MZM_L1_C0` | TP50 | TP44 | TP62 |
+| 1 | 1 | `RF_P_MZM_L1_C1` | `RF_N_MZM_L1_C1` | `RF_G_MZM_L1_C1` | TP49 | TP43 | TP61 |
+| 1 | 2 | `RF_P_MZM_L1_C2` | `RF_N_MZM_L1_C2` | `RF_G_MZM_L1_C2` | TP48 | TP42 | TP60 |
+| 2 | 0 | `RF_P_MZM_L2_C0` | `RF_N_MZM_L2_C0` | `RF_G_MZM_L2_C0` | TP10 | TP04 | TP22 |
+| 2 | 1 | `RF_P_MZM_L2_C1` | `RF_N_MZM_L2_C1` | `RF_G_MZM_L2_C1` | TP11 | TP05 | TP23 |
+| 2 | 2 | `RF_P_MZM_L2_C2` | `RF_N_MZM_L2_C2` | `RF_G_MZM_L2_C2` | TP12 | TP06 | TP24 |
+| 3 | 0 | `RF_P_MZM_L3_C0` | `RF_N_MZM_L3_C0` | `RF_G_MZM_L3_C0` | TP07 | TP01 | TP19 |
+| 3 | 1 | `RF_P_MZM_L3_C1` | `RF_N_MZM_L3_C1` | `RF_G_MZM_L3_C1` | TP08 | TP02 | TP20 |
+| 3 | 2 | `RF_P_MZM_L3_C2` | `RF_N_MZM_L3_C2` | `RF_G_MZM_L3_C2` | TP09 | TP03 | TP21 |
+
+### 4.2 Heater pad map — 36 pads
+
+| Pad | Role | Test point |
+|---|---|---|
+| `HEAT_LO_0` | LO arm | TP75 |
+| `HEAT_LO_1` | LO arm | TP76 |
+| `HEAT_LO_2` | LO arm | TP34 |
+| `HEAT_LO_3` | LO arm | TP33 |
+| `HEAT_RING_L0_C0` | mux ring | TP63 |
+| `HEAT_RING_L0_C1` | mux ring | TP65 |
+| `HEAT_RING_L0_C2` | mux ring | TP67 |
+| `HEAT_RING_L1_C0` | mux ring | TP64 |
+| `HEAT_RING_L1_C1` | mux ring | TP66 |
+| `HEAT_RING_L1_C2` | mux ring | TP68 |
+| `HEAT_RING_L2_C0` | mux ring | TP26 |
+| `HEAT_RING_L2_C1` | mux ring | TP28 |
+| `HEAT_RING_L2_C2` | mux ring | TP30 |
+| `HEAT_RING_L3_C0` | mux ring | TP25 |
+| `HEAT_RING_L3_C1` | mux ring | TP27 |
+| `HEAT_RING_L3_C2` | mux ring | TP29 |
+| `HEAT_ROUTE_IN_0` | route lead | TP69 |
+| `HEAT_ROUTE_IN_1` | route lead | TP70 |
+| `HEAT_ROUTE_IN_2` | route lead | TP32 |
+| `HEAT_ROUTE_IN_3` | route lead | TP31 |
+| `HEAT_ROUTE_MZM_L0_C0` | route lead | TP53 |
+| `HEAT_ROUTE_MZM_L0_C1` | route lead | TP52 |
+| `HEAT_ROUTE_MZM_L0_C2` | route lead | TP51 |
+| `HEAT_ROUTE_MZM_L1_C0` | route lead | TP56 |
+| `HEAT_ROUTE_MZM_L1_C1` | route lead | TP55 |
+| `HEAT_ROUTE_MZM_L1_C2` | route lead | TP54 |
+| `HEAT_ROUTE_MZM_L2_C0` | route lead | TP16 |
+| `HEAT_ROUTE_MZM_L2_C1` | route lead | TP17 |
+| `HEAT_ROUTE_MZM_L2_C2` | route lead | TP18 |
+| `HEAT_ROUTE_MZM_L3_C0` | route lead | TP13 |
+| `HEAT_ROUTE_MZM_L3_C1` | route lead | TP14 |
+| `HEAT_ROUTE_MZM_L3_C2` | route lead | TP15 |
+| `HEAT_ROUTE_OUT_0` | route lead | TP74 |
+| `HEAT_ROUTE_OUT_1` | route lead | TP73 |
+| `HEAT_ROUTE_OUT_2` | route lead | TP72 |
+| `HEAT_ROUTE_OUT_3` | route lead | TP71 |
+
+### 4.3 Detector pad map — 8 pads, 4 pairs
+
+| Pad | Role | Test point |
+|---|---|---|
+| `PD_NEG_0` | PD NEG | TP77 |
+| `PD_NEG_1` | PD NEG | TP79 |
+| `PD_NEG_2` | PD NEG | TP38 |
+| `PD_NEG_3` | PD NEG | TP36 |
+| `PD_POS_0` | PD POS | TP78 |
+| `PD_POS_1` | PD POS | TP80 |
+| `PD_POS_2` | PD POS | TP37 |
+| `PD_POS_3` | PD POS | TP35 |
+
+### 4.4 DC probe test points (bring-up step 0)
+
+| Test point group | Pads | Count | What to check at the test point | Pass when |
+|---|---|---|---|---|
+| All test points | TP01–TP80 | 80 | Continuity from the test point to the chip pad on a bonded carrier, or from the test point pad to its needle tip on a probe card; insulation to neighbouring test points | every test point reaches its pad and net; no short |
+| RF | `RF_P/N/G_MZM_L{i}_C{k}` | 36 | Probe P, N and G of each GSG set: P and N reach their pads, G reaches ground; P-to-G and N-to-G are open at DC; adjacent sets are insulated | no RF pad short to ground, no open to its pad |
+| Heater | `HEAT_*` (mux ring, route lead, LO arm) | 36 | Probe each test point to its heater pad; measure resistance to the bench ground return; check adjacent heaters are insulated | every heater pad reached, no short; record resistance in Ω (no pass limit until blocker 5 is closed) |
+| Detector | `PD_POS_{i}`, `PD_NEG_{i}` | 8 | Probe each test point: POS and NEG reach their pads; the four pairs are insulated from each other and from the RF pads | every detector pad reached, no short; dark current and response are measured in step 1 |
+
+Record each result with the probe card or carrier used, the temperature and the meter
+settings. A pass closes the pad-map part of blocker 4. The physical carrier or probe card
+is still a bench build item.
+
+## 5. What has to be on the bench
 
 | Subsystem | Required capability | Source of the number |
 |---|---|---|
@@ -97,17 +217,19 @@ lane's `PD_NEG` port plane.
 | Thermal control | Thermal chuck or stage at 25, 40 and 65 °C | `optics_temperature_c` |
 | RF test | VNA and fast photodiode for EO `S21`; PRBS/BERT for the 12-pair eye; sampling scope for eye and skew | bench rows 2 and 3 |
 | Optical test | Power meter and optical spectrum analyser for coupling, resonance and line balance | bench row 1 |
+| Pad fan-out / probe card | Probe card or bonded carrier built from `pta_bench_carrier.gds`: 80 test points TP01–TP80, 300 × 300 µm at 500 µm pitch; test point map in §4 | `bench_carrier_report.json` |
+| DC probe | Probe station with ohmmeter or SMU for step 0, landing on TP01–TP80: continuity, insulation, heater resistance, RF pad to ground | `bench_carrier_report.json` |
 | Control | PC or MCU to set DAC codes, heater currents and read the 4 detector pairs | `verify.lane_trim` sequence |
 
 The line-separation question stays open: each PD pair carries all 3 lines, so the bench
 must pick per-line filters ahead of one ADC, or 3 ADCs per pair (`host_interface.json →
 tbd → line_separation`).
 
-## 5. Bring-up order
+## 6. Bring-up order
 
 | Step | Action | Pass when |
 |---|---|---|
-| 0 | DC probe test on the chip: heater resistance, pad-to-net continuity, pad-to-pad insulation, RF pad to ground | each pad reaches its net, no short |
+| 0 | DC probe test on the chip through `pta_bench_carrier.gds`: probe or bond at TP01–TP80 (§4). Check continuity, heater resistance, pad-to-pad insulation, RF P and N to G | each test point reaches its pad and net, no short |
 | 1 | Couple the signal comb into the left edge; with the LO off, read the detector pads and align all 12 fibres | all 12 signal paths transmit with a stable spectrum, and each of the 8 detector pads responds |
 | 2 | Heater efficiency at temperature (bench row 1): sweep one mux-ring heater against resonance shift at 25, 40, 65 °C | trim at 65 °C stays inside 2.5 mW (`thermal.headroom_derated` ≥ 1) and the mW/K curve is recorded |
 | 3 | EO `S21` and `V_π` on one MZM (bench row 2), VNA with fast PD, all other pairs idle | 3 dB point ≥ 25 GHz; measured `V_π` picks the 5, 10 or 20 mm modulator |
@@ -118,18 +240,20 @@ tbd → line_separation`).
 A pass retires a `tbd` row. A fail changes the assumption and the model together; record
 each result with the temperature, bias and fibre alignment it was taken at.
 
-## 6. Blockers to fix before a bench build
+## 7. Blockers to fix before a bench build
 
 | # | Blocker | Why it stops the bench |
 |---|---|---|
 | 1 | Photodiode is not measured | The on-die photodiode is drawn, but no measured or solved device model exists. Responsivity, capacitance, dark current, bias dependence and readout bandwidth must be measured on the bench |
 | 2 | LO comb needs a 1×4 split | One LO input per lane; the split must be coherent across all 4 lanes, with equal power |
 | 3 | Row 1 needs a heated ring test site | The test-structure rings in `pta_test_structures.gds` are passive. Row 1 must either use a mux ring on the chip or add a dedicated heater test ring |
-| 4 | Heater, RF and detector bond-out | 80 pads at 40 µm sit on the top metal with no bus, probe card or bond pattern. A carrier PCB or probe card is part of the bench build |
+| 4 | Heater, RF and detector bond-out | `pta_bench_carrier.gds` maps all 80 pads (72 drive/heater plus 8 detector) to TP01–TP80, but no physical carrier PCB or probe card exists yet. Its needles, bonds and RF launches are part of the bench build |
 | 5 | Heater drive range is unknown | No heater resistance is drawn or measured; the 2.5 mW budget is a model value, not a drive point |
 
-## 7. Not in stage 1
+## 8. Not in stage 1
 
 * Custom driver and TIA ASICs (stage 2).
 * An in-package laser tile and fibre feedthrough (stage 3 / CPO).
 * Foundry DRC/LVS sign-off and packaging.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.

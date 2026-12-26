@@ -11,6 +11,7 @@ import gdstk
 import numpy as np
 
 from . import (
+    bench as bench_module,
     blocks,
     core as core_module,
     deck,
@@ -395,6 +396,15 @@ def run_pipeline(
     tested = teststruct_module.run(cfg)
     artifacts["test_gds"] = tested.gds_path
     artifacts["test_structures"] = tested.report_path
+
+    # -- 4e2. bench carrier fan-out -----------------------------------------
+    # The pad map and test points are read from the manifest just written, so the drawing
+    # follows this build's terminals and not a memory of the golden layout. A failed
+    # check is recorded in the report, not raised: the run goes on to the circuit solve.
+    fanout = bench_module.run(cfg)
+    artifacts["bench_gds"] = fanout.gds_path
+    artifacts["bench_svg"] = cfg.path("bench_svg")
+    artifacts["bench_carrier"] = fanout.report_path
 
     # -- 4f. cell library ---------------------------------------------------
     # Every device is held to the cell the library card names, so a device drawn at another

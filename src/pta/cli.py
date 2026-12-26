@@ -415,6 +415,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layer map (default: configs/layer_map.yaml at the repository root)",
     )
+    bench_parser = subparsers.add_parser(
+        "bench-carrier",
+        help="draw the bench carrier/probe-card fan-out for the 40 um pads and check it",
+        parents=[common],
+    )
+    bench_parser.add_argument(
+        "--card",
+        default=None,
+        help="bench carrier card (default: configs/bench_carrier.yaml at the repository root)",
+    )
+    bench_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the drawn terminals (default: layout_manifest.json)",
+    )
     pdk_parser = subparsers.add_parser(
         "pdk",
         help="check the chip's devices against the cell library",
@@ -725,6 +740,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "deck_lvs", "submission", "device_list",
                                              "device_list_csv", "layer_map", "layer_map_csv",
                                              "frame_gds", "frame", "test_gds", "test_structures",
+                                             "bench_gds", "bench_svg", "bench_carrier",
                                              "pdk", "em_blocks", "em_plan",
                                              "scaling",
                                              "verify", "metrics", "t3d_design")]
@@ -920,6 +936,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         for check in tested.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<10} {check['detail']}")
+        return 0
+
+    if args.command == "bench-carrier":
+        from . import bench as bench_module
+
+        try:
+            result = bench_module.run(
+                cfg, card_path=args.card, manifest_path=args.manifest
+            )
+        except bench_module.BenchCarrierError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {result.gds_path}")
+        if result.report.get("preview_svg"):
+            print(f"  {result.report['preview_svg']}")
+        print(f"  {result.report_path}")
+        print("")
+        print(f"  {bench_module.summarize(result.report)}")
+        # Every check, because each one is a claim about how the pads will be reached.
+        for check in result.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<12} {check['detail']}")
         return 0
 
     if args.command == "pdk":
