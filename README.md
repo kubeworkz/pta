@@ -160,7 +160,7 @@ freeform scale so the mask is binarised while it is optimised. Every port is see
 ```bash
 PTA_STEPS=4 python run_design_submit_v8.py        # epoch count (default 1)
 PTA_ESTIMATE_ONLY=1 python run_design_submit_v8.py   # cost estimate, no solve
-PTA_RESUME=1 PTA_START_STEP=4 PTA_STEPS=36 python run_design_submit_v8.py   # continue the schedule
+PTA_RESUME=1 PTA_START_STEP=4 PTA_STEPS=37 python run_design_submit_v8.py   # 3 epochs done; run steps 4-40
 ```
 
 **Cost.** One epoch bills about **3.9 FlexCredits** (12 simulations at ~0.32 each, adjoint
@@ -178,7 +178,7 @@ those results are not retrievable from the portal afterwards.
 to cost Z"). The optimizer aborts and the script exits non-zero. No density, GDS or
 verification artifact is written by that attempt — those are produced after the loop — but
 the epochs that did finish are in `artifacts/tidy3d/design_v8_history.hdf5`. Top up and
-continue with `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1>`.
+continue with `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1> PTA_STEPS=<40 - completed epochs>`. Set `PTA_STEPS` explicitly: it defaults to 1, so a resume without it runs one step and then goes on to verification.
 
 Before the full-core solve, upload `tidy3d/tidy3d_validate_straight.json` and work through
 [`docs/tidy3d-validation.md`](docs/tidy3d-validation.md): a straight guide must show a

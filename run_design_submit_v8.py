@@ -9,7 +9,13 @@ resulting ``BatchData``.
 Usage::
 
     PTA_STEPS=1 ./.venv/Scripts/python.exe run_design_submit_v8.py
+    PTA_RESUME=1 PTA_START_STEP=4 PTA_STEPS=37 ./.venv/Scripts/python.exe run_design_submit_v8.py
     PTA_ESTIMATE_ONLY=1 ./.venv/Scripts/python.exe run_design_submit_v8.py
+
+The saved history has 3 of the 40 epochs done, so ``PTA_START_STEP=4`` with
+``PTA_STEPS=37`` runs steps 4 through 40. ``PTA_STEPS`` defaults to 1, so a resume
+must set it to the steps left; otherwise the loop runs one step and the script goes
+on to verification.
 """
 
 from __future__ import annotations

@@ -133,7 +133,7 @@ monitor on the same plane and fits the group index from the phase slope.
    comb line and input port, each with its own mode source), optimises the mask against the
    phase/gain-invariant overlap under the conic filter and beta schedule with the
    erosion/dilation penalty, and writes the density, the design `SimulationData` and the
-   core GDS. `PTA_RESUME=1 PTA_START_STEP=<n>` continues the schedule from the history.
+   core GDS. `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1> PTA_STEPS=<40 - completed epochs>` continues the schedule from the history; `PTA_STEPS` defaults to 1, so a resume must set it or it runs one step and goes on to verification.
 2. Re-run the 4 `tidy3d_verify_in*.json` simulations, export each input's `(K, N)`
    output amplitudes, and assemble `core_smatrix.npz` with
    `pta import-em --density <mask.npy> --monitors <dir>` (validates the density grid,
