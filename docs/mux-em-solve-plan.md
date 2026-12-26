@@ -153,3 +153,5 @@ its transpose); the bus-launch check does not turn it into a four-port import.
    labels the mux block `em_verified`, and `pta em-blocks` checks the artifact
    against `configs/em_blocks.yaml` (`wdm_mux: mux_npz`).
 4. Compare the imported response with `smodels.mux_model` on the comb lines.
+
+MIT, © 2026 Dave Cook. See `LICENSE` in the repository root.
