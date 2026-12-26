@@ -1,18 +1,24 @@
 # Stage-3 in-package laser tile and fibre feedthrough
 
-**Status: plan only.** No package, laser tile, fibre feedthrough or measurement exists
-yet. Stage 1 ([`docs/bench-system.md`](bench-system.md)) measures the chip on a bench.
-Stage 2 ([`docs/module-card.md`](module-card.md)) plans the electrical card around it and
-keeps the light sources external. Stage 3 puts the light source on the package: an
-in-package laser tile and a fibre feedthrough that carries the tile outputs to the chip
-edge couplers. This is option C in [`docs/gpu-pta-integration.md`](gpu-pta-integration.md)
-§3.
+**Status: plan and checked local layout.** No package, laser tile, fibre feedthrough or
+measurement exists yet. Stage 1 ([`docs/bench-system.md`](bench-system.md)) measures the
+chip on a bench. Stage 2 ([`docs/module-card.md`](module-card.md)) plans the electrical
+card around it and keeps the light sources external. Stage 3 puts the light source on the
+package: an in-package laser tile and a fibre feedthrough that carries the tile outputs
+to the chip edge couplers. This is option C in
+[`docs/gpu-pta-integration.md`](gpu-pta-integration.md) §3.
 
 This page, [`configs/laser_tile.yaml`](../configs/laser_tile.yaml) and the report written
 by `pta laser-tile` are the stage-3 plan. The report reuses the package link budget in
 [`docs/compact-model.md`](compact-model.md) §2.2 and `pta cpo`; it does not invent a
 second loss model. Every number is a model output or a marked local assumption
 (`status: local`), not a measurement.
+
+A local package assembly drawing is also built. `pta laser-package` reads
+[`configs/laser_package.yaml`](../configs/laser_package.yaml), the stage-3 plan card and
+`artifacts/layout_manifest.json`, then writes `pta_laser_package.gds`,
+`pta_laser_package.svg` and `laser_package_report.json`. This is a placeholder local
+layout drawing, not a package vendor's drawing, a built assembly or a measurement.
 
 ## 1. What stage 3 changes
 
@@ -103,9 +109,11 @@ fibres go to the right edge. The 8 detector planes are on-die and add no fibre.
 return optical path. A feedthrough pitch that differs from the chip's fibre pitch also
 fails the check.
 
-No package drawing, fibre attach, hermetic seal, bend-radius limit, alignment tolerance or
-CTE model exists yet. The 80 °C limit is a local assumption, not a measured ferrule or
-fibre rating, and the thermal isolation row stays null.
+The local package assembly drawing (§6.1) places the tile and two feedthrough blocks and
+routes the 16 fibres. It is a placeholder drawing, not a package design. Fibre attach,
+hermetic seal, bend-radius limit, alignment tolerance and CTE model do not exist yet. The
+80 °C limit is a local assumption, not a measured ferrule or fibre rating, and the thermal
+isolation row stays null.
 
 ## 5. Link budget from `pta cpo`
 
@@ -151,14 +159,50 @@ report is written. A manifest with a missing port, a wrong port direction, a pit
 does not match the chip, detector fibres requested, or an optics target above the local
 face limit writes a report with `passes: false` and the failing check named.
 
+### 6.1 Local package assembly drawing
+
+`pta laser-package` reads [`configs/laser_package.yaml`](../configs/laser_package.yaml),
+[`configs/laser_tile.yaml`](../configs/laser_tile.yaml) and
+`artifacts/layout_manifest.json`. It writes `pta_laser_package.gds`,
+`pta_laser_package.svg` and `laser_package_report.json`. `pta all` runs the same step and
+adds all three files to the portal bundle. The drawing is local geometry in chip-manifest
+micrometres (`status: local`), not a package vendor's rules.
+
+The drawing places the tile to the left of the chip. It draws 3 laser blocks, 4 LO
+combiners and 16 monitor taps inside the tile. The 12 signal fibres run straight from the
+tile right edge to the left-edge chip ports at the same y. The 4 LO fibres run above the
+chip and drop down the right side to the right-edge chip ports. The left feedthrough block
+sits between the tile and the left chip edge; the right feedthrough block sits just right
+of the right chip edge. All 16 fibres cross their block. The package border encloses the
+chip, tile, both blocks, components and fibres. The drawing uses six local layers:
+40/0 package, 41/0 chip, 42/0 tile, 43/0 feedthrough, 44/0 fibre and 45/0 component.
+
+```bash
+pta laser-package
+pta laser-package --card configs/laser_package.yaml --manifest artifacts/layout_manifest.json
+```
+
+| Check | What it holds |
+|---|---|
+| `ports` | 24 optical ports in the manifest: 16 light inputs (12 signal left, 4 LO right) and 8 on-die detector planes; port names, centers and directions agree |
+| `tile` | tile rectangle left of the chip; 3 laser blocks, 4 LO combiners and 16 monitor taps drawn inside the tile |
+| `feedthrough` | left and right feedthrough blocks drawn; all 16 fibres cross their block; 127 µm card pitch matches the chip pitch and the drawn fibre spacing; 0 detector fibres |
+| `fibres` | 16 fibre polygons drawn in the GDS; every start at the tile edge and every end at its manifest chip port; no fibre enters the chip interior and no two fibres cross; route lengths are reported as geometry only |
+| `outline` | four package border bars make a closed border and enclose the chip, tile, feedthrough blocks, components and fibres |
+| `layers` | six card layers only, none a design layer and none the reserved 0/0 layer |
+
+The route lengths are local drawing geometry. The optical loss stays the `pta cpo` 0.60 dB
+feedthrough package-path assumption; the drawing does not scale loss by fibre length. A
+bad layout card, a missing manifest port or a broken drawing fails with the check named.
+
 ## 7. Open items before a package
 
 | # | Open item | Why it blocks a package |
 |---|---|---|
-| 1 | No tile or package exists | The 3 CW seed lasers, 4 LO combiners and 16 monitor taps are local planning choices. No laser, combiner, monitor photodiode or package substrate has been designed or built |
+| 1 | No tile or package part exists | The 3 CW seed lasers, 4 LO combiners, 16 monitor taps and the package assembly are local planning choices and a local drawing. No laser, combiner, monitor photodiode or package substrate has been designed or built |
 | 2 | Laser source choice and efficiency | One CW laser per line is a placeholder; a comb generator is not modelled. The 20% wall-plug efficiency and the 1.195 W tile power are model assumptions, not measured parts |
 | 3 | Feedthrough optics are assumptions | The 3.30 dB package path, 127 µm pitch and MT-class ferrule are placeholders. No fibre array, ferrule, edge coupler or connector has been measured, and back-reflection and polarisation are absent |
-| 4 | Feedthrough mechanics do not exist | The dual-edge 16-fibre attach, alignment, bend radius, hermetic seal, strain relief and CTE matching have no drawing or tolerance budget |
+| 4 | Feedthrough mechanics are a local drawing only | The dual-edge 16-fibre layout is a local drawing; the attach, alignment, bend radius, hermetic seal, strain relief and CTE matching have no tolerance budget or measured part |
 | 5 | Thermal plan is a limit, not a model | The 65 °C optics target and 80 °C face limit are local values. The 0.956 W waste heat has no thermal resistance, isolation, fibre heating or cooling path, so the 15 K headroom is not a verified design margin |
 | 6 | Detector partition is assumed on die | The plan gives the 8 detector planes 0 fibres. If detectors move off die, the feedthrough needs 8 return fibres and a return-path loss budget that is not modelled |
 

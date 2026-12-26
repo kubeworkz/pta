@@ -249,8 +249,8 @@ failing check named.
 
 ## 8. Not in stage 2
 
-* An in-package laser tile and fibre feedthrough (stage 3 / CPO; plan in
-  [`docs/laser-tile.md`](laser-tile.md), link budget in `pta cpo` and
+* An in-package laser tile and fibre feedthrough (stage 3 / CPO; plan and local package
+  drawing in [`docs/laser-tile.md`](laser-tile.md), link budget in `pta cpo` and
   [`docs/compact-model.md`](compact-model.md) §2.2).
 * A larger accelerator, HBM-class memory interface or multi-chip scale-out (see
   [`docs/gpu-pta-integration.md`](gpu-pta-integration.md) and `pta throughput`).

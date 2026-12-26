@@ -1,4 +1,5 @@
-# Stage-3 card: the in-package laser tile and the fibre feedthrough.
+# Stage-3 plan card: the in-package laser tile and the fibre feedthrough.
+# The local package assembly drawing reads this card and `configs/laser_package.yaml`.
 #
 # Stage 2 (`docs/module-card.md`) leaves the light sources external: 12 signal fibres and
 # 4 LO fibres enter the chip from the bench or card edge. Stage 3 moves the light source

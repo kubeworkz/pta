@@ -23,6 +23,7 @@ from . import (
     submission as submission_module,
     teststruct as teststruct_module,
     io,
+    laser_package as laser_package_module,
     laser_tile as laser_tile_module,
     layout,
     metrics,
@@ -490,6 +491,14 @@ def run_pipeline(
         cfg, manifest_path=artifacts["layout"], metrics=system
     )
     artifacts["laser_tile"] = tile_plan.report_path
+
+    # -- 6e. stage-3 package assembly drawing -------------------------------
+    # Draws the local tile, feedthrough, fibre routes and package border around the
+    # manifest's chip bounds and optical ports, and checks what it drew.
+    package = laser_package_module.run(cfg, manifest_path=artifacts["layout"])
+    artifacts["laser_package_gds"] = package.gds_path
+    artifacts["laser_package_svg"] = package.svg_path
+    artifacts["laser_package"] = package.report_path
 
     # -- 7. Tidy3D hand-off ------------------------------------------------
     artifacts["t3d_design"] = t3d.write_design_spec(cfg, core.weights, cfg.path("t3d_design"))

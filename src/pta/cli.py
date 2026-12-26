@@ -548,6 +548,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with the optical ports (default: layout_manifest.json)",
     )
+    laser_package_parser = subparsers.add_parser(
+        "laser-package",
+        help="draw the stage-3 laser tile package layout and check it",
+        parents=[common],
+    )
+    laser_package_parser.add_argument(
+        "--card",
+        default=None,
+        help="laser package layout card (default: configs/laser_package.yaml)",
+    )
+    laser_package_parser.add_argument(
+        "--tile-card",
+        default=None,
+        help="laser tile plan card (default: configs/laser_tile.yaml)",
+    )
+    laser_package_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with bounds and optical ports (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -773,7 +793,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "bench_gds", "bench_svg", "bench_carrier",
                                              "pdk", "em_blocks", "em_plan",
                                              "scaling", "module_card", "laser_tile",
-                                             "verify", "metrics", "t3d_design")]
+                                             "laser_package_gds", "laser_package_svg",
+                                             "laser_package", "verify", "metrics",
+                                             "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
             # The export re-reads chip_smatrix.npz, so bundling it solves nothing; do it here
@@ -1129,6 +1151,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("")
         print(f"  {laser_tile_module.summarize(planned.report)}")
         for check in planned.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<12} {check['detail']}")
+        return 0
+
+    if args.command == "laser-package":
+        from . import laser_package as laser_package_module
+
+        try:
+            package = laser_package_module.run(
+                cfg,
+                card_path=args.card,
+                tile_card_path=args.tile_card,
+                manifest_path=args.manifest,
+            )
+        except laser_package_module.LaserPackageError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {package.gds_path}")
+        print(f"  {package.svg_path}")
+        print(f"  {package.report_path}")
+        print("")
+        print(f"  {laser_package_module.summarize(package.report)}")
+        for check in package.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<12} {check['detail']}")
         return 0

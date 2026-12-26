@@ -1,0 +1,49 @@
+# Stage-3 package layout card: local drawing geometry for the laser tile and fibre
+# feedthrough assembly.
+#
+# `configs/laser_tile.yaml` holds the stage-3 plan choices (laser count, monitor taps,
+# fibre type, ferrule, pitch and face limit). This card holds the local geometry the
+# drawing uses to place that tile beside the chip and route its 16 light fibres through
+# two feedthrough blocks to the chip edge ports. It is a placeholder layout, not a
+# package vendor's drawing or a fabricated assembly: every distance and layer here is a
+# local choice, and `status: local` travels with the report.
+#
+# The drawing reads `artifacts/layout_manifest.json` for the chip bounds and the 24 optical
+# port centres, and reads `configs/laser_tile.yaml` for the tile and feedthrough rules.
+# Coordinates are in chip-manifest micrometres; the tile sits to the left of the chip,
+# signal fibres run straight to the left edge, and LO fibres route above the chip to the
+# right edge. The 8 on-die detector planes get no fibre.
+version: 1
+name: PTA stage-3 laser tile package layout
+status: local
+source: >-
+  local placeholder: tile, feedthrough, fibre and package geometry drawn by
+  src/pta/laser_package.py, not a package vendor's rules or a fabricated assembly
+
+geometry:
+  tile_width_um: 1400.0          # tile width, left of the chip
+  tile_gap_um: 500.0             # tile right edge to chip left edge
+  tile_margin_um: 120.0          # tile edge to its components and fibre outputs
+  feedthrough_depth_um: 200.0    # feedthrough block depth outward from each chip edge
+  feedthrough_margin_um: 120.0   # feedthrough block margin beyond its outer fibres
+  lo_track_clearance_um: 180.0   # first LO route track above the chip top edge
+  lo_track_pitch_um: 160.0       # spacing between LO route tracks above the chip
+  lo_drop_clearance_um: 160.0    # first LO drop column right of the right feedthrough
+  lo_drop_pitch_um: 160.0        # spacing between LO drop columns right of the chip
+  package_margin_um: 300.0       # package border margin around the whole assembly
+  outline_um: 20.0               # package border bar width
+  fibre_width_um: 12.0           # drawn width of one fibre route
+  component_width_um: 220.0      # laser block and LO combiner width
+  component_height_um: 120.0     # laser block and LO combiner height
+  component_gap_um: 80.0         # vertical gap between stacked laser blocks
+  monitor_tap_um: 36.0           # side of one monitor-tap marker square
+
+# The drawing's own layers. None may be a layer the chip design uses, and none may be the
+# reserved shuttle layer 0/0.
+layers:
+  package: [40, 0]
+  chip: [41, 0]
+  tile: [42, 0]
+  feedthrough: [43, 0]
+  fibre: [44, 0]
+  component: [45, 0]

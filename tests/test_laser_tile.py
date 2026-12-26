@@ -298,7 +298,7 @@ def test_the_stage_3_doc_holds_the_report_figures_and_checks(cfg):
     doc = (ROOT / "docs" / "laser-tile.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "**Status: plan only.**" in doc
+    assert "**Status: plan and checked local layout.**" in doc
     assert "pta laser-tile" in doc
     assert "configs/laser_tile.yaml" in doc
     assert ARTIFACTS["laser_tile"] in doc
