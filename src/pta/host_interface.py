@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from . import metrics as metrics_module
+from . import photodiode as photodiode_module
 from .config import AcceleratorConfig
 
 SCHEMA = "pta-host-interface/1"
@@ -193,7 +194,8 @@ def build(
                 "on 10/0) but there is no S-parameter and no measured pad impedance; §6 of "
                 "docs/compact-model.md is the contract for them",
                 "each detector channel's terminal is a drawn pad feeding the on-die "
-                "photodiode in its hybrid cell",
+                "photodiode in its hybrid cell; detection.photodiode holds the baseline "
+                "approximation from the drawn absorber, not a measured or solved device",
                 "chip_smatrix.npz is optical only (P optical ports), so this file is the "
                 "only electrical description of the chip",
                 "every value is read from the configuration or the layout manifest, or is "
@@ -237,6 +239,7 @@ def build(
             "cmrr_db": link.cmrr_db,
             "lo_boost_db": float(cfg.lo_boost_db),
             "detector_bandwidth_ghz": 0.75 * float(cfg.baud_ghz),
+            "photodiode": photodiode_module.baseline(cfg),
             "tia_noise_pa_sqrt_hz": float(cfg.tia_noise_pa_sqrt_hz),
             "rin_db_hz": float(cfg.rin_db_hz),
             "adc_rate_gs_s": float(cfg.baud_ghz),
@@ -315,25 +318,25 @@ def build(
                 "parameter": "responsivity_source",
                 "section": "2.1.2",
                 "value": None,
-                "reason": "0.85 A/W is a config constant; no absorber, coupling efficiency or solution backs it",
+                "reason": "0.85 A/W is a config constant; detection.photodiode gives a baseline estimate from the drawn absorber, with no measured coupling efficiency or EM solve behind it",
             },
             {
                 "parameter": "junction_capacitance",
                 "section": "2.1.2",
                 "value": None,
-                "reason": "no diode geometry, so no C_j; detector_bandwidth_ghz stays the 0.75·symbol_rate assumption",
+                "reason": "detection.photodiode gives a baseline C_j from the drawn absorber; detector_bandwidth_ghz stays the 0.75·symbol_rate assumption because no measured RC or voltage-dependent depletion model exists",
             },
             {
                 "parameter": "dark_current",
                 "section": "2.1.2",
                 "value": None,
-                "reason": "no device; the receiver model is shot-limited by the LO, not by a diode's dark current",
+                "reason": "detection.photodiode gives a baseline dark current from bulk and sidewall terms; the receiver model is shot-limited by the LO, not by a diode's dark current, and no dark current is measured",
             },
             {
                 "parameter": "reverse_bias",
                 "section": "2.1.2",
                 "value": None,
-                "reason": "no bias point is drawn or modelled; the photocurrent expression has no voltage dependence",
+                "reason": "the baseline photodiode uses a fixed reverse bias from the config; no bias circuit is drawn and the depletion width has no voltage dependence",
             },
             {
                 "parameter": "heater_settling",

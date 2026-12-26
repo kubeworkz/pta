@@ -764,7 +764,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         manifest_extra = None
         if args.veriloga:
             # Sources only, as with --touchstone: the export re-reads chip_smatrix.npz and
-            # writes the three modules, and the manifest records what they came from. An
+            # writes the four modules, and the manifest records what they came from. An
             # .osdi is one platform's openvaf build, so it never goes in the zip.
             from . import veriloga as veriloga_module
 

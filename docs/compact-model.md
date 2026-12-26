@@ -5,11 +5,11 @@ pipeline — a Verilog-A module, an S-parameter block, or a hand-written netlist
 what the existing S-matrix tables already mean, so a second model can be checked against
 them instead of re-deriving the conventions.
 
-`pta veriloga` writes `pta_chip_network_l*`, `pta_homodyne_hybrid` and `pta_mzm` into
+`pta veriloga` writes `pta_chip_network_l*`, `pta_homodyne_hybrid`, `pta_mzm` and `pta_photodiode` into
 `artifacts/veriloga/` from the numbers below, so the modules are generated from the same
 config the pipeline solves, rather than transcribed by hand. They are OSDI sources:
 `openvaf <module>.va` compiles one to a shared library and ngspice loads it with `pre_osdi`.
-`tests/test_veriloga_smoke.py` compiles all three, simulates the hybrid through
+`tests/test_veriloga_smoke.py` compiles all four, simulates the hybrid through
 `tests/veriloga_smoke.sp`, and simulates the 24-port network from a generated netlist (one
 `COMB_SIG_IN` pair driven, every other input pair grounded, `PD_*` left open) against
 `chip_smatrix.npz`; `tests/test_veriloga.py` separately checks the emitted numbers against
@@ -153,7 +153,7 @@ counterpart in the tree.
 | Parameter | Value | Where |
 |---|---|---|
 | Optical ports | 8: `PD_POS_{i}` and `PD_NEG_{i}`, `i = 0..N−1`, 12 µm pitch; on-die detector planes, not fibre ports | §2, §5.4 |
-| Photodiodes | **Drawn** as on-die absorber cells inside each `HOMODYNE_HYBRID_L{i}` cell: an absorber on layer `(22,0)` behind each PD port, with a top-metal contact | §6 |
+| Photodiodes | **Drawn** as on-die absorber cells inside each `HOMODYNE_HYBRID_L{i}` cell: an absorber on layer `(22,0)` behind each PD port, with a top-metal contact. Baseline model in §5.8; not a solved or measured device | §6, §5.8 |
 | Detector pads | **Drawn** — one pad per photodiode (`PD_POS_{i}`, `PD_NEG_{i}`) on RF metal `(12,0)`, led from the absorber contact; the POS pad sits above and the NEG pad below its lane centreline, so the pair clears itself and the right die edge moves out to hold the row | §6 |
 | Pairs | 4, one per lane, read differentially | §4 |
 | Photocurrent | `y = R(\|E_pos\|² − \|E_neg\|²) = 2R·Re(E_sig·E_LO*)` | §4 |
@@ -168,7 +168,7 @@ counterpart in the tree.
 | Conversion energy | 1.2 pJ/symbol ADC + 0.8 pJ/symbol DAC, one combined assumption | `electrical_pj_per_symbol` |
 | TIA gain, bandwidth, output common mode | **TBD** — there is no TIA transfer function anywhere (§7) | — |
 | Line separation | **TBD** — see below | — |
-| Detector device: `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | **TBD** — four `null` rows in `host_interface.json → tbd`: no solved device backs those four numbers yet (§6) | §2.1.2, §6 |
+| Detector device: `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | **TBD** — four `null` rows in `host_interface.json → tbd`: the diode is drawn with a baseline model (§5.8), with no solved device behind those four numbers (§6) | §2.1.2, §6 |
 
 Each pair carries all `K = 3` comb lines at once: every mux drops onto the same bus and the
 hybrid sums them. The link model reads one photocurrent per `(lane, line)` — 12 electrical
@@ -177,15 +177,17 @@ the ADC, and neither the chip nor this repository decides what. Per-line filters
 single converter and `K` converters on the same pair are both consistent with the numbers
 here; the choice is the host's.
 
-**What the on-die diode would fill.** Four rows are kept `null` in `host_interface.json →
-tbd` rather than answered by the model: `responsivity_source` (0.85 A/W is a config
-constant; no measured coupling efficiency or solve backs it), `junction_capacitance` (the
-detector geometry is drawn, but no measured C_j or voltage-dependent depletion model exists,
-so `detector_bandwidth_ghz` stays the `0.75·symbol_rate` assumption), `dark_current` (the
-receiver is shot-limited by the LO, not by a diode) and `reverse_bias` (the photocurrent
-expression has no voltage dependence). The diode is drawn and its pads are bondable, but
-until its device values are solved or measured, the detection side is the link model's,
-not a device's.
+**What the on-die diode would fill.** The photodiode is drawn and its pad is bondable. A
+baseline approximation (§5.8) fills rough values from the drawn geometry, but four rows
+stay `null` in `host_interface.json → tbd` rather than being reported as measured or solved
+device data: `responsivity_source` (0.85 A/W is a config constant; the baseline estimate is
+not a measured coupling efficiency or a solve), `junction_capacitance` (the baseline C_j is
+constant at the bias and `detector_bandwidth_ghz` stays the `0.75·symbol_rate` assumption),
+`dark_current` (the baseline is a bulk-plus-perimeter estimate; the receiver is
+shot-limited by the LO, not by a diode) and `reverse_bias` (the baseline uses a fixed bias;
+the photocurrent expression has no voltage dependence). They are what the drawn diode still
+has to state before its `PD_POS`/`PD_NEG` pads can carry a photocurrent the model believes;
+until then the detection side is the link model's, not a device's.
 
 ### 2.1.3 Trimmer control — 36 heaters
 
@@ -237,7 +239,7 @@ drive (0.735 W) and the DAC/ADC conversion (0.60 W); the thermal tuning is the c
 - When the grxgpu interface is known, the TBDs belong here, next to the optical port table
   they pair with — not in §5, which is the per-block photonic parameter set. The four
   detector rows of §2.1.2 are not host questions in the same sense: they describe the drawn
-  diode, so they close when a solved diode replaces it, not when grxgpu answers.
+  placeholder diode, so they close when a solved diode replaces it, not when grxgpu answers.
 - `pta host-interface` writes this subsection as `artifacts/host_interface.json` (schema
   `pta-host-interface/1`): every value is read from the configuration and the layout
   manifest, and each `TBD` row above is emitted as a `null` with its reason, so the file
@@ -267,7 +269,7 @@ source. They fall into four groups, so one conversation with the host side can c
 | What is the TIA's gain, bandwidth, output common mode and input noise? | `tia_transfer` | transimpedance Ω, Hz, V, pA/√Hz |
 | What converter resolution reads the pair? | `adc_bits` | bits, and its full scale |
 | How are the `K` lines separated before conversion? | `line_separation` | per-line filters ahead of one converter, or `K` converters on the pair |
-| Does grxgpu supply the photodiodes? | `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | datasheet values if yes; if no, the four rows stay open until the drawn diode is solved (§6) |
+| Does grxgpu supply the photodiodes? | `responsivity_source`, `junction_capacitance`, `dark_current`, `reverse_bias` | datasheet values if yes; if no, the four rows stay open until the drawn placeholder diode is solved (§6) |
 
 **Thermal.**
 
@@ -634,6 +636,47 @@ boundary.
 The receiver is shot-noise limited with TIA and residual-RIN terms; `ENOB = (SNR_dB −
 1.76)/6.02`. Detector bandwidth is `0.75·symbol_rate`, an assumption, not a measurement.
 
+### 5.8 Photodiode baseline (`PD_POS_i`, `PD_NEG_i`) — status `baseline`
+
+Each hybrid carries two on-die Ge photodiodes. Their drawn absorber is 14 µm long and
+4.8 µm wide; the intrinsic Ge thickness is not drawn, so it is a baseline input in
+`configs/pta.yaml`. The baseline model uses the rough bounding-box formulas below. It is
+a local approximation, not a measured or solved device: the depletion width is fixed at
+the baseline bias, and series resistance and electro-optic bandwidth are absent.
+
+| Quantity | Baseline | Unit |
+|---|---|---|
+| Absorber length × width | 14.0 × 4.8 | µm |
+| Intrinsic Ge thickness (d_eff at −1 V) | 0.50 | µm |
+| Responsivity | 0.970 | A/W |
+| Junction capacitance, total incl. pad | 25.04 | fF |
+| Dark current, bulk + perimeter | 44.32 | nA |
+| RC bandwidth at 50 Ω | 127.1 | GHz |
+| ½CV² at −1 V | 12.52 | fJ |
+
+The formulas are applied to the drawn geometry in `src/pta/photodiode.py`:
+
+- Responsivity: `R = eta_c · qλ/(hc) · (1 − exp(−αL))`. With λ = 1.55 µm, α = 2500 cm⁻¹
+  and coupling efficiency η_c = 0.8, the absorbed fraction is 0.970 and R = 0.970 A/W,
+  inside the 0.8–1.1 A/W rule of thumb for a 15–20 µm C-band Ge absorber.
+- Junction capacitance: `C_j = ε₀ε_Ge·(W·L)/d_eff + C_pad`. With ε_Ge = 16, d_eff = 0.5 µm
+  and C_pad = 6 fF, the parallel-plate term is 19.04 fF and the total is 25.04 fF,
+  inside the 10–30 fF high-speed target.
+- Dark current: `I_dark = J_bulk·(W·L) + J_perim·2(W + L)`. With J_bulk = 0.010 A/cm² and
+  J_perim = 1.0e−5 A/cm, bulk generation is 6.72 nA and the perimeter term is 37.6 nA,
+  for 44.32 nA total at −1 V, inside the 10–100 nA rule of thumb.
+- RC bandwidth and energy: `1/(2π·R_load·C_j)` with the 50 Ω reference load is 127.1 GHz;
+  `½CV²` at the −1 V bias is 12.52 fJ per switching event, a charge term not added to the
+  link power table.
+
+The inputs live in `AcceleratorConfig` and `configs/pta.yaml`: `pd_alpha_per_cm`,
+`pd_coupling_efficiency`, `pd_ge_eps_r`, `pd_ge_thickness_um`, `pd_pad_capacitance_ff`,
+`pd_bulk_dark_a_cm2`, `pd_perimeter_dark_a_cm`, `pd_bias_v` and `pd_load_ohm`. The model
+writes `host_interface.json → detection.photodiode` and the Verilog-A module
+pta_photodiode emits `I(P,N) = responsivity·P_opt + i_dark + c_j·d/dt V(P,N)`, one
+instance per photodiode. The four device rows in §2.1.2 stay null until a measurement or
+a solved device model replaces the baseline.
+
 ---
 
 ## 6. Electrical and thermal terminals — **pads and nets drawn, no circuit**
@@ -684,6 +727,9 @@ centreline, so the two pads clear each other and the other lanes. That pad row p
 right die edge out by 70 µm, to `x = 11 889.0 µm`, and `COMB_LO_IN_{i}` moved with it. The
 detector's net is the new `photocurrent` kind, and each `host_interface.json`
 `detection.channels` entry names its drawn `terminal` (name, net, layer, centre, pad size).
+The photodiode has a baseline model from the drawn geometry (§5.8), not a solved or
+measured device; the four device rows of §2.1.2 stay `null` until a measurement or a solved
+model replaces the baseline.
 
 What is still missing: no S-parameter or impedance for any pad, no drive or thermal model,
 and no bond pattern. `pta host-interface` reads the pads and the nets and writes the
@@ -769,7 +815,7 @@ core transpose, hybrid `±1`, lane trim, LO lock). A model that gets port order 
 
 ## 9. Recipient quick start
 
-The three modules are generated, never transcribed, so the shortest path from a checkout to
+The four modules are generated, never transcribed, so the shortest path from a checkout to
 a simulated module is three commands:
 
 ```bash
@@ -783,6 +829,7 @@ ngspice -b netlist.sp             # netlist starts with `pre_osdi ...`
 | `pta_chip_network_l{0..K-1}` | one per comb line | that line's stored `S[PD_*, COMB_*]`, verbatim |
 | `pta_homodyne_hybrid` | one per lane | `PD_POS = (SIG+LO)/√2`, `PD_NEG = (SIG−LO)/√2`, with `hybrid_excess_db` |
 | `pta_mzm` | one per lane per line | push-pull sine drive, `V_drive = V(RF_P) − V(RF_N)`, `V_π` from the config |
+| `pta_photodiode` | one per photodiode | baseline Ge absorber: `I(P,N) = R·P_opt + I_dark + C_j·d/dt V(P,N)` on the P/N pad pair (§5.8) |
 
 **Compile on the machine that runs it.** `openvaf` writes an `.osdi` for its own platform,
 so nothing here ships one; on Windows the system linker has to be reachable (`link.exe` on
@@ -816,22 +863,27 @@ delete the `.osdi`.
   kernel is taken at, so an operand `x ∈ [−1, 1]` is a drive of `x·V_π` about the null (§6).
 - `pta_homodyne_hybrid` follows the same rule: `SIG_IN` and `LO_IN` are driven, `PD_POS` and
   `PD_NEG` are forced, and subtracting the two photocurrents gives `2·Re(E_sig·conj(E_lo))`.
+- `pta_photodiode` is one photodiode: `OptIn_re`/`OptIn_im` are the optical field pair,
+  `P`/`N` are the detector pads, and the branch current is `responsivity·P_opt + i_dark +
+  c_j·ddt(V(P,N))`. Instantiate two per balanced pair; the baseline is not a measured diode.
 
 **Golden numbers.** `chip_smatrix.npz` is the reference: `(K, P, P)` indexed `[line, out, in]`,
 with the port order in `ports`, so a netlist or an extracted S-matrix can be compared without
 re-deriving the conventions. §8 lists the anchors and tolerances; `verification.json` and
 `metrics.json` hold the reported values. `tests/test_veriloga.py` reproduces the module
 equations numerically on a machine with no simulator, and `tests/test_veriloga_smoke.py`
-compiles all three and simulates the hybrid and the 24-port network when `openvaf` and
+compiles all four and simulates the hybrid and the 24-port network when `openvaf` and
 `ngspice` are installed.
 
-**What is not modelled.** No electrical or thermal terminal beyond the MZM's `RF_P`/`RF_N`:
-§6 says what a heater model needs before one is emitted. None of §7 either — no bandwidth or
+**What is not modelled.** No electrical or thermal terminal beyond the MZM's `RF_P`/`RF_N`
+and the photodiode's `P`/`N`: §6 says what a heater model needs before one is emitted.
+The photodiode's capacitance is constant at the baseline bias, with no depletion-width
+voltage dependence, series resistance or measured bandwidth. None of §7 either — no bandwidth or
 dispersion, no chirp or bias-dependent `V_π`, no detector bandwidth or TIA, and no
 EM-verified mux, MZM or hybrid, all three of which are analytic fits. A module that promises
 any of these is wrong, not newer.
 
-The bundle is optional. `pta bundle --veriloga` packs the three sources under `veriloga/` in
+The bundle is optional. `pta bundle --veriloga` packs the four sources under `veriloga/` in
 `dist/pta_portal_bundle.zip` (sources only, never a compiled module) and records what they
 came from in `portal_manifest.json`: the
 `chip_smatrix.npz` name, size and sha256, the comb lines, the network module names, and the

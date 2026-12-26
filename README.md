@@ -54,7 +54,7 @@ pta bundle                   # repackage existing artifacts
 pta bundle --touchstone      # repackage, exporting and bundling the Touchstone files too
 pta bundle --veriloga        # repackage, bundling the Verilog-A sources and their provenance
 pta touchstone               # per-line Touchstone S-params from the existing chip npz (no solve)
-pta veriloga                 # Verilog-A network, hybrid and MZM modules (no solve; OSDI)
+pta veriloga                 # Verilog-A network, hybrid, MZM and photodiode modules (no solve; OSDI)
 pta veriloga --compile       # the same modules, compiled with openvaf, source hash recorded
 pta host-interface           # the electrical contract the host die must provide (JSON, no solve)
 pta cpo                      # the in-package optical link to the host GPU chiplet (JSON, no solve)
@@ -225,7 +225,7 @@ spending credits.
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
 | `tidy3d/tidy3d_verify_in*.json` | Tidy3D | Forward 3D FDTD of the core, one per input port |
 | `tidy3d/tidy3d_validate_straight.json` | Tidy3D | Straight SiN waveguide for the direction/normalization check |
-| `veriloga/*.va` | any OSDI simulator (openvaf + ngspice) | Chip network (one module per line), homodyne hybrid, push-pull MZM. Written by `pta veriloga`, not `pta all`; in the bundle only with `--veriloga`, as sources |
+| `veriloga/*.va` | any OSDI simulator (openvaf + ngspice) | Chip network (one module per line), homodyne hybrid, push-pull MZM, baseline photodiode (responsivity, junction capacitance, dark current). Written by `pta veriloga`, not `pta all`; in the bundle only with `--veriloga`, as sources |
 | `portal_manifest.json`, `README_UPLOAD.md` | both | File index (size and sha256 per file) plus upload checklist and build summary (including `port_pads`) |
 
 The zip keeps `tidy3d/`, `touchstone/` and `veriloga/` as folders, so each `files` entry in
@@ -242,7 +242,7 @@ to run that export and pack the files (plus `touchstone_index.json`) into
 `dist/pta_portal_bundle.zip` under `touchstone/`; plain `pta bundle` and `pta all` still leave
 them out.
 
-`pta veriloga` emits the three modules from the existing `chip_smatrix.npz` and the
+`pta veriloga` emits the four modules from the existing `chip_smatrix.npz` and the
 configuration, so it also solves nothing. The MZM drive convention it implements is settled in
 [`docs/compact-model.md`](docs/compact-model.md) §6. They are OSDI sources, so they compile
 and simulate:
@@ -253,7 +253,7 @@ ngspice -b tests/veriloga_smoke.sp                   # pre_osdi + op, PD_POS/PD_
 ```
 
 `tests/test_veriloga_smoke.py` runs that pair and checks the hybrid's four output nodes
-against `smodels`, compiles all three modules, and also simulates the 24-port
+against `smodels`, compiles all four modules, and also simulates the 24-port
 `pta_chip_network` from a generated netlist (one `COMB_SIG_IN` pair driven, the rest
 grounded, `PD_*` left open) against `chip_smatrix.npz`; it skips when `openvaf` or `ngspice`
 is missing. OpenVAF comes from openvaf.semimod.de and ngspice from the SourceForge files; on
@@ -271,7 +271,7 @@ and every `pta veriloga` or `pta bundle --veriloga` afterwards prints a `pta: wa
 each binary that no longer matches the `.va` beside it (or has no record at all). It warns rather than fails — the
 sources are the deliverable, the binaries are optional — and `--compile` refreshes both.
 
-`pta bundle --veriloga` packs the three `.va` files under `veriloga/` and records their
+`pta bundle --veriloga` packs the four `.va` files under `veriloga/` and records their
 provenance in `portal_manifest.json` (the `chip_smatrix.npz` name, size and sha256, the comb
 lines, the network module names and the constants baked into the modules). It never packs an
 `.osdi`, `.lib` or `.exp`: those are one platform's openvaf build, so they go stale on any

@@ -33,7 +33,7 @@ foundry DRC/LVS deck.
 | Signal comb power | 4 mW per line at the port, lines at 1545 / 1550 / 1555 nm |
 | LO comb input | 4 ports `COMB_LO_IN_{i}` on the right edge (x = 11 889.0 µm) |
 | LO comb power | +6 dB per line over signal = 16 mW per line at the port |
-| Photodiodes | On-die balanced pair in each `HOMODYNE_HYBRID_L{i}` cell; drawn 14 × 4.8 µm absorber with top-metal contact; not measured or solved yet |
+| Photodiodes | On-die balanced pair in each `HOMODYNE_HYBRID_L{i}` cell; drawn 14 × 4.8 µm absorber with baseline model: 0.970 A/W responsivity, 25.04 fF total capacitance, 44.32 nA dark current at −1 V; not measured or solved yet |
 | Detector pads | 8 pads `PD_POS_{i}`, `PD_NEG_{i}` on RF metal (x = 11 869.0 µm, y = lane_y ± 30 µm), 40 × 40 µm |
 | Detector ports | 8 optical ports `PD_POS_{i}`, `PD_NEG_{i}` at x = 11 819.0 µm: on-die detector planes, **not fibre ports** |
 | Pad fan-out drawing | `artifacts/pta_bench_carrier.gds`: 80 test points TP01–TP80, one per pad, 300 × 300 µm at 500 µm pitch; pad map in §4 |
@@ -210,7 +210,7 @@ is still a bench build item.
 | LO comb source | Coherent with the signal comb (same source split and amplified is simplest), 16 mW per line at the LO port, one copy per lane | `lo_boost_db = 6` |
 | Left fibre access | 12-channel edge-coupling array at 127 µm pitch on TE SiN, with alignment stages and coupling-loss reference | port table |
 | Right fibre access | 4-channel edge-coupling array at 631 µm lane pitch for the 4 LO ports at x = 11 889.0 µm; no 12 µm pitch adapter is needed | port table |
-| Detector readout | 8 coax connections to the `PD_POS_{i}`/`PD_NEG_{i}` pads, or a probe card; 4 balanced pairs read differentially; ≥ 18.75 GHz bandwidth, CMRR ≥ 25 dB, responsivity 0.85 A/W in the link model, so measure responsivity and bandwidth | `compact-model.md` §2.1.2 |
+| Detector readout | 8 coax connections to the `PD_POS_{i}`/`PD_NEG_{i}` pads, or a probe card; 4 balanced pairs read differentially; ≥ 18.75 GHz bandwidth, CMRR ≥ 25 dB, responsivity 0.85 A/W in the link model (baseline diode gives 0.970 A/W), so measure responsivity and bandwidth | `compact-model.md` §2.1.2, §5.8 |
 | TX electrical | 12-channel bench DAC/pattern generator, 25 GBd, 10 Vpp differential into 50 Ω per terminal: requires RF amplifiers or driver evaluation boards behind the DAC | §2.1.1 |
 | RX electrical | 4-channel (or 12-channel if one per line) TIA/ADC evaluation boards at 25 GS/s, ENOB ≥ 7.68 bits, input noise ≤ 12 pA/√Hz | `metrics.json`, §2.1.2 |
 | Heater drive | 36 adjustable current sources, one per pad, with current and voltage readback; start at the 2.5 mW budget and stay below the 25 mW/π design point | `trim_budget_mw`, `heater_mw_per_pi_design` |
@@ -244,7 +244,7 @@ each result with the temperature, bias and fibre alignment it was taken at.
 
 | # | Blocker | Why it stops the bench |
 |---|---|---|
-| 1 | Photodiode is not measured | The on-die photodiode is drawn, but no measured or solved device model exists. Responsivity, capacitance, dark current, bias dependence and readout bandwidth must be measured on the bench |
+| 1 | Photodiode model is not measured | The on-die photodiode has a baseline model from the drawn 14 × 4.8 µm absorber (0.970 A/W, 25.04 fF total, 44.32 nA at −1 V), not a measured or solved device. Responsivity, capacitance, dark current, bias dependence and readout bandwidth must be measured on the bench |
 | 2 | LO comb needs a 1×4 split | One LO input per lane; the split must be coherent across all 4 lanes, with equal power |
 | 3 | Row 1 needs a heated ring test site | The test-structure rings in `pta_test_structures.gds` are passive. Row 1 must either use a mux ring on the chip or add a dedicated heater test ring |
 | 4 | Heater, RF and detector bond-out | `pta_bench_carrier.gds` maps all 80 pads (72 drive/heater plus 8 detector) to TP01–TP80, but no physical carrier PCB or probe card exists yet. Its needles, bonds and RF launches are part of the bench build |

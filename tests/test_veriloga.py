@@ -273,6 +273,7 @@ def test_cli_writes_the_modules_beside_the_chip_npz(tmp_path, monkeypatch, capsy
         "pta_chip_network.va",
         "pta_homodyne_hybrid.va",
         "pta_mzm.va",
+        "pta_photodiode.va",
     ]
     text = (directory / "pta_chip_network.va").read_text(encoding="utf-8")
     assert "module pta_chip_network_l0(" in text
@@ -282,7 +283,7 @@ def test_cli_writes_the_modules_beside_the_chip_npz(tmp_path, monkeypatch, capsy
     for path in directory.glob("*.va"):
         assert b"\r" not in path.read_bytes(), path.name
     captured = capsys.readouterr()
-    assert "verilog-a       3 file(s)" in captured.out
+    assert "verilog-a       4 file(s)" in captured.out
 
     # Plain ``pta bundle`` leaves them out, like the Touchstone files; ``--veriloga`` is the
     # opt-in, and the test below covers what that packs.
@@ -325,6 +326,7 @@ def test_bundle_veriloga_packs_the_sources_and_their_provenance(tmp_path, monkey
         "veriloga/pta_chip_network.va",
         "veriloga/pta_homodyne_hybrid.va",
         "veriloga/pta_mzm.va",
+        "veriloga/pta_photodiode.va",
     ]
     assert "module pta_mzm(" in mzm
     assert not any(name.endswith((".osdi", ".lib", ".exp")) for name in names)
@@ -340,7 +342,7 @@ def test_bundle_veriloga_packs_the_sources_and_their_provenance(tmp_path, monkey
     listed = [entry["name"] for entry in manifest["files"]]
     assert sorted(set(names) - set(listed)) == ["README_UPLOAD.md", "portal_manifest.json"]
     captured = capsys.readouterr()
-    assert "veriloga: 3 source(s)" in captured.out
+    assert "veriloga: 4 source(s)" in captured.out
 
 
 def test_a_compiled_module_is_stale_when_its_source_moves(tmp_path):
@@ -437,6 +439,7 @@ def test_bundle_veriloga_warns_about_a_stale_compile(tmp_path, monkeypatch, caps
         "veriloga/pta_chip_network.va",
         "veriloga/pta_homodyne_hybrid.va",
         "veriloga/pta_mzm.va",
+        "veriloga/pta_photodiode.va",
     ]
     veriloga.write_build_record(
         directory, {"pta_mzm": {"source_sha256": bundle.sha256(directory / "pta_mzm.va")}}

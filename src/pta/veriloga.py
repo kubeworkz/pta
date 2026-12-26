@@ -1,10 +1,12 @@
-"""Verilog-A hand-off for the chip network, the homodyne hybrid and the MZM.
+"""Verilog-A hand-off for the chip network, the homodyne hybrid, the MZM and the photodiode.
 
 The modules are generated from the same numbers the Python pipeline uses, so a netlist
 cannot drift from ``chip_smatrix.npz`` or from ``AcceleratorConfig``: the network carries
 the stored S-matrix verbatim (one module per comb line), the hybrid carries
-``1/sqrt(2)`` with the configured excess loss, and the MZM carries ``V_pi``, the insertion
-loss, the arm phase and the drive convention settled in ``docs/compact-model.md`` §6.
+``1/sqrt(2)`` with the configured excess loss, the MZM carries ``V_pi``, the insertion
+loss, the arm phase and the drive convention settled in ``docs/compact-model.md`` §6, and
+the photodiode carries the baseline responsivity, capacitance and dark current of
+``docs/compact-model.md`` §5.8.
 
 Optical ports are electrical node *pairs* ``<port>_re`` / ``<port>_im`` holding a complex
 field ratio at the port plane, the same quantity the Touchstone export writes with ``R 1``
@@ -32,7 +34,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from . import io
+from . import io, photodiode as photodiode_model
 
 #: Directory (inside the artifacts directory) the modules are written to.
 VERILOGA_DIR = "veriloga"
@@ -47,6 +49,7 @@ BUILD_RECORD = "veriloga_build.json"
 NETWORK_MODULE = "pta_chip_network"
 HYBRID_MODULE = "pta_homodyne_hybrid"
 MZM_MODULE = "pta_mzm"
+PHOTODIODE_MODULE = "pta_photodiode"
 
 OPTICAL_NOTE = (
     "OPTICAL complex amplitudes - NOT a 50 ohm electrical interface. Each optical port is a "
@@ -372,6 +375,69 @@ def mzm_module(cfg, wavelength_um: float | None = None) -> str:
     return "\n".join(body)
 
 
+def photodiode_module(cfg) -> str:
+    """Baseline on-die Ge photodiode: optical field in, photocurrent and C_j at P/N.
+
+    One instance is one photodiode; a balanced pair is two instances on the hybrid's
+    ``PD_POS`` and ``PD_NEG`` nodes. The optical input pairs follow ``OPTICAL_NOTE``:
+    ``V(OptIn_re)^2 + V(OptIn_im)^2`` is the optical power in W. ``P`` and ``N`` are the
+    detector pad terminals. The branch current is
+
+    ``I = responsivity*P_opt + i_dark + c_j * d/dt V(P,N)``
+
+    with the baseline figures from ``photodiode.baseline``: responsivity from the drawn
+    14 x 4.8 um absorber, total capacitance including the pad, and bulk-plus-perimeter
+    dark current. The capacitance is constant at the baseline bias; the depletion-width
+    voltage dependence and the diode's series resistance are not modelled.
+    """
+    model = photodiode_model.baseline(cfg)
+    responsivity = float(model["responsivity_a_per_w"])
+    capacitance_f = float(model["total_capacitance_ff"]) * 1e-15
+    dark_a = float(model["dark_current_na"]) * 1e-9
+    wavelength = float(model["inputs"]["wavelength_um"])
+    nodes = ["OptIn_re", "OptIn_im", "P", "N"]
+    body = [
+        "`include \"disciplines.vams\"",
+        "",
+        *_comment(
+            f"{PHOTODIODE_MODULE} - baseline on-die Ge photodiode, "
+            f"responsivity {responsivity:.4f} A/W, total capacitance "
+            f"{model['total_capacitance_ff']:.2f} fF, dark current "
+            f"{model['dark_current_na']:.2f} nA at {model['inputs']['bias_v']:.1f} V."
+        ),
+        *_comment(OPTICAL_NOTE),
+        *_comment(
+            "One instance is one photodiode; a balanced pair is two instances on the "
+            "hybrid's PD_POS and PD_NEG nodes. P and N are the detector pad terminals. "
+            "Branch current I(P,N) = responsivity*P_opt + i_dark + c_j*d/dt V(P,N)."
+        ),
+        *_comment(
+            "Baseline approximation from the drawn 14 x 4.8 um absorber and the material "
+            "card, not a measured or solved device: C_j is constant at the baseline bias, "
+            "the depletion-width voltage dependence is absent, and no series resistance "
+            "is modelled."
+        ),
+        *_comment(COMPILED_NOTE),
+        "",
+        f"module {PHOTODIODE_MODULE}({', '.join(nodes)});",
+        *_declaration("inout", nodes),
+        *_declaration("electrical", nodes),
+        f"  parameter real responsivity = {_num(responsivity)};  // A/W, baseline",
+        f"  parameter real c_j = {_num(capacitance_f)};  // F, total C_j incl. pad, at the baseline bias",
+        f"  parameter real i_dark = {_num(dark_a)};  // A, bulk + perimeter dark current",
+        f"  parameter real lambda_um = {_num(wavelength)};  // centre comb line the baseline uses",
+        "  real p_opt;",
+        "",
+        "  analog begin",
+        "    p_opt = V(OptIn_re)*V(OptIn_re) + V(OptIn_im)*V(OptIn_im);",
+        "    I(P, N) <+ responsivity*p_opt + i_dark + c_j*ddt(V(P, N));",
+        "  end",
+        "endmodule",
+        "",
+    ]
+    return "\n".join(body)
+
+
 def provenance(cfg, chip_npz: str | Path | None = None) -> dict[str, Any]:
     """What the modules were generated from, for the bundle's ``portal_manifest.json``.
 
@@ -395,6 +461,7 @@ def provenance(cfg, chip_npz: str | Path | None = None) -> dict[str, Any]:
             f"{VERILOGA_DIR}/{NETWORK_MODULE}.va",
             f"{VERILOGA_DIR}/{HYBRID_MODULE}.va",
             f"{VERILOGA_DIR}/{MZM_MODULE}.va",
+            f"{VERILOGA_DIR}/{PHOTODIODE_MODULE}.va",
         ],
         "compiled": (
             "none shipped: an .osdi is one platform's openvaf build, so compile each .va "
@@ -418,12 +485,14 @@ def provenance(cfg, chip_npz: str | Path | None = None) -> dict[str, Any]:
             "hybrid_amp": hybrid_coefficients(cfg),
             "n_eff": float(cfg.n_eff),
             "mod_length_um": float(cfg.mod_length_um),
+            "photodiode_module": PHOTODIODE_MODULE,
+            "photodiode": photodiode_model.baseline(cfg),
         },
     }
 
 
 def export(cfg, out_dir: str | Path | None = None, chip_npz: str | Path | None = None) -> list[Path]:
-    """Write the network, hybrid and MZM modules; return their paths in that order.
+    """Write the network, hybrid, MZM and photodiode modules; return them in that order.
 
     Reads ``chip_smatrix.npz`` for the network, so it needs no solve, and takes every other
     number from ``AcceleratorConfig``.
@@ -446,6 +515,7 @@ def export(cfg, out_dir: str | Path | None = None, chip_npz: str | Path | None =
         ),
         (f"{HYBRID_MODULE}.va", hybrid_module(cfg)),
         (f"{MZM_MODULE}.va", mzm_module(cfg)),
+        (f"{PHOTODIODE_MODULE}.va", photodiode_module(cfg)),
     ]
     paths = []
     for filename, text in written:
@@ -570,6 +640,7 @@ __all__ = [
     "HYBRID_MODULE",
     "MZM_MODULE",
     "NETWORK_MODULE",
+    "PHOTODIODE_MODULE",
     "VERILOGA_DIR",
     "VerilogAError",
     "compile_modules",
@@ -581,6 +652,7 @@ __all__ = [
     "mzm_loss",
     "mzm_module",
     "network_modules",
+    "photodiode_module",
     "provenance",
     "read_build_record",
     "stale_builds",

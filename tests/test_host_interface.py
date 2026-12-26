@@ -1026,6 +1026,7 @@ _SECTION_5_VOCABULARY = {
     "fdtd",
     "pta_mzm",
     "model_scope",
+    "baseline",
 }
 
 #: A unit in a parameter's name, longest suffix first, as §10's second rule asks for. §5's table

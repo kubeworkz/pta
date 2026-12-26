@@ -132,6 +132,20 @@ class AcceleratorConfig:
     mod_insertion_db: float = 1.5
     waveguide_loss_db_cm: float = 0.3
     responsivity: float = 0.85
+    # --- Photodiode baseline -------------------------------------------------
+    # Rough material and geometry card for the on-die Ge photodiode, used by
+    # ``photodiode.baseline`` and the Verilog-A photodiode module. The drawn absorber
+    # is 14 x 4.8 um; its thickness is not drawn and the values below are baselines,
+    # not foundry data or measurements.
+    pd_alpha_per_cm: float = 2500.0        # Ge absorption coefficient at 1550 nm
+    pd_coupling_efficiency: float = 0.80   # waveguide -> Ge absorber coupling
+    pd_ge_eps_r: float = 16.0              # relative permittivity of Ge
+    pd_ge_thickness_um: float = 0.50       # intrinsic Ge thickness, d_eff at the baseline bias
+    pd_pad_capacitance_ff: float = 6.0     # metal pad and contact capacitance
+    pd_bulk_dark_a_cm2: float = 0.010      # bulk dark current density
+    pd_perimeter_dark_a_cm: float = 1.0e-5  # sidewall dark current per unit perimeter
+    pd_bias_v: float = -1.0                # baseline reverse bias
+    pd_load_ohm: float = 50.0              # reference load for the RC bandwidth estimate
     taper_loss_db: float = 0.08
     mux_loss_db: float = 0.60
     hybrid_excess_db: float = 0.20

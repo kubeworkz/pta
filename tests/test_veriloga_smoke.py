@@ -82,7 +82,7 @@ def _compile(openvaf: Path, environment: dict[str, str], directory: Path, name: 
 
 
 def test_openvaf_compiles_every_generated_module(tmp_path, small_cfg):
-    """All three hand-off files are valid OSDI sources, parameters and all."""
+    """All four hand-off files are valid OSDI sources, parameters and all."""
     openvaf, _, environment = _toolchain()
     ports = ["COMB_LO_IN_0", "COMB_SIG_IN_0_0", "PD_POS_0", "PD_NEG_0"]
     s_matrix = np.zeros((1, 4, 4), dtype=complex)
@@ -92,6 +92,7 @@ def test_openvaf_compiles_every_generated_module(tmp_path, small_cfg):
         "pta_chip_network.va": veriloga.network_modules(ports, s_matrix, [1550.0]),
         "pta_homodyne_hybrid.va": veriloga.hybrid_module(small_cfg),
         "pta_mzm.va": veriloga.mzm_module(small_cfg),
+        "pta_photodiode.va": veriloga.photodiode_module(small_cfg),
     }
     for name, text in modules.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
@@ -113,10 +114,15 @@ def test_openvaf_compiles_every_generated_module(tmp_path, small_cfg):
 
     io.save_smatrix(chip, _S(), np.array([299792458.0 / 1.55e-6]))
     built = veriloga.compile_modules(small_cfg, chip_npz=chip, openvaf=openvaf)
-    assert [path.suffix for path in built] == [".osdi"] * 3
+    assert [path.suffix for path in built] == [".osdi"] * 4
     directory = built[0].parent
     records = veriloga.read_build_record(directory)
-    assert sorted(records) == ["pta_chip_network", "pta_homodyne_hybrid", "pta_mzm"]
+    assert sorted(records) == [
+        "pta_chip_network",
+        "pta_homodyne_hybrid",
+        "pta_mzm",
+        "pta_photodiode",
+    ]
     assert records["pta_mzm"]["source_sha256"] == veriloga._sha256(directory / "pta_mzm.va")
     assert veriloga.stale_builds(directory) == []
 

@@ -58,6 +58,19 @@ mod_insertion_db: 1.5
 waveguide_loss_db_cm: 0.3
 responsivity: 0.85          # A/W
 taper_loss_db: 0.08         # TFLN -> SiN bilayer taper
+# --- Photodiode baseline ----------------------------------------------------
+# Baseline approximations for the on-die Ge photodiode (drawn absorber 14 x 4.8 um,
+# thickness not drawn). These feed `photodiode.baseline` and `pta_photodiode` in the
+# Verilog-A hand-off. They are rough estimates, not measured or solved device data.
+pd_alpha_per_cm: 2500.0      # Ge absorption coefficient near 1550 nm
+pd_coupling_efficiency: 0.80 # waveguide -> Ge absorber coupling
+pd_ge_eps_r: 16.0            # relative permittivity of Ge
+pd_ge_thickness_um: 0.50     # intrinsic Ge thickness; d_eff at the baseline bias
+pd_pad_capacitance_ff: 6.0   # pad and contact capacitance
+pd_bulk_dark_a_cm2: 0.010    # bulk dark current density
+pd_perimeter_dark_a_cm: 1.0e-5  # sidewall dark current per unit perimeter
+pd_bias_v: -1.0              # baseline reverse bias
+pd_load_ohm: 50.0            # reference load for the RC bandwidth estimate
 mux_loss_db: 0.60           # per-lane microring mux excess loss
 hybrid_excess_db: 0.20      # 3 dB coupler excess loss
 lo_boost_db: 6.0            # LO comb power relative to signal comb
