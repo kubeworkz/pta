@@ -178,8 +178,10 @@ top edge at x = 10369 µm and turns through a 40 µm bend into the splitter inpu
 
 16 monotonic S-bend routes connect splitter output `i` to hybrid `i` over a 1670 µm
 horizontal run, so lane order is preserved. The report reads the saved GDS back: it
-checks every top-level cell reference origin and transform, and measures the fan-out
-routes from their drawn `sin_core` polygons. The measured geometry has 0 crossings,
+checks every top-level cell reference origin and transform, measures the fan-out
+routes from their drawn `sin_core` polygons, and measures the LO feedthrough route from
+its drawn `sin_core` polygon (endpoints, bend radius, length and envelope check). The
+measured geometry has 0 crossings,
 12.0 µm minimum adjacent centreline spacing (11.20 µm polygon edge gap), 105.0 µm
 minimum bend radius and 89.75 mm total route length. The bank has 161 optical ports =
 128 signal inputs + 1 LO feedthrough + 32 on-die detector planes, 129 feedthrough fibres
@@ -189,7 +191,7 @@ and 0 off-chip LO fibres, counted from placed GDS references. The GDS uses desig
 | Check | What it holds |
 |---|---|
 | `bank` | GDS places all 16 lanes × 8 lines at 1266 µm lane pitch and 127 µm line pitch: 128 MZM, 16 mux, 16 hybrid, 1 core-site placeholder and their inter-cell routes at the planned origins with identity transforms; measured hybrid lane centres occupy −9495 to +9495 µm; GDS bounds stay inside the plan envelope 12.609 × 19.983 mm; envelope matches `larger_accelerator_report.json` |
-| `splitter` | The placed 1×16 splitter cell is at its expected origin with 1 input and 16 outputs facing the measured hybrid column; the placed LO feedthrough cell is at the top edge with a 40 µm bend, clear of the core site |
+| `splitter` | The placed 1×16 splitter cell is at its expected origin with 1 input and 16 outputs facing the measured hybrid column; the LO feedthrough route measured from its drawn GDS `sin_core` polygon starts at the top edge, ends at the placed splitter input, has a 40 µm measured bend radius, stays inside the envelope and is clear of the core site |
 | `fanout` | Drawn GDS route polygons give 16 measured centrelines whose endpoints land on the placed splitter output `i` and hybrid LO_IN `i`; measured lane order is kept; 0 centreline crossings; no overlapping polygons; measured polygon edge gap 11.20 µm, above the 0.25 µm minimum; measured centreline bend radius 105.0 µm, above 40 µm; routes stay inside the envelope and outside the measured core site and hybrid bodies |
 | `plan` | 161 optical ports, 128 signal inputs, 1 LO input, 32 detector planes, 129 feedthrough fibres and 0 off-chip LO fibres measured from placed GDS references match the plan report; port centres and directions match; 16 lanes × 8 lines at 40 GBd |
 | `layers` | Design layers from the config only; no reserved 0/0 layer |

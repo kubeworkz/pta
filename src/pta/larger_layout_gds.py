@@ -4,8 +4,9 @@ The drawing report must describe the file on disk, not the placement table used 
 it. This module reads the GDS with ``gdstk``, checks each top-level cell reference against
 its planned origin and transform, extracts each fan-out route centreline from its drawn
 ``sin_core`` polygon, and measures endpoints, lane order, crossings, bend radius and
-clearance from those drawn shapes. Port counts and positions come from the placed MZM,
-hybrid and feedthrough references in the same GDS.
+clearance from those drawn shapes. It also measures the LO feedthrough route polygon
+for endpoints, bend radius, length and envelope clearance. Port counts and positions come
+from the placed MZM, hybrid and feedthrough references in the same GDS.
 """
 
 from __future__ import annotations
@@ -428,6 +429,177 @@ def _route_from_polygons(
     )
 
 
+def _feed_route_from_polygons(
+    polygons: list[gdstk.Polygon],
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Measure the L-shaped LO feedthrough route from its drawn strip polygons.
+
+    The route drops vertically from the top edge, turns through a quarter-circle bend
+    and runs horizontally into the splitter input. The drawn strip may be fractured by
+    a GDS writer, so the pieces are merged first. The cap centres give the endpoints;
+    the straight wall extents give the bend tangents and bend radius.
+    """
+    try:
+        merged = gdstk.boolean(polygons, [], "or", precision=0.001)
+    except Exception as exc:  # pragma: no cover - gdstk error type depends on version
+        return None, f"polygon merge failed: {exc}"
+    if not merged:
+        return None, "has no polygon area"
+    if len(merged) != 1:
+        return None, f"gives {len(merged)} separate polygon pieces, expected 1"
+    points = np.asarray(merged[0].points, dtype=float)
+    if len(points) < 8:
+        return None, "has too few polygon vertices"
+    x_min = float(points[:, 0].min())
+    x_max = float(points[:, 0].max())
+    y_min = float(points[:, 1].min())
+    y_max = float(points[:, 1].max())
+    if x_max - x_min <= 1e-6 or y_max - y_min <= 1e-6:
+        return None, "has no route extent"
+
+    tol = 1e-4
+    top_cap = points[np.abs(points[:, 1] - y_max) <= tol]
+    end_cap = points[np.abs(points[:, 0] - x_max) <= tol]
+    if len(top_cap) < 2 or len(end_cap) < 2:
+        return None, "does not have two full end caps"
+    start_x = 0.5 * (float(top_cap[:, 0].min()) + float(top_cap[:, 0].max()))
+    width_start = float(top_cap[:, 0].max() - top_cap[:, 0].min())
+    end_y = 0.5 * (float(end_cap[:, 1].min()) + float(end_cap[:, 1].max()))
+    width_end = float(end_cap[:, 1].max() - end_cap[:, 1].min())
+    if width_start <= 0.0 or width_end <= 0.0:
+        return None, "has a zero-width end cap"
+
+    starts = points
+    ends = np.roll(points, -1, axis=0)
+    dx = ends[:, 0] - starts[:, 0]
+    dy = ends[:, 1] - starts[:, 1]
+    vertical_mask = (np.abs(dx) <= tol) & (np.abs(dy) > 2.0)
+    horizontal_mask = (np.abs(dy) <= tol) & (np.abs(dx) > 2.0)
+    x_v: float | None = None
+    width_wall: float | None = None
+    y_tangent_v: float | None = None
+    x_tangent_h: float | None = None
+    y_h: float | None = None
+    if bool(np.any(vertical_mask)):
+        vx_starts = starts[vertical_mask, 0]
+        vx_ends = ends[vertical_mask, 0]
+        left = float(min(vx_starts.min(), vx_ends.min()))
+        right = float(max(vx_starts.max(), vx_ends.max()))
+        if right - left > 1e-6:
+            x_v = 0.5 * (left + right)
+            width_wall = right - left
+            lower = np.minimum(
+                starts[vertical_mask, 1], ends[vertical_mask, 1]
+            )
+            y_tangent_v = float(lower.min())
+    if bool(np.any(horizontal_mask)):
+        hy_starts = starts[horizontal_mask, 1]
+        hy_ends = ends[horizontal_mask, 1]
+        bottom = float(min(hy_starts.min(), hy_ends.min()))
+        top = float(max(hy_starts.max(), hy_ends.max()))
+        if top - bottom > 1e-6:
+            y_h = 0.5 * (bottom + top)
+            hx_starts = starts[horizontal_mask, 0]
+            hx_ends = ends[horizontal_mask, 0]
+            x_tangent_h = float(min(hx_starts.min(), hx_ends.min()))
+
+    if width_wall is None:
+        width_wall = 0.5 * (width_start + width_end)
+    if x_v is None:
+        x_v = start_x
+    if y_h is None:
+        y_h = end_y
+    if y_tangent_v is None:
+        half = 0.5 * width_wall
+        wall_mask = (
+            (np.abs(points[:, 0] - (x_v - half)) <= tol)
+            | (np.abs(points[:, 0] - (x_v + half)) <= tol)
+        )
+        candidates = points[wall_mask, 1]
+        candidates = candidates[candidates > y_h + half]
+        if len(candidates):
+            y_tangent_v = float(candidates.min())
+    if x_tangent_h is None:
+        half = 0.5 * width_wall
+        wall_mask = (
+            (np.abs(points[:, 1] - (y_h - half)) <= tol)
+            | (np.abs(points[:, 1] - (y_h + half)) <= tol)
+        )
+        candidates = points[wall_mask, 0]
+        candidates = candidates[candidates > x_v + half]
+        if len(candidates):
+            x_tangent_h = float(candidates.min())
+
+    rx = (
+        float(x_tangent_h) - float(x_v)
+        if x_tangent_h is not None
+        else None
+    )
+    ry = (
+        float(y_tangent_v) - float(y_h)
+        if y_tangent_v is not None
+        else None
+    )
+    radii = [value for value in (rx, ry) if value is not None and value > 0.0]
+    if not radii:
+        return None, "does not give a positive bend radius"
+    bend_radius = min(radii)
+    if rx is None or rx <= 0.0:
+        rx = bend_radius
+    if ry is None or ry <= 0.0:
+        ry = bend_radius
+    bend_tol = max(0.05, width_wall)
+    if abs(start_x - x_v) > bend_tol:
+        return None, "start cap is not on the vertical leg"
+    if abs(end_y - y_h) > bend_tol:
+        return None, "end cap is not on the horizontal leg"
+    if y_max < y_h + ry - 1e-6 or x_max < x_v + rx - 1e-6:
+        return None, "has bend tangents outside the polygon extent"
+
+    x_tangent = x_v + rx
+    y_tangent = y_h + ry
+    centerline: list[list[float]] = [[float(start_x), float(y_max)]]
+    if y_max - y_tangent > 1e-9:
+        centerline.append([float(x_v), float(y_tangent)])
+    for angle in np.linspace(math.pi, 1.5 * math.pi, 33):
+        point = [
+            float(x_tangent + rx * math.cos(angle)),
+            float(y_tangent + ry * math.sin(angle)),
+        ]
+        if centerline and math.hypot(
+            point[0] - centerline[-1][0], point[1] - centerline[-1][1]
+        ) <= 1e-12:
+            continue
+        centerline.append(point)
+    if math.hypot(
+        float(x_max) - centerline[-1][0], float(end_y) - centerline[-1][1]
+    ) > 1e-12:
+        centerline.append([float(x_max), float(end_y)])
+    else:
+        centerline[-1] = [float(x_max), float(end_y)]
+    length_um = 0.0
+    for first, second in zip(centerline, centerline[1:]):
+        length_um += math.hypot(second[0] - first[0], second[1] - first[1])
+    start = [float(start_x), float(y_max)]
+    end = [float(x_max), float(end_y)]
+    return (
+        {
+            "start_um": start,
+            "end_um": end,
+            "dx_um": float(end[0] - start[0]),
+            "dy_um": float(end[1] - start[1]),
+            "length_um": float(length_um),
+            "bend_radius_um": float(bend_radius),
+            "drawn_width_um": float(0.5 * (width_start + width_end)),
+            "vertical_tangent_y_um": float(y_tangent),
+            "horizontal_tangent_x_um": float(x_tangent),
+            "polygon_bounds_um": [x_min, y_min, x_max, y_max],
+            "points_um": centerline,
+        },
+        None,
+    )
+
+
 def _expected_placement_map(
     scaled_cfg: AcceleratorConfig, planned: dict[str, Any]
 ) -> tuple[dict[str, list[float]], list[str], list[str], list[str]]:
@@ -568,7 +740,21 @@ def inspect_gds(
         )
     bank_problems.extend(placement_problems["bank"])
 
+    core_records = records_by_name.get("CORE_SITE_PLACEHOLDER", [])
+    core_origin = (
+        [float(v) for v in core_records[0]["origin"]]
+        if len(core_records) == 1
+        else [float(fp["core_center_x"]), 0.0]
+    )
+    actual_core_box = [
+        core_origin[0] - 0.5 * scaled_cfg.design_lx,
+        core_origin[1] - 0.5 * scaled_cfg.design_ly,
+        core_origin[0] + 0.5 * scaled_cfg.design_lx,
+        core_origin[1] + 0.5 * scaled_cfg.design_ly,
+    ]
+
     # -- splitter and feedthrough placements ------------------------------------------
+    sin_layer = scaled_cfg.layer("sin_core")
     splitter_plan = planned["splitter"]
     splitter_name = str(splitter_plan["name"])
     feed_name = str(splitter_plan["feed_route"]["name"])
@@ -583,6 +769,14 @@ def inspect_gds(
     )
     feed_origin = (
         [float(v) for v in feed_records[0]["origin"]] if len(feed_records) == 1 else None
+    )
+    splitter_input = (
+        _ref_point(splitter_records[0], [0.0, 0.0])
+        if len(splitter_records) == 1
+        else [
+            float(splitter_plan["input_um"][0]),
+            float(splitter_plan["input_um"][1]),
+        ]
     )
     splitter_slab_half = (
         (n - 1) * blocks.LO_SPLITTER_PITCH_UM + blocks.LO_SPLITTER_SLAB_MARGIN_UM
@@ -618,8 +812,53 @@ def inspect_gds(
         )
     splitter_problems.extend(placement_problems["splitter"])
 
+    feed_route: dict[str, Any] | None = None
+    feed_extraction_problems: list[str] = []
+    feed_intrusions: list[str] = []
+    feed_outside: list[str] = []
+    if feed_name in cell_names and feed_name in records_by_name:
+        feed_refs = ref_objects_by_name.get(feed_name, [])
+        if len(feed_refs) == 1:
+            feed_polygons = feed_refs[0].get_polygons(
+                layer=sin_layer[0], datatype=sin_layer[1]
+            )
+            if not feed_polygons:
+                feed_extraction_problems.append(
+                    f"{feed_name} draws no sin_core polygon"
+                )
+            else:
+                feed_metrics, feed_error = _feed_route_from_polygons(feed_polygons)
+                if feed_metrics is None:
+                    feed_extraction_problems.append(f"{feed_name} {feed_error}")
+                else:
+                    feed_route = {
+                        "name": feed_name,
+                        **feed_metrics,
+                        "sin_core_polygons": len(feed_polygons),
+                    }
+                    feed_intrusions = _route_intrusions(
+                        [
+                            {
+                                "name": feed_name,
+                                "points_um": feed_metrics["points_um"],
+                            }
+                        ],
+                        [("the core site", actual_core_box)],
+                    )
+                    for polygon in feed_polygons:
+                        polygon_points = polygon.points
+                        if (
+                            polygon_points[:, 0].min() < envelope_box[0] - 1e-6
+                            or polygon_points[:, 0].max() > envelope_box[2] + 1e-6
+                            or polygon_points[:, 1].min() < envelope_box[1] - 1e-6
+                            or polygon_points[:, 1].max() > envelope_box[3] + 1e-6
+                        ):
+                            feed_outside.append(
+                                "LO feedthrough leaves the die envelope"
+                            )
+                            break
+
     # -- fan-out route geometry from the GDS ------------------------------------------
-    sin_layer = scaled_cfg.layer("sin_core")
     expected_outputs = splitter_plan["outputs_um"]
     actual_outputs: list[list[float]] = []
     splitter_record = splitter_records[0] if len(splitter_records) == 1 else None
@@ -770,18 +1009,6 @@ def inspect_gds(
     dx_values = [float(entry["dx_um"]) for entry in route_entries]
     dx_um = max(dx_values) if dx_values else 0.0
 
-    core_records = records_by_name.get("CORE_SITE_PLACEHOLDER", [])
-    core_origin = (
-        [float(v) for v in core_records[0]["origin"]]
-        if len(core_records) == 1
-        else [float(fp["core_center_x"]), 0.0]
-    )
-    actual_core_box = [
-        core_origin[0] - 0.5 * scaled_cfg.design_lx,
-        core_origin[1] - 0.5 * scaled_cfg.design_ly,
-        core_origin[0] + 0.5 * scaled_cfg.design_lx,
-        core_origin[1] + 0.5 * scaled_cfg.design_ly,
-    ]
     hybrid_boxes: list[tuple[str, list[float]]] = []
     for lane in range(n):
         records = records_by_name.get(f"HOMODYNE_HYBRID_L{lane}", [])
@@ -969,6 +1196,11 @@ def inspect_gds(
         "splitter": {
             "gds_origin_um": splitter_origin,
             "feed_origin_um": feed_origin,
+            "splitter_input_um": splitter_input,
+            "feed_route": feed_route,
+            "feed_extraction_problems": feed_extraction_problems,
+            "feed_intrusions": feed_intrusions,
+            "feed_outside": feed_outside,
             "actual_box_um": actual_splitter_box,
             "actual_hybrid_face_x_um": min(hybrid_faces) if hybrid_faces else None,
             "actual_core_box_um": actual_core_box,

@@ -169,7 +169,16 @@ def test_shipped_card_places_the_bank_and_crossing_free_lo_fanout(cfg, tmp_path)
     assert feed["start_um"] == pytest.approx([10369.0, 9991.5])
     assert feed["end_um"] == pytest.approx([10569.0, 0.0])
     assert feed["bend_radius_um"] == 40.0
+    assert feed["vertical_tangent_y_um"] == pytest.approx(40.0, abs=0.001)
+    assert feed["horizontal_tangent_x_um"] == pytest.approx(10409.0, abs=0.001)
+    assert feed["drawn_width_um"] == pytest.approx(0.8, abs=0.01)
+    assert feed["sin_core_polygons"] == 1
     assert feed["length_um"] > 10000.0
+    assert splitter["feed_route_measured_from_gds"] is True
+    assert splitter["measured_feed_bend_radius_um"] == pytest.approx(40.0, abs=0.001)
+    assert splitter["feed_extraction_problems"] == []
+    assert splitter["feed_intrusions"] == []
+    assert splitter["feed_outside"] == []
 
     fanout = report["fanout"]
     assert fanout["route_count"] == 16
@@ -303,6 +312,12 @@ def test_a_tight_feed_bend_fails_the_splitter(cfg, tmp_path):
     splitter = _check(report, "splitter")
     assert not report["passes"]
     assert not splitter["passes"]
+    assert report["splitter"]["feed_route"]["bend_radius_um"] == pytest.approx(
+        30.0, abs=0.01
+    )
+    assert report["splitter"]["measured_feed_bend_radius_um"] == pytest.approx(
+        30.0, abs=0.01
+    )
     assert "LO feedthrough bend radius 30 um is below the 40 um minimum" in splitter["detail"]
 
 
@@ -554,6 +569,90 @@ def test_rotating_a_bank_reference_fails_actual_placement(cfg, tmp_path):
         "MZM_L0_C0" in problem for problem in report["bank"]["placement_problems"]
     )
     assert "rotation" in bank["detail"]
+
+
+def test_a_shortened_feed_polygon_fails_actual_endpoint_and_bend_radius(cfg, tmp_path):
+    card = larger_layout.load_card()
+    planned = larger_layout.plan(cfg, card)
+    gds = larger_layout.build(cfg, card, planned, tmp_path / "bank.gds")
+
+    def mutate(library, top):
+        cell = _reference(library, "ROUTE_LO_FEED")
+        for polygon in list(cell.polygons):
+            if polygon.layer == 1 and polygon.datatype == 0:
+                points = [(float(x) * 0.5, float(y)) for x, y in polygon.points]
+                layer, datatype = polygon.layer, polygon.datatype
+                cell.remove(polygon)
+                cell.add(gdstk.Polygon(points, layer=layer, datatype=datatype))
+
+    _rewrite_gds(gds, mutate)
+    report = larger_layout.report(cfg, card, planned, gds)
+
+    splitter = _check(report, "splitter")
+    assert not report["passes"]
+    assert not splitter["passes"]
+    assert report["splitter"]["feed_route"]["end_um"][0] == pytest.approx(10469.0, abs=0.01)
+    assert report["splitter"]["feed_route"]["bend_radius_um"] == pytest.approx(
+        20.0, abs=0.01
+    )
+    assert "LO feedthrough does not end at the splitter LO_IN port" in splitter["detail"]
+    assert "below the 40 um minimum" in splitter["detail"]
+
+
+def test_moving_down_the_feed_polygon_fails_actual_top_and_splitter_endpoints(cfg, tmp_path):
+    card = larger_layout.load_card()
+    planned = larger_layout.plan(cfg, card)
+    gds = larger_layout.build(cfg, card, planned, tmp_path / "bank.gds")
+
+    def mutate(library, top):
+        cell = _reference(library, "ROUTE_LO_FEED")
+        for polygon in list(cell.polygons):
+            if polygon.layer == 1 and polygon.datatype == 0:
+                points = [(float(x), float(y) - 50.0) for x, y in polygon.points]
+                layer, datatype = polygon.layer, polygon.datatype
+                cell.remove(polygon)
+                cell.add(gdstk.Polygon(points, layer=layer, datatype=datatype))
+
+    _rewrite_gds(gds, mutate)
+    report = larger_layout.report(cfg, card, planned, gds)
+
+    splitter = _check(report, "splitter")
+    assert not report["passes"]
+    assert not splitter["passes"]
+    assert report["splitter"]["feed_route"]["start_um"] == pytest.approx(
+        [10369.0, 9941.5], abs=0.01
+    )
+    assert report["splitter"]["feed_route"]["end_um"] == pytest.approx(
+        [10569.0, -50.0], abs=0.01
+    )
+    assert "LO feedthrough does not start at the top die edge" in splitter["detail"]
+    assert "LO feedthrough does not end at the splitter LO_IN port" in splitter["detail"]
+
+
+def test_a_missing_feed_sin_core_polygon_fails_splitter_measurement(cfg, tmp_path):
+    card = larger_layout.load_card()
+    planned = larger_layout.plan(cfg, card)
+    gds = larger_layout.build(cfg, card, planned, tmp_path / "bank.gds")
+
+    def mutate(library, top):
+        cell = _reference(library, "ROUTE_LO_FEED")
+        for polygon in list(cell.polygons):
+            if polygon.layer == 1 and polygon.datatype == 0:
+                cell.remove(polygon)
+
+    _rewrite_gds(gds, mutate)
+    report = larger_layout.report(cfg, card, planned, gds)
+
+    splitter = _check(report, "splitter")
+    assert not report["passes"]
+    assert not splitter["passes"]
+    assert report["splitter"]["feed_route"] is None
+    assert report["splitter"]["feed_route_measured_from_gds"] is False
+    assert any(
+        "ROUTE_LO_FEED" in problem and "sin_core" in problem
+        for problem in report["splitter"]["feed_extraction_problems"]
+    )
+    assert "sin_core" in splitter["detail"]
 
 
 @pytest.mark.parametrize(

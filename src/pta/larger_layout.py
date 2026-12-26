@@ -64,6 +64,9 @@ RESERVED_LAYER = (0, 0)
 #: Slack when comparing a drawn figure with the plan, um.
 _UM_TOLERANCE = 1e-3
 
+#: Slack when matching a drawn route endpoint to a placed port, um.
+_DRAWN_ENDPOINT_TOLERANCE_UM = 0.05
+
 #: Number of straight/curve samples used for crossing and clearance checks.
 _ROUTE_SAMPLES = 65
 _ARC_SAMPLES = 17
@@ -1088,45 +1091,70 @@ def report(
         )
     if splitter_plan["placement"] != "hybrid_column_faces_splitter":
         splitter_problems.append("splitter does not face the hybrid column")
-    feed = splitter_plan["feed_route"]
-    feed_problems: list[str] = []
-    if abs(float(feed["start_um"][1]) - env["y_max"]) > _UM_TOLERANCE:
-        feed_problems.append("LO feedthrough does not start at the top die edge")
-    if abs(float(feed["end_um"][0]) - float(splitter_plan["input_um"][0])) > _UM_TOLERANCE or abs(
-        float(feed["end_um"][1]) - float(splitter_plan["input_um"][1])
-    ) > _UM_TOLERANCE:
-        feed_problems.append("LO feedthrough does not end at the splitter LO_IN port")
-    if float(splitter_plan["feed_bend_radius_um"]) < float(scaled_cfg.drc_min_radius) - 1e-9:
-        feed_problems.append(
-            f"LO feedthrough bend radius {splitter_plan['feed_bend_radius_um']:g} um is "
-            f"below the {float(scaled_cfg.drc_min_radius):g} um minimum"
+    feed_plan = splitter_plan["feed_route"]
+    measured_feed = gds["splitter"]["feed_route"]
+    feed_problems: list[str] = list(gds["splitter"]["feed_extraction_problems"])
+    feed_detail: dict[str, Any] | None = None
+    if measured_feed is not None:
+        feed_detail = {
+            key: value
+            for key, value in measured_feed.items()
+            if key != "points_um"
+        }
+        feed_start = [float(v) for v in feed_detail["start_um"]]
+        feed_end = [float(v) for v in feed_detail["end_um"]]
+        endpoint_tol = _DRAWN_ENDPOINT_TOLERANCE_UM
+        if abs(feed_start[1] - float(env["y_max"])) > endpoint_tol:
+            feed_problems.append("LO feedthrough does not start at the top die edge")
+        feed_origin = gds["splitter"]["feed_origin_um"]
+        expected_start = (
+            [float(v) for v in feed_origin]
+            if feed_origin is not None
+            else [float(feed_plan["start_um"][0]), float(feed_plan["start_um"][1])]
         )
-    feed_intrusions = _route_intrusions(
-        [
-            {
-                "name": feed["name"],
-                "points_um": feed["points_um"],
-            }
-        ],
-        [("the core site", core_site)],
-    )
-    if feed_intrusions:
-        feed_problems.extend(feed_intrusions)
-    if _route_outside_envelope(
-        [{"name": feed["name"], "points_um": feed["points_um"]}], envelope_box
-    ):
-        feed_problems.append("LO feedthrough leaves the die envelope")
+        if any(
+            abs(feed_start[axis] - expected_start[axis]) > endpoint_tol
+            for axis in range(2)
+        ):
+            feed_problems.append(
+                "LO feedthrough start does not match the placed feedthrough port"
+            )
+        splitter_input = gds["splitter"]["splitter_input_um"]
+        if any(
+            abs(feed_end[axis] - float(splitter_input[axis])) > endpoint_tol
+            for axis in range(2)
+        ):
+            feed_problems.append("LO feedthrough does not end at the splitter LO_IN port")
+        measured_radius = feed_detail.get("bend_radius_um")
+        minimum_radius = float(scaled_cfg.drc_min_radius)
+        if measured_radius is None:
+            feed_problems.append("LO feedthrough bend radius could not be measured")
+        elif float(measured_radius) + 1e-9 < minimum_radius:
+            feed_problems.append(
+                f"LO feedthrough bend radius {float(measured_radius):g} um is "
+                f"below the {minimum_radius:g} um minimum"
+            )
+        feed_problems.extend(gds["splitter"]["feed_intrusions"])
+        feed_problems.extend(gds["splitter"]["feed_outside"])
     splitter_problems.extend(feed_problems)
     measured_splitter_x = (
         float(splitter_origin[0]) if splitter_origin is not None else float(splitter_plan["x_um"])
     )
+    measured_feed_radius = None if feed_detail is None else feed_detail.get("bend_radius_um")
+    if feed_detail is not None and measured_feed_radius is not None:
+        feed_text = (
+            f"1 LO feedthrough fibre measured from the GDS route polygon from the top "
+            f"edge at x={float(feed_detail['start_um'][0]):.1f} um with a "
+            f"{float(measured_feed_radius):g} um bend and "
+            f"{float(feed_detail['length_um']):.1f} um length; "
+        )
+    else:
+        feed_text = "1 LO feedthrough fibre route polygon could not be measured; "
     splitter_detail = (
         f"one 1x{n} MMI star splitter measured at x={measured_splitter_x:.1f} um "
         f"({card.geometry.splitter_gap_um:g} um from the core output) with 1 input and "
         f"{expected_inputs} outputs facing the measured hybrid column at x="
-        f"{float(hybrid_face_x):.1f} um; 1 LO feedthrough fibre "
-        f"from the top edge at x={float(splitter_plan['feed_x_um']):.1f} um with a "
-        f"{float(splitter_plan['feed_bend_radius_um']):g} um bend; "
+        f"{float(hybrid_face_x):.1f} um; {feed_text}"
         + ("ok" if not splitter_problems else "; ".join(splitter_problems[:3]))
     )
     splitter_check = _check("splitter", not splitter_problems, splitter_detail)
@@ -1247,9 +1275,6 @@ def report(
     checks = [bank_check, splitter_check, fanout_check, plan_check, layer_check]
     failures = [check for check in checks if not check["passes"]]
     routes_detail = routes
-    feed_detail = {
-        key: value for key, value in feed.items() if key != "points_um"
-    }
     payload = {
         "schema": SCHEMA,
         "name": card.name,
@@ -1285,11 +1310,17 @@ def report(
             "box_um": splitter_box,
             "gds_origin_um": splitter_origin,
             "gds_feed_origin_um": gds["splitter"]["feed_origin_um"],
+            "splitter_input_um": gds["splitter"]["splitter_input_um"],
             "outputs_um": outputs,
             "hybrid_face_x_um": float(hybrid_face_x),
             "input_fibres": int(splitter_plan["input_fibres"]),
             "placement": splitter_plan["placement"],
             "feed_route": feed_detail,
+            "feed_route_measured_from_gds": measured_feed is not None,
+            "feed_extraction_problems": gds["splitter"]["feed_extraction_problems"],
+            "feed_intrusions": gds["splitter"]["feed_intrusions"],
+            "feed_outside": gds["splitter"]["feed_outside"],
+            "measured_feed_bend_radius_um": measured_feed_radius,
             "feed_x_um": float(splitter_plan["feed_x_um"]),
             "feed_bend_radius_um": float(splitter_plan["feed_bend_radius_um"]),
             "placement_problems": gds["splitter"]["placement_problems"],
