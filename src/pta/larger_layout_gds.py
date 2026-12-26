@@ -429,6 +429,30 @@ def _route_from_polygons(
     )
 
 
+def _polygon_set_clearance(
+    first: list[gdstk.Polygon], second: list[gdstk.Polygon]
+) -> float | None:
+    if not first or not second:
+        return None
+    distance, _ = drc._indexed_polygon_distance(
+        drc._distance_index(first), drc._distance_index(second)
+    )
+    distance = float(distance)
+    return None if math.isinf(distance) else distance
+
+
+def _polygon_sets_overlap(
+    first: list[gdstk.Polygon], second: list[gdstk.Polygon]
+) -> bool:
+    if not first or not second:
+        return False
+    try:
+        overlap = gdstk.boolean(first, second, "and", precision=0.001)
+    except Exception:  # pragma: no cover - gdstk error type depends on version
+        return False
+    return any(float(polygon.area()) > 1e-6 for polygon in overlap)
+
+
 def _feed_route_from_polygons(
     polygons: list[gdstk.Polygon],
 ) -> tuple[dict[str, Any] | None, str | None]:
@@ -813,6 +837,7 @@ def inspect_gds(
     splitter_problems.extend(placement_problems["splitter"])
 
     feed_route: dict[str, Any] | None = None
+    feed_polygons: list[gdstk.Polygon] = []
     feed_extraction_problems: list[str] = []
     feed_intrusions: list[str] = []
     feed_outside: list[str] = []
@@ -857,6 +882,82 @@ def inspect_gds(
                                 "LO feedthrough leaves the die envelope"
                             )
                             break
+
+    feed_core_clearance: float | None = None
+    feed_splitter_input_clearance: float | None = None
+    feed_core_overlap = False
+    feed_splitter_overlap = False
+    feed_polygon_clearance_problems: list[str] = []
+    if feed_polygons:
+        core_refs = ref_objects_by_name.get("CORE_SITE_PLACEHOLDER", [])
+        core_polygons: list[gdstk.Polygon] = []
+        if len(core_refs) == 1:
+            core_polygons = core_refs[0].get_polygons()
+        if not core_polygons:
+            core_polygons = [
+                gdstk.rectangle(
+                    (actual_core_box[0], actual_core_box[1]),
+                    (actual_core_box[2], actual_core_box[3]),
+                )
+            ]
+        feed_core_overlap = _polygon_sets_overlap(feed_polygons, core_polygons)
+        feed_core_clearance = (
+            0.0
+            if feed_core_overlap
+            else _polygon_set_clearance(feed_polygons, core_polygons)
+        )
+        if feed_core_overlap:
+            feed_polygon_clearance_problems.append(
+                "LO feedthrough polygon overlaps the core site"
+            )
+        elif (
+            feed_core_clearance is not None
+            and feed_core_clearance + 1e-9 < float(scaled_cfg.drc_min_gap)
+        ):
+            feed_polygon_clearance_problems.append(
+                f"LO feedthrough polygon clearance to the core site "
+                f"{feed_core_clearance:.2f} um is below the "
+                f"{float(scaled_cfg.drc_min_gap):g} um minimum"
+            )
+        splitter_refs = ref_objects_by_name.get(splitter_name, [])
+        splitter_polygons: list[gdstk.Polygon] = []
+        if len(splitter_refs) == 1:
+            splitter_polygons = splitter_refs[0].get_polygons(
+                layer=sin_layer[0], datatype=sin_layer[1]
+            )
+        input_polygons: list[gdstk.Polygon] = []
+        input_x, input_y = splitter_input
+        for polygon in splitter_polygons:
+            (bx0, by0), (bx1, by1) = polygon.bounding_box()
+            if (
+                bx0 - 1e-3 <= float(input_x) <= bx1 + 1e-3
+                and by0 - 1e-3 <= float(input_y) <= by1 + 1e-3
+            ):
+                input_polygons.append(polygon)
+        if not input_polygons:
+            input_polygons = splitter_polygons
+        if splitter_polygons:
+            feed_splitter_overlap = _polygon_sets_overlap(
+                feed_polygons, splitter_polygons
+            )
+        if input_polygons:
+            feed_splitter_input_clearance = (
+                0.0
+                if feed_splitter_overlap
+                else _polygon_set_clearance(feed_polygons, input_polygons)
+            )
+        if feed_splitter_overlap:
+            feed_polygon_clearance_problems.append(
+                "LO feedthrough polygon overlaps the splitter input"
+            )
+        elif (
+            feed_splitter_input_clearance is not None
+            and feed_splitter_input_clearance > _ENDPOINT_TOLERANCE_UM
+        ):
+            feed_polygon_clearance_problems.append(
+                f"LO feedthrough polygon does not touch the splitter input "
+                f"(gap {feed_splitter_input_clearance:.2f} um)"
+            )
 
     # -- fan-out route geometry from the GDS ------------------------------------------
     expected_outputs = splitter_plan["outputs_um"]
@@ -1201,6 +1302,12 @@ def inspect_gds(
             "feed_extraction_problems": feed_extraction_problems,
             "feed_intrusions": feed_intrusions,
             "feed_outside": feed_outside,
+            "feed_core_clearance_um": feed_core_clearance,
+            "feed_splitter_input_clearance_um": feed_splitter_input_clearance,
+            "feed_core_overlap": feed_core_overlap,
+            "feed_splitter_overlap": feed_splitter_overlap,
+            "feed_polygon_clearance_problems": feed_polygon_clearance_problems,
+            "feed_core_min_gap_um": float(scaled_cfg.drc_min_gap),
             "actual_box_um": actual_splitter_box,
             "actual_hybrid_face_x_um": min(hybrid_faces) if hybrid_faces else None,
             "actual_core_box_um": actual_core_box,

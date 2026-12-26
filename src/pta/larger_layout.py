@@ -1101,6 +1101,12 @@ def report(
             for key, value in measured_feed.items()
             if key != "points_um"
         }
+        feed_detail["core_clearance_um"] = gds["splitter"]["feed_core_clearance_um"]
+        feed_detail["splitter_input_clearance_um"] = gds["splitter"][
+            "feed_splitter_input_clearance_um"
+        ]
+        feed_detail["core_overlap"] = gds["splitter"]["feed_core_overlap"]
+        feed_detail["splitter_overlap"] = gds["splitter"]["feed_splitter_overlap"]
         feed_start = [float(v) for v in feed_detail["start_um"]]
         feed_end = [float(v) for v in feed_detail["end_um"]]
         endpoint_tol = _DRAWN_ENDPOINT_TOLERANCE_UM
@@ -1134,19 +1140,32 @@ def report(
                 f"LO feedthrough bend radius {float(measured_radius):g} um is "
                 f"below the {minimum_radius:g} um minimum"
             )
-        feed_problems.extend(gds["splitter"]["feed_intrusions"])
-        feed_problems.extend(gds["splitter"]["feed_outside"])
+    feed_problems.extend(gds["splitter"]["feed_polygon_clearance_problems"])
+    feed_problems.extend(gds["splitter"]["feed_intrusions"])
+    feed_problems.extend(gds["splitter"]["feed_outside"])
     splitter_problems.extend(feed_problems)
     measured_splitter_x = (
         float(splitter_origin[0]) if splitter_origin is not None else float(splitter_plan["x_um"])
     )
     measured_feed_radius = None if feed_detail is None else feed_detail.get("bend_radius_um")
     if feed_detail is not None and measured_feed_radius is not None:
+        core_clearance = gds["splitter"]["feed_core_clearance_um"]
+        input_clearance = gds["splitter"]["feed_splitter_input_clearance_um"]
+        core_clearance_text = (
+            "n/a" if core_clearance is None else f"{float(core_clearance):.2f} um"
+        )
+        input_clearance_text = (
+            "n/a"
+            if input_clearance is None
+            else f"{float(input_clearance):.2f} um"
+        )
         feed_text = (
             f"1 LO feedthrough fibre measured from the GDS route polygon from the top "
             f"edge at x={float(feed_detail['start_um'][0]):.1f} um with a "
             f"{float(measured_feed_radius):g} um bend and "
-            f"{float(feed_detail['length_um']):.1f} um length; "
+            f"{float(feed_detail['length_um']):.1f} um length; polygon clearance "
+            f"{core_clearance_text} to the core site and {input_clearance_text} "
+            f"to the splitter input; "
         )
     else:
         feed_text = "1 LO feedthrough fibre route polygon could not be measured; "
@@ -1320,6 +1339,16 @@ def report(
             "feed_extraction_problems": gds["splitter"]["feed_extraction_problems"],
             "feed_intrusions": gds["splitter"]["feed_intrusions"],
             "feed_outside": gds["splitter"]["feed_outside"],
+            "feed_core_clearance_um": gds["splitter"]["feed_core_clearance_um"],
+            "feed_splitter_input_clearance_um": gds["splitter"][
+                "feed_splitter_input_clearance_um"
+            ],
+            "feed_core_overlap": gds["splitter"]["feed_core_overlap"],
+            "feed_splitter_overlap": gds["splitter"]["feed_splitter_overlap"],
+            "feed_polygon_clearance_problems": gds["splitter"][
+                "feed_polygon_clearance_problems"
+            ],
+            "feed_core_min_gap_um": gds["splitter"]["feed_core_min_gap_um"],
             "measured_feed_bend_radius_um": measured_feed_radius,
             "feed_x_um": float(splitter_plan["feed_x_um"]),
             "feed_bend_radius_um": float(splitter_plan["feed_bend_radius_um"]),

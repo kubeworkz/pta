@@ -71,6 +71,19 @@ def _reference(library, name):
     return next(cell for cell in library.cells if cell.name == name)
 
 
+def _shift_feed_polygon(gds_path, dx):
+    def mutate(library, top):
+        cell = _reference(library, "ROUTE_LO_FEED")
+        for polygon in list(cell.polygons):
+            if polygon.layer == 1 and polygon.datatype == 0:
+                points = [(float(x) + dx, float(y)) for x, y in polygon.points]
+                layer, datatype = polygon.layer, polygon.datatype
+                cell.remove(polygon)
+                cell.add(gdstk.Polygon(points, layer=layer, datatype=datatype))
+
+    _rewrite_gds(gds_path, mutate)
+
+
 def _move_top_reference(library, top, name, dx, dy):
     reference = next(ref for ref in top.references if ref.cell_name == name)
     origin = reference.origin
@@ -179,6 +192,17 @@ def test_shipped_card_places_the_bank_and_crossing_free_lo_fanout(cfg, tmp_path)
     assert splitter["feed_extraction_problems"] == []
     assert splitter["feed_intrusions"] == []
     assert splitter["feed_outside"] == []
+    assert splitter["feed_core_clearance_um"] == pytest.approx(101.1, abs=0.1)
+    assert splitter["feed_splitter_input_clearance_um"] == pytest.approx(0.0, abs=0.01)
+    assert splitter["feed_core_overlap"] is False
+    assert splitter["feed_splitter_overlap"] is False
+    assert splitter["feed_polygon_clearance_problems"] == []
+    assert splitter["feed_core_min_gap_um"] > 0.0
+    assert splitter["feed_core_clearance_um"] > splitter["feed_core_min_gap_um"]
+    assert feed["core_clearance_um"] == pytest.approx(101.1, abs=0.1)
+    assert feed["splitter_input_clearance_um"] == pytest.approx(0.0, abs=0.01)
+    assert feed["core_overlap"] is False
+    assert feed["splitter_overlap"] is False
 
     fanout = report["fanout"]
     assert fanout["route_count"] == 16
@@ -597,6 +621,80 @@ def test_a_shortened_feed_polygon_fails_actual_endpoint_and_bend_radius(cfg, tmp
     )
     assert "LO feedthrough does not end at the splitter LO_IN port" in splitter["detail"]
     assert "below the 40 um minimum" in splitter["detail"]
+    assert report["splitter"]["feed_core_overlap"] is False
+    assert report["splitter"]["feed_splitter_overlap"] is False
+    assert report["splitter"]["feed_splitter_input_clearance_um"] == pytest.approx(
+        100.0, abs=0.5
+    )
+    assert any(
+        "does not touch the splitter input" in problem
+        for problem in report["splitter"]["feed_polygon_clearance_problems"]
+    )
+
+
+def test_a_feed_polygon_too_close_to_or_over_the_core_site_fails_polygon_clearance(
+    cfg, tmp_path
+):
+    card = larger_layout.load_card()
+    planned = larger_layout.plan(cfg, card)
+    gds = larger_layout.build(cfg, card, planned, tmp_path / "bank.gds")
+
+    _shift_feed_polygon(gds, -100.95)
+    report = larger_layout.report(cfg, card, planned, gds)
+    splitter_check = _check(report, "splitter")
+    splitter = report["splitter"]
+    assert not report["passes"]
+    assert not splitter_check["passes"]
+    assert splitter["feed_route_measured_from_gds"] is True
+    assert splitter["feed_intrusions"] == []
+    assert splitter["feed_core_overlap"] is False
+    assert splitter["feed_core_clearance_um"] == pytest.approx(0.15, abs=0.03)
+    assert any(
+        "clearance to the core site" in problem and "below the" in problem
+        for problem in splitter["feed_polygon_clearance_problems"]
+    )
+    assert "below the 0.25 um minimum" in splitter_check["detail"]
+
+    _shift_feed_polygon(gds, -0.25)
+    report = larger_layout.report(cfg, card, planned, gds)
+    splitter_check = _check(report, "splitter")
+    splitter = report["splitter"]
+    assert not report["passes"]
+    assert not splitter_check["passes"]
+    assert splitter["feed_route_measured_from_gds"] is True
+    assert splitter["feed_intrusions"] == []
+    assert splitter["feed_core_overlap"] is True
+    assert splitter["feed_core_clearance_um"] == pytest.approx(0.0, abs=0.001)
+    assert any(
+        "overlaps the core site" in problem
+        for problem in splitter["feed_polygon_clearance_problems"]
+    )
+    assert "overlaps the core site" in splitter_check["detail"]
+
+
+def test_a_feed_polygon_into_the_splitter_input_fails_polygon_clearance(cfg, tmp_path):
+    card = larger_layout.load_card()
+    planned = larger_layout.plan(cfg, card)
+    gds = larger_layout.build(cfg, card, planned, tmp_path / "bank.gds")
+
+    _shift_feed_polygon(gds, 5.0)
+    report = larger_layout.report(cfg, card, planned, gds)
+    splitter_check = _check(report, "splitter")
+    splitter = report["splitter"]
+    assert not report["passes"]
+    assert not splitter_check["passes"]
+    assert splitter["feed_route_measured_from_gds"] is True
+    assert splitter["feed_route"]["end_um"] == pytest.approx([10574.0, 0.0], abs=0.05)
+    assert splitter["feed_core_overlap"] is False
+    assert splitter["feed_splitter_overlap"] is True
+    assert splitter["feed_splitter_input_clearance_um"] == pytest.approx(
+        0.0, abs=0.001
+    )
+    assert any(
+        "overlaps the splitter input" in problem
+        for problem in splitter["feed_polygon_clearance_problems"]
+    )
+    assert "overlaps the splitter input" in splitter_check["detail"]
 
 
 def test_moving_down_the_feed_polygon_fails_actual_top_and_splitter_endpoints(cfg, tmp_path):
