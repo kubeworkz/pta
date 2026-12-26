@@ -533,6 +533,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with the drawn terminals (default: layout_manifest.json)",
     )
+    laser_parser = subparsers.add_parser(
+        "laser-tile",
+        help="plan the stage-3 in-package laser tile and fibre feedthrough, and check them",
+        parents=[common],
+    )
+    laser_parser.add_argument(
+        "--card",
+        default=None,
+        help="laser tile card (default: configs/laser_tile.yaml at the repository root)",
+    )
+    laser_parser.add_argument(
+        "--manifest",
+        default=None,
+        help="layout manifest with the optical ports (default: layout_manifest.json)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -757,7 +772,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "frame_gds", "frame", "test_gds", "test_structures",
                                              "bench_gds", "bench_svg", "bench_carrier",
                                              "pdk", "em_blocks", "em_plan",
-                                             "scaling", "module_card",
+                                             "scaling", "module_card", "laser_tile",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -1098,6 +1113,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         for check in planned.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<10} {check['detail']}")
+        return 0
+
+    if args.command == "laser-tile":
+        from . import laser_tile as laser_tile_module
+
+        try:
+            planned = laser_tile_module.run(
+                cfg, card_path=args.card, manifest_path=args.manifest
+            )
+        except laser_tile_module.LaserTileError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {planned.report_path}")
+        print("")
+        print(f"  {laser_tile_module.summarize(planned.report)}")
+        for check in planned.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<12} {check['detail']}")
         return 0
 
     if args.command == "submission":

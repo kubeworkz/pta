@@ -23,6 +23,7 @@ from . import (
     submission as submission_module,
     teststruct as teststruct_module,
     io,
+    laser_tile as laser_tile_module,
     layout,
     metrics,
     module_card as module_card_module,
@@ -481,6 +482,14 @@ def run_pipeline(
         cfg, manifest_path=artifacts["layout"], metrics=system
     )
     artifacts["module_card"] = module_plan.report_path
+
+    # -- 6d. stage-3 laser tile and fibre feedthrough ----------------------
+    # Reads the tile card, the manifest's optical ports and the cpo link budget,
+    # then writes the tile and feedthrough plan into the portal bundle.
+    tile_plan = laser_tile_module.run(
+        cfg, manifest_path=artifacts["layout"], metrics=system
+    )
+    artifacts["laser_tile"] = tile_plan.report_path
 
     # -- 7. Tidy3D hand-off ------------------------------------------------
     artifacts["t3d_design"] = t3d.write_design_spec(cfg, core.weights, cfg.path("t3d_design"))

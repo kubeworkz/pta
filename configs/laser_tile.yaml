@@ -1,0 +1,48 @@
+# Stage-3 card: the in-package laser tile and the fibre feedthrough.
+#
+# Stage 2 (`docs/module-card.md`) leaves the light sources external: 12 signal fibres and
+# 4 LO fibres enter the chip from the bench or card edge. Stage 3 moves the light source
+# onto the package and plans the fibre feedthrough that carries the tile outputs to the
+# chip's edge couplers. No package, tile, feedthrough or measurement exists yet, so this
+# is a planning card and every number it carries is a local placeholder, not a vendor
+# part or a measured result.
+#
+# The link budget is not restated here: `pta laser-tile` reads `pta cpo` and
+# `configs/pta.yaml` for the three package losses, the launch powers, the ENOB cost and
+# the laser wall-plug power. This card holds only the plan choices:
+#   - `tile.source: cw_laser_per_line` is one continuous-wave seed laser per comb line,
+#     split on the tile into the signal and LO networks; a comb generator is not modelled;
+#   - `tile.lasers_per_line: 1` and `tile.monitor_taps_per_output: 1` are local counts;
+#     the monitor tap loss and photodiode power are not modelled;
+#   - the feedthrough carries 16 single-mode fibres for the golden build: 12 signal
+#     fibres to the left edge and 4 LO fibres to the right edge. The 8 PD ports stay
+#     on-die detector planes and need no fibre. `carry_detector_fibres: false` records
+#     that choice; setting it true fails the plan because no return optical path is
+#     budgeted;
+#   - `feedthrough.pitch_um: 127.0` must match the chip's `fiber_pitch`; an MT-class
+#     multi-fibre ferrule is the local placeholder;
+#   - `feedthrough.max_temperature_c: 80.0` is a local face-temperature limit to compare
+#     with the model's `optics_temperature_c` (65 C). No thermal resistance, fibre
+#     heating or CTE model exists.
+#
+# A real laser tile or feedthrough part replaces this card, and measured data replaces
+# the loss and temperature placeholders.
+version: 1
+name: PTA stage-3 laser tile and fibre feedthrough
+status: local
+source: >-
+  local placeholder: laser source partition, monitor taps, fibre type, ferrule, pitch
+  and feedthrough temperature limit are our planning assumptions, not vendor parts or
+  measurements; package losses and launch powers come from configs/pta.yaml and pta cpo
+
+tile:
+  source: cw_laser_per_line
+  lasers_per_line: 1
+  monitor_taps_per_output: 1
+
+feedthrough:
+  fibre_type: single-mode fibre
+  ferrule: MT-class multi-fibre ferrule
+  pitch_um: 127.0
+  max_temperature_c: 80.0
+  carry_detector_fibres: false

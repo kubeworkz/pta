@@ -39,6 +39,7 @@ ARTIFACTS = {
     "metrics": "metrics.json",
     "host_interface": "host_interface.json",
     "cpo_link": "cpo_link.json",
+    "laser_tile": "laser_tile_report.json",
     "metrics_pareto": "metrics_pareto.json",
     "drc_core": "drc_core.json",
     "drc_chip": "drc_chip.json",

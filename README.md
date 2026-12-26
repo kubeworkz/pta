@@ -68,6 +68,7 @@ pta em-blocks                # which block models came from an EM solve, checked
 pta em-plan                  # the order the EM solves the build still needs (no solve)
 pta throughput               # scaling options: TOPS, power and die per lever, checked (no solve)
 pta module-card              # stage-2 module/card: driver, TIA, data, clock, MCU, link, memory (no solve)
+pta laser-tile               # stage-3 in-package laser tile and fibre feedthrough plan, checked (no solve)
 pytest                       # regression suite
 ```
 
@@ -222,6 +223,7 @@ spending credits.
 | `em_solve_plan_report.json` | fab | The order in which an EM solve should replace the models: one ranked step per block kind, with the reason for its place, the ports the solve monitors, the solver and the acceptance line the solve has to meet. It is checked against the manifest and the evidence report: a kind with no step, a rank gap, a port pattern the block does not have, or a top step already solved fails. Card is `configs/em_solve_plan.yaml` and its `status` reads `local`. Written by `pta em-plan`, and by `pta all` too |
 | `throughput_report.json` | — | What the next TOPS cost: one option per lever (lanes, comb lines, baud, laser efficiency, electrode length), each evaluated by the system model on this build's config with its power, die area and dies per wafer, held to the card's power and area limits, to its own ranking of the best option, and — for the baseline row — to the layout manifest's die, lane and line counts, the same manifest `pta em-plan` reads. The card's `field` section quotes the published parts (`docs/gpu-pta-integration.md` §6) that its `target` options are held to, and the report counts both sides in MACs — this model's TOPS counts a multiply and an add separately — says which basis it used, and fails a target that is behind its part on both throughput and efficiency. It also says how far the target's die sits outside the limits. Every figure is a model output at that option's baud rate, not a measurement. Card is `configs/throughput_options.yaml` and its `status` reads `local`. Written by `pta throughput`, and by `pta all` too |
 | `module_card_report.json` | — | Stage-2 module/card plan (`docs/module-card.md`): 12 drive pairs in 2 custom driver chips (10.0 Vpp differential, 0.735 W), 4 balanced pairs in 1 TIA chip, 12 DAC and 12 ADC channels in 3 + 3 chips at 8 bits and 25 GS/s, 36 heaters in 3 heater driver chips, 80 pad count checked against the layout manifest, one shared 25 GHz clock with a 4 ps skew limit, a 63 GB/s per direction host link, and memory choice `local_dram` (640 GB/s shared, 4 GB) over host DRAM (63 GB/s per direction) for the 300 GB/s in + 300 GB/s out raw streams. The power section adds local placeholder estimates for TIA, clock, control MCU, host link and local DRAM (2.850 W total), marked `status: local`, for a whole-card estimate of 4.275 W without laser and 5.47 W with it. Every figure is a plan or model output, not a measurement. Card is `configs/module_card.yaml` and its `status` reads `local`. Written by `pta module-card`, and by `pta all` too |
+| `laser_tile_report.json` | — | Stage-3 in-package laser tile and fibre feedthrough plan (`docs/laser-tile.md`): 3 CW seed lasers (one per 1545/1550/1555 nm line), 239.09 mW optical launch (48.00 mW signal + 191.09 mW LO), 1.195 W wall-plug and 0.956 W waste heat, and a 16-fibre feedthrough (12 signal left, 4 LO right; 8 detector planes stay on die). The 3.30 dB one-way package budget, 2.72 dBm signal / 13.49 dBm LO at the chip, ENOB 7.68 -> 7.21 bits and 8.55 mW/line recovery are read from `pta cpo`. The tile partition, monitor taps, ferrule, 127 µm pitch and 80 °C local face limit are marked local assumptions; every figure is a plan or model output, not a measurement. Card is `configs/laser_tile.yaml` and its `status` reads `local`. Written by `pta laser-tile`, and by `pta all` too |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
@@ -354,6 +356,7 @@ src/pta/
   metrics.py            TOPS, power, SNR, ENOB, Pareto sweep
   throughput.py         scaling options: TOPS, power and die per lever
   module_card.py        stage-2 module/card plan: driver, TIA, data, clock, MCU, link, memory
+  laser_tile.py         stage-3 in-package laser tile and fibre feedthrough plan
   variation.py          process-variation margin, closed form from the process card
   t3d.py                Tidy3D design spec, inverse-design chain, verification sims
   em_import.py          solved-core import from density + monitor data
@@ -374,8 +377,10 @@ tests/                  config, physics, DRC, pipeline regression tests
 * Driver/TIA ASICs are out of scope for v0.1. The stage-2 module/card plan is
   [`docs/module-card.md`](docs/module-card.md), and no board, module or ASIC exists. The
   package is a budget, not a design: `pta cpo` states the in-package path to a GPU optical
-  chiplet with three assumed segment losses (`docs/compact-model.md` §2.2), and no connector,
-  fibre array or chiplet exists.
+  chiplet with three assumed segment losses (`docs/compact-model.md` §2.2); the stage-3
+  in-package laser tile and fibre feedthrough plan is
+  [`docs/laser-tile.md`](docs/laser-tile.md). No connector, fibre array, laser tile or
+  chiplet exists.
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for phases, gates, the
 decision log and the risk register.
