@@ -71,6 +71,7 @@ pta module-card              # stage-2 module/card: driver, TIA, data, clock, MC
 pta laser-tile               # stage-3 in-package laser tile and fibre feedthrough plan, checked (no solve)
 pta laser-package            # stage-3 package drawing: tile, feedthrough, fibres and border, checked (no solve)
 pta larger-accelerator       # larger-accelerator plan: HBM-class memory, on-chip LO, thermal control (no solve)
+pta larger-layout            # larger bank drawing: 16 lanes, 1x16 LO fan-out, geometry checks
 pytest                       # regression suite
 ```
 
@@ -228,6 +229,7 @@ spending credits.
 | `laser_tile_report.json` | — | Stage-3 in-package laser tile and fibre feedthrough plan (`docs/laser-tile.md`): 3 CW seed lasers (one per 1545/1550/1555 nm line), 239.09 mW optical launch (48.00 mW signal + 191.09 mW LO), 1.195 W wall-plug and 0.956 W waste heat, and a 16-fibre feedthrough (12 signal left, 4 LO right; 8 detector planes stay on die). The 3.30 dB one-way package budget, 2.72 dBm signal / 13.49 dBm LO at the chip, ENOB 7.68 -> 7.21 bits and 8.55 mW/line recovery are read from `pta cpo`. The tile partition, monitor taps, ferrule, 127 µm pitch and 80 °C local face limit are marked local assumptions; every figure is a plan or model output, not a measurement. Card is `configs/laser_tile.yaml` and its `status` reads `local`. Written by `pta laser-tile`, and by `pta all` too |
 | `pta_laser_package.gds`, `pta_laser_package.svg`, `laser_package_report.json` | — | Stage-3 local package assembly drawing (`docs/laser-tile.md`): chip bounds from `layout_manifest.json`, a tile left of the chip with 3 laser blocks, 4 LO combiners and 16 monitor taps, two feedthrough blocks at the chip edges, 12 straight signal fibres to the left edge, 4 LO fibre routes above the chip and down the right side, and a closed package border on six local layers (40/0–45/0). The GDS is `pta_laser_package.gds` and the SVG is a simple labelled preview. The report checks `ports`, `tile`, `feedthrough`, `fibres`, `outline` and `layers`: 24 optical ports, 16 fibre polygons with manifest endpoints, 0 crossings, 0 chip-interior entries, 127 µm pitch match and 0 detector fibres. Route lengths are local geometry only; the optical loss stays the `pta cpo` 0.60 dB assumption. No package, fibre attach or measurement exists. Card is `configs/laser_package.yaml` and its `status` reads `local`. Written by `pta laser-package`, and by `pta all` too |
 | `larger_accelerator_report.json` | — | Larger-accelerator plan (`docs/larger-accelerator.md`): 16 lanes × 8 comb lines at 40 GBd, 163.84 TOPS, 31.59 W model, 5.19 TOPS/W, 7.34-bit ENOB and a 12.61 × 19.98 mm die envelope (251.97 mm², 99 gross dies per 200 mm wafer), inside the 150 W / 600 mm² limits. Raw 8-bit streams are 5 120 GB/s in + 5 120 GB/s out = 10 240 GB/s: the stage-2 local DRAM (640 GB/s) and HBM3-class placeholder (3 350 GB/s) do not fit; the selected `hbm4_class` placeholder (16 000 GB/s shared, 64 GB, 8 W) does. One LO feedthrough fibre feeds an on-chip 1×16 MMI star splitter (12.24 dB split loss from `smodels.lo_splitter_model`; 129 feedthrough fibres, 161 optical ports). Thermal target is 50 °C with 1 K tolerance, 16 lane zones, 304 heaters, 10.20 W tile waste heat and a 60 W local cooling placeholder. Exactly 16 PTA blocks are required; 8 GPU-only blocks (tensor/shader cores, caches, rasterizer, display/media and ray tracing) are excluded. Scale, memory options, LO placement and thermal numbers are local assumptions or model outputs, not measurements. Card is `configs/larger_accelerator.yaml` and its `status` reads `local`. Written by `pta larger-accelerator`, and by `pta all` too |
+| `pta_larger_bank.gds`, `pta_larger_bank.svg`, `larger_layout_report.json` | — | Larger-accelerator local bank layout (`docs/larger-accelerator.md` §6.1): 16 lanes × 8 lines at 1266 µm lane pitch and 127 µm line pitch with 128 TFLN MZM cells, 16 ring muxes, 16 homodyne hybrids and a placeholder slab at the unsolved freeform core site; one 1×16 MMI star splitter at x = 10569 µm facing the hybrid LO_IN column; one LO feedthrough from the top edge with a 40 µm bend; 16 monotonic S-bend fan-out routes over 1670 µm. The GDS is `pta_larger_bank.gds`, the SVG is a labelled preview, and the report reads the saved GDS back to check `bank`, `splitter`, `fanout`, `plan` and `layers`: all top-level cell reference origins and transforms are checked against the plan; fan-out endpoints, lane order, 0 crossings, bend radius and clearance are measured from the placed GDS route polygons. GDS bounds stay inside the plan envelope 12.609 × 19.983 mm (251.97 mm²); measured geometry gives 12.0 µm minimum adjacent centreline spacing (11.20 µm polygon edge gap), 105.0 µm minimum bend radius, 161 optical ports = 128 signal + 1 LO + 32 on-die detector planes counted from placed GDS references, 129 feedthrough fibres, 0 off-chip LO fibres, design layers only (1/0, 2/0, 10/0, 12/0, 22/0; no reserved 0/0). The drawing uses model cells and local offsets; the freeform core is not solved, and no foundry DRC/LVS or measurement exists. Card is `configs/larger_layout.yaml` and its `status` reads `local`. Written by `pta larger-layout`, and by `pta all` too |
 | `verification.json` | — | Per-line ideal vs measured MVM, lane calibration, pass flag |
 | `metrics.json` | — | TOPS, power breakdown, SNR, ENOB, padded-port count, process-variation margin (`variation`: detuning, trim power, yield) |
 | `tidy3d_design_spec.json` | Tidy3D | Adjoint problem: stack, region, grid, targets, conic filter + beta schedule, penalty, objective |
@@ -363,6 +365,7 @@ src/pta/
   laser_tile.py         stage-3 in-package laser tile and fibre feedthrough plan
   laser_package.py      stage-3 package assembly drawing: tile, feedthrough, fibres, border
   larger_accelerator.py larger-accelerator plan: HBM-class memory, on-chip LO, thermal, block list
+  larger_layout.py      larger bank layout: 16 placed lanes, 1x16 splitter fan-out, geometry checks
   variation.py          process-variation margin, closed form from the process card
   t3d.py                Tidy3D design spec, inverse-design chain, verification sims
   em_import.py          solved-core import from density + monitor data
@@ -387,8 +390,9 @@ tests/                  config, physics, DRC, pipeline regression tests
   laser tile and fibre feedthrough have a checked local assembly drawing (`pta
   laser-package`; [`docs/laser-tile.md`](docs/laser-tile.md)), but no connector, fibre
   array, laser tile, feedthrough part or chiplet exists. The next larger-accelerator plan
-  is [`docs/larger-accelerator.md`](docs/larger-accelerator.md); no 16-lane chip,
-  HBM-class memory interface, on-chip LO splitter layout or cooling part exists.
+  is [`docs/larger-accelerator.md`](docs/larger-accelerator.md), with a local 16-lane bank
+  and LO fan-out drawing in §6.1; no solved 16-lane core, foundry-clean chip, HBM-class
+  memory interface, measured splitter or cooling part exists.
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for phases, gates, the
 decision log and the risk register.

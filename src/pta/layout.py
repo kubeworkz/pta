@@ -148,6 +148,32 @@ def _describe(component: pf.Component, kind: str, model: str, status: str) -> di
     }
 
 
+def floorplan_um(cfg: AcceleratorConfig) -> dict[str, float]:
+    """Placed x origins of the chip columns and the lane pitch, in micrometres.
+
+    The single source for both ``die_envelope_um`` and ``build_chip``, so a placed bank
+    and the envelope arithmetic cannot drift apart.
+    """
+    mzm_x = 0.0
+    mzm_len = cfg.mod_length_um
+    mux_x = mzm_len + 600.0
+    mux_bus_x1 = blocks.mux_bus_span(cfg)[1]
+    core_in_x = mux_x + mux_bus_x1 + 3200.0
+    core_center_x = core_in_x + cfg.design_lx / 2 + cfg.stub_len
+    core_out_x = core_center_x + cfg.design_lx / 2 + cfg.stub_len
+    hybrid_x = core_out_x + 2200.0
+    return {
+        "mzm_x": mzm_x,
+        "mzm_length": mzm_len,
+        "mux_x": mux_x,
+        "core_in_x": core_in_x,
+        "core_center_x": core_center_x,
+        "core_out_x": core_out_x,
+        "hybrid_x": hybrid_x,
+        "lane_pitch": cfg.lane_pitch,
+    }
+
+
 def die_envelope_um(cfg: AcceleratorConfig) -> dict[str, float]:
     """Drawn width and height of the chip, from the floorplan arithmetic, drawing nothing.
 
@@ -158,14 +184,9 @@ def die_envelope_um(cfg: AcceleratorConfig) -> dict[str, float]:
     electrode lengths, so a floorplan change that is not mirrored here fails instead of
     quietly mis-costing the trade.
     """
+    plan = floorplan_um(cfg)
     width = (
-        cfg.mod_length_um
-        + 600.0  # mux_x: ring-bus clearance after the MZM bank
-        + blocks.mux_bus_span(cfg)[1]  # x extent of the mux through-bus
-        + 3200.0  # lane fan-in into the core
-        + cfg.design_lx  # freeform region
-        + 2.0 * cfg.stub_len  # access stubs either side of it
-        + 2200.0  # core output to the hybrid
+        plan["hybrid_x"]
         + DETECTOR_PAD_X_OFFSET_UM
         + 0.5 * PAD_UM  # hybrid centre to the detector pad centre to the right edge
     )
@@ -299,27 +320,13 @@ def build_chip(
         result.blocks.append(_describe(comp, "homodyne_hybrid", "ideal_2x2", "analytic"))
 
     # -- floorplan ---------------------------------------------------------
-    mzm_x = 0.0
-    mzm_len = cfg.mod_length_um
-    mux_x = mzm_len + 600.0
-    mux_bus_x1 = blocks.mux_bus_span(cfg)[1]
-    # The lane fan-in has to absorb up to (N-1)/2 lane pitches of vertical offset. Keep the
-    # horizontal run long enough that the S-bends stay gentle: steep S-bends fold their own
-    # inner edge and violate the width rule.
-    core_in_x = mux_x + mux_bus_x1 + 3200.0
-    core_center_x = core_in_x + cfg.design_lx / 2 + cfg.stub_len
-    core_out_x = core_center_x + cfg.design_lx / 2 + cfg.stub_len
-    hybrid_x = core_out_x + 2200.0
-    result.floorplan = {
-        "mzm_x": mzm_x,
-        "mzm_length": mzm_len,
-        "mux_x": mux_x,
-        "core_in_x": core_in_x,
-        "core_center_x": core_center_x,
-        "core_out_x": core_out_x,
-        "hybrid_x": hybrid_x,
-        "lane_pitch": cfg.lane_pitch,
-    }
+    result.floorplan = floorplan_um(cfg)
+    mzm_x = result.floorplan["mzm_x"]
+    mux_x = result.floorplan["mux_x"]
+    core_in_x = result.floorplan["core_in_x"]
+    core_center_x = result.floorplan["core_center_x"]
+    core_out_x = result.floorplan["core_out_x"]
+    hybrid_x = result.floorplan["hybrid_x"]
 
     core_ref = top.add_reference(core_comp).translate((core_center_x, 0.0))
 

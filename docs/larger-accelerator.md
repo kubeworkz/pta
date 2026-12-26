@@ -1,7 +1,7 @@
 # Larger accelerator: HBM-class memory, on-chip LO distribution and tighter thermal control
 
-**Status: plan only.** No larger chip, HBM stack, on-chip LO splitter layout or cooling
-part exists yet. This is the next step after stages 1–3: stage 1 measures the golden chip
+**Status: plan and checked local bank layout.** No larger chip, HBM stack, cooling part
+or measured splitter exists. This is the next step after stages 1–3: stage 1 measures the golden chip
 on a bench ([`docs/bench-system.md`](bench-system.md)), stage 2 plans the module/card
 around it ([`docs/module-card.md`](module-card.md)), and stage 3 plans and draws the
 in-package laser tile and fibre feedthrough ([`docs/laser-tile.md`](laser-tile.md)). The
@@ -40,7 +40,8 @@ keep the base 5 nm grid (1545–1580 nm). The golden build is 4 lanes, 3 lines a
 
 The larger build stays inside the same 150 W and 600 mm² limits the throughput card
 uses. Every figure is a model output at the assumed 40 GBd; the 40 GBd rate is not
-measured, and no layout for this bank exists.
+measured. The local 16-lane bank placement and LO fan-out drawing is in §6.1; the
+freeform core and full-chip layout do not exist.
 
 ## 2. Memory interface: HBM-class
 
@@ -84,8 +85,8 @@ The split amplitude, excess loss and launch power are read from
 `smodels.lo_splitter_model` and `pta.cpo`. The on-chip splitter replaces 16 external LO
 fibres with one feedthrough fibre and adds the 0.20 dB excess loss of the standalone
 model. The 8 on-die detector planes per 4 lanes stay on die: at 16 lanes that is 32
-detector planes and 0 detector fibres. No larger-bank splitter layout or routing GDS
-exists yet; `docs/larger-accelerator.md` and the report give the plan only.
+detector planes and 0 detector fibres. The local bank layout draws the 1×16 splitter
+and its fan-out in §6.1; no measured splitter or foundry DRC exists.
 
 ## 4. Tighter thermal control
 
@@ -159,14 +160,58 @@ is refused before a report is written. A selected memory option that does not fi
 a thermal target outside the local limits, or an extra or missing block writes a report
 with `passes: false` and the failing check named.
 
+### 6.1 Local bank placement and LO fan-out drawing
+
+`pta larger-layout` reads [`configs/larger_layout.yaml`](../configs/larger_layout.yaml),
+[`configs/larger_accelerator.yaml`](../configs/larger_accelerator.yaml) and the build
+configuration. It writes `pta_larger_bank.gds`, `pta_larger_bank.svg` and
+`larger_layout_report.json`. `pta all` runs the same step and adds all three files to the
+portal bundle. The card gives local placement offsets in micrometres (`status: local`).
+
+The drawing places the 16-lane bank with the project's model cells at the floorplan
+columns: 128 TFLN MZM cells at 127 µm line pitch within each lane, 16 ring muxes and 16
+homodyne hybrids, with the lanes at 1266 µm pitch (y = −9495 to +9495 µm). A placeholder
+slab marks the freeform core site; the core scatterer is not solved. The 1×16 MMI star
+splitter sits at x = 10569 µm, 300 µm right of the core output, with its 16 outputs
+facing the hybrid LO_IN column at x = 12399 µm. One LO feedthrough route enters at the
+top edge at x = 10369 µm and turns through a 40 µm bend into the splitter input.
+
+16 monotonic S-bend routes connect splitter output `i` to hybrid `i` over a 1670 µm
+horizontal run, so lane order is preserved. The report reads the saved GDS back: it
+checks every top-level cell reference origin and transform, and measures the fan-out
+routes from their drawn `sin_core` polygons. The measured geometry has 0 crossings,
+12.0 µm minimum adjacent centreline spacing (11.20 µm polygon edge gap), 105.0 µm
+minimum bend radius and 89.75 mm total route length. The bank has 161 optical ports =
+128 signal inputs + 1 LO feedthrough + 32 on-die detector planes, 129 feedthrough fibres
+and 0 off-chip LO fibres, counted from placed GDS references. The GDS uses design layers
+1/0, 2/0, 10/0, 12/0 and 22/0 only, never the reserved 0/0 layer.
+
+| Check | What it holds |
+|---|---|
+| `bank` | GDS places all 16 lanes × 8 lines at 1266 µm lane pitch and 127 µm line pitch: 128 MZM, 16 mux, 16 hybrid, 1 core-site placeholder and their inter-cell routes at the planned origins with identity transforms; measured hybrid lane centres occupy −9495 to +9495 µm; GDS bounds stay inside the plan envelope 12.609 × 19.983 mm; envelope matches `larger_accelerator_report.json` |
+| `splitter` | The placed 1×16 splitter cell is at its expected origin with 1 input and 16 outputs facing the measured hybrid column; the placed LO feedthrough cell is at the top edge with a 40 µm bend, clear of the core site |
+| `fanout` | Drawn GDS route polygons give 16 measured centrelines whose endpoints land on the placed splitter output `i` and hybrid LO_IN `i`; measured lane order is kept; 0 centreline crossings; no overlapping polygons; measured polygon edge gap 11.20 µm, above the 0.25 µm minimum; measured centreline bend radius 105.0 µm, above 40 µm; routes stay inside the envelope and outside the measured core site and hybrid bodies |
+| `plan` | 161 optical ports, 128 signal inputs, 1 LO input, 32 detector planes, 129 feedthrough fibres and 0 off-chip LO fibres measured from placed GDS references match the plan report; port centres and directions match; 16 lanes × 8 lines at 40 GBd |
+| `layers` | Design layers from the config only; no reserved 0/0 layer |
+
+A bad layout card fails with a clear error: a non-positive offset, a feed offset that
+reaches or passes the splitter gap, or a bend radius that leaves no straight run before
+the splitter input is refused before a drawing is written. A fan-out run too short for the
+40 µm bend rule, a feed bend below 40 µm, a missing bank cell or fan-out route, a moved,
+rotated or swapped GDS cell reference, a shortened route polygon, a missing drawn
+`sin_core` polygon, a clearance overlap, a stray layer or a plan count mismatch writes a
+report with `passes: false` and the failing check named. Drawn route lengths and bend
+radii are local geometry; the splitter loss and launch stay the plan model. The core site
+is a placeholder; this is not a solved 16-lane core or full-chip DRC sign-off.
+
 ## 7. Open items before a larger chip
 
 | # | Open item | Why it blocks a larger chip |
 |---|---|---|
-| 1 | No 16-lane layout or EM core | The larger plan uses `metrics.evaluate` and `layout.die_envelope_um`, not a placed or solved 16-lane bank. The freeform core and chip DRC for this bank do not exist |
+| 1 | No solved 16-lane core or full-chip DRC | The local bank drawing places 16 lanes and the LO fan-out (§6.1), but the freeform core is a placeholder slab only. No 16-lane freeform core solve, full-chip routing or foundry DRC/LVS exists |
 | 2 | 40 GBd is an assumption | Modulator EO S21, driver, DAC/ADC and skew at 40 GBd are unmeasured. The model output is not a measured rate |
 | 3 | HBM option is a placeholder | 16 000 GB/s and 64 GB are local assumptions, not a chosen HBM PHY, controller, stack or package. No memory power or thermal model exists |
-| 4 | On-chip LO splitter is a plan | The splitter is a standalone block model; no 1×16 splitter layout, fan-out routing, bend or loss measurement exists for the larger bank |
+| 4 | On-chip LO splitter is a block and a local route | The splitter uses the standalone block model and the fan-out is drawn locally; no measured splitter loss, bend loss, fabrication tolerance or foundry DRC exists for the larger bank |
 | 5 | Thermal control is a limit only | The 50 °C target, 1 K tolerance, 16 zones and 60 W cooling placeholder are local choices. No sensor, loop, transient, crosstalk or cooling part is designed or measured |
 | 6 | Block partition is a plan | The required and excluded lists state what the PTA uses. No RTL, ASIC or package has been built from them |
 
@@ -174,6 +219,8 @@ with `passes: false` and the failing check named.
 
 * The golden chip layout, its bench carrier, module/card and stage-3 laser tile plan
   ([`docs/laser-tile.md`](laser-tile.md)) remain separate plans.
+* A solved 16-lane freeform core or full-chip layout: §6.1 is a local placement and
+  fan-out drawing with model cells, not a foundry-clean chip.
 * A GPU or GPU-like block set: tensor cores, shader cores, caches, rasterizer, display
   or media engines and ray tracing units are not part of the PTA.
 * A multi-chip package, network or host system beyond the host link and memory interface.

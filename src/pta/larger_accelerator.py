@@ -322,6 +322,16 @@ def _comb(cfg: AcceleratorConfig, count: int) -> tuple[float, ...]:
     return tuple(round(start + step * index, 6) for index in range(count))
 
 
+def scaled_config(cfg: AcceleratorConfig, card: LargerAcceleratorCard) -> AcceleratorConfig:
+    """The build configuration for the plan's lane count, comb lines and baud rate."""
+    wavelengths = _comb(cfg, card.scale.lines)
+    return cfg.with_overrides(
+        N=card.scale.lanes,
+        wavelengths_um=wavelengths,
+        baud_ghz=card.scale.baud_ghz,
+    )
+
+
 def build(
     cfg: AcceleratorConfig,
     card: LargerAcceleratorCard,
@@ -336,13 +346,8 @@ def build(
         throughput_card if throughput_card is not None else throughput_module.load_card()
     )
 
-    lines_value = card.scale.lines
-    wavelengths = _comb(cfg, lines_value)
-    scaled_cfg = cfg.with_overrides(
-        N=card.scale.lanes,
-        wavelengths_um=wavelengths,
-        baud_ghz=card.scale.baud_ghz,
-    )
+    wavelengths = _comb(cfg, card.scale.lines)
+    scaled_cfg = scaled_config(cfg, card)
     system = metrics_module.evaluate(scaled_cfg, variation=False)
     envelope = layout_module.die_envelope_um(scaled_cfg)
     width_mm = float(envelope["width_um"]) / 1000.0
@@ -567,8 +572,8 @@ def build(
         "external_lo_baseline_ports": int(cpo_payload["counts"]["optical_ports"]),
         "model": "loss and launch from smodels.lo_splitter_model and pta.cpo",
         "note": (
-            "fan-out geometry is a plan; no on-chip splitter layout or routing GDS is "
-            "built for this larger bank"
+            "fan-out geometry plan; pta larger-layout draws the local bank and splitter "
+            "fan-out GDS, not a foundry DRC or measured layout"
         ),
         "problems": lo_problems,
     }

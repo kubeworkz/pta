@@ -1,0 +1,28 @@
+# Larger-accelerator bank layout card: local geometry for placing the 16-lane bank and
+# routing the on-chip 1x16 LO splitter fan-out.
+#
+# The larger-accelerator plan (`configs/larger_accelerator.yaml`) selects 16 lanes, 8 comb
+# lines and 40 GBd and says the splitter column faces the hybrid column. This card holds
+# the two local placement offsets the drawing needs. Everything is a local placeholder
+# choice, not a solved freeform core, chip DRC sign-off, package or measurement:
+#   - `splitter_gap_um` is the clear run from the core output stub to the splitter's LO_IN
+#     port; it also sets the horizontal length left for the fan-out from the splitter
+#     outputs to the hybrid LO_IN column;
+#   - `feed_offset_um` is how far left of the splitter input the single LO feedthrough
+#     drop column sits; it must stay larger than the bend radius so a straight section
+#     remains before the splitter and smaller than `splitter_gap_um` so the drop stays
+#     right of the core output;
+#   - `feed_bend_radius_um` is the local bend radius of that LO feedthrough route; the
+#     report checks it against the build's `drc_min_radius`.
+version: 1
+name: PTA larger accelerator bank layout
+status: local
+source: >-
+  local placeholder: bank and on-chip LO fan-out geometry drawn by
+  src/pta/larger_layout.py with model cells, not a solved 16-lane core, chip DRC sign-off
+  or measurement
+
+geometry:
+  splitter_gap_um: 300.0         # core output stub to splitter LO_IN port
+  feed_offset_um: 200.0          # splitter LO_IN left to LO feedthrough drop column
+  feed_bend_radius_um: 40.0      # local bend radius, held to cfg.drc_min_radius

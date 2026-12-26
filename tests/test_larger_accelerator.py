@@ -314,7 +314,7 @@ def test_the_larger_accelerator_doc_holds_the_report_and_checks(cfg):
     doc = (ROOT / "docs" / "larger-accelerator.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "**Status: plan only.**" in doc
+    assert "**Status: plan and checked local bank layout.**" in doc
     assert "pta larger-accelerator" in doc
     assert "configs/larger_accelerator.yaml" in doc
     assert ARTIFACTS["larger_accelerator"] in doc

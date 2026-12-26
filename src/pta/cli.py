@@ -578,6 +578,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="larger accelerator card (default: configs/larger_accelerator.yaml)",
     )
+    larger_layout_parser = subparsers.add_parser(
+        "larger-layout",
+        help="draw and check the larger 16-lane bank placement and on-chip LO fan-out",
+        parents=[common],
+    )
+    larger_layout_parser.add_argument(
+        "--card",
+        default=None,
+        help="larger bank layout card (default: configs/larger_layout.yaml)",
+    )
+    larger_layout_parser.add_argument(
+        "--accelerator-card",
+        default=None,
+        help="larger accelerator plan card (default: configs/larger_accelerator.yaml)",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -805,6 +820,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              "scaling", "module_card", "laser_tile",
                                              "laser_package_gds", "laser_package_svg",
                                              "laser_package", "larger_accelerator",
+                                             "larger_layout_gds", "larger_layout_svg",
+                                             "larger_layout",
                                              "verify", "metrics", "t3d_design")]
         files += sorted(Path(cfg.artifacts_dir).glob("tidy3d/*.json"))
         if args.touchstone:
@@ -1202,6 +1219,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         for check in planned.report["checks"]:
             mark = "ok  " if check["passes"] else "FAIL"
             print(f"    {mark} {check['check']:<15} {check['detail']}")
+        return 0
+
+    if args.command == "larger-layout":
+        from . import larger_layout as larger_layout_module
+
+        try:
+            laid_out = larger_layout_module.run(
+                cfg,
+                card_path=args.card,
+                accelerator_card_path=args.accelerator_card,
+            )
+        except larger_layout_module.LargerLayoutError as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {laid_out.gds_path}")
+        print(f"  {laid_out.svg_path}")
+        print(f"  {laid_out.report_path}")
+        print("")
+        print(f"  {larger_layout_module.summarize(laid_out.report)}")
+        for check in laid_out.report["checks"]:
+            mark = "ok  " if check["passes"] else "FAIL"
+            print(f"    {mark} {check['check']:<12} {check['detail']}")
         return 0
 
     if args.command == "submission":

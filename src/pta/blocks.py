@@ -56,6 +56,13 @@ LO_ROUTE_DROP_UM = 2.0 * LO_ROUTE_RADIUS_UM
 LO_ROUTE_CONTROL_UM = 60.0
 LO_ROUTE_RETURN_UM = 70.0
 
+#: 1 x N on-chip LO MMI star splitter geometry, in cell coordinates.
+LO_SPLITTER_TAPER_UM = 20.0
+LO_SPLITTER_MMI_UM = 120.0
+LO_SPLITTER_PITCH_UM = 12.0
+LO_SPLITTER_SLAB_MARGIN_UM = 3.2
+LO_SPLITTER_LENGTH_UM = 2.0 * LO_SPLITTER_TAPER_UM + LO_SPLITTER_MMI_UM
+
 #: On-die photodiode drawn inside the hybrid cell at each of its output ports. The
 #: waveguide stub runs from the PD port plane into the absorber; the absorber sits on the
 #: photodiode layer and the top-metal contact gives the detector pad a surface to reach.
@@ -596,10 +603,10 @@ def lo_splitter(cfg: AcceleratorConfig, name: str, count: int, freqs_hz: np.ndar
     comp = pf.Component(name, technology=pdk.require_installed(cfg))
     layer = cfg.layer("sin_core")
     width = cfg.wg_width
-    taper_len = 20.0
-    mmi_len = 120.0
-    pitch = 12.0
-    slab_width = (count - 1) * pitch + 3.2
+    taper_len = LO_SPLITTER_TAPER_UM
+    mmi_len = LO_SPLITTER_MMI_UM
+    pitch = LO_SPLITTER_PITCH_UM
+    slab_width = (count - 1) * pitch + LO_SPLITTER_SLAB_MARGIN_UM
     x_slab0 = taper_len
     x_slab1 = taper_len + mmi_len
 

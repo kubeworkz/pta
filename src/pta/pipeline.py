@@ -26,6 +26,7 @@ from . import (
     laser_package as laser_package_module,
     laser_tile as laser_tile_module,
     larger_accelerator as larger_accelerator_module,
+    larger_layout as larger_layout_module,
     layout,
     metrics,
     module_card as module_card_module,
@@ -506,6 +507,14 @@ def run_pipeline(
     # interface, on-chip LO distribution and tighter thermal control.
     larger_plan = larger_accelerator_module.run(cfg)
     artifacts["larger_accelerator"] = larger_plan.report_path
+
+    # -- 6g. larger accelerator bank layout ---------------------------------
+    # Places the 16-lane bank and the on-chip 1x16 LO splitter fan-out with real
+    # model cells, then checks the drawn GDS against the plan report.
+    larger_layout = larger_layout_module.run(cfg)
+    artifacts["larger_layout_gds"] = larger_layout.gds_path
+    artifacts["larger_layout_svg"] = larger_layout.svg_path
+    artifacts["larger_layout"] = larger_layout.report_path
 
     # -- 7. Tidy3D hand-off ------------------------------------------------
     artifacts["t3d_design"] = t3d.write_design_spec(cfg, core.weights, cfg.path("t3d_design"))
