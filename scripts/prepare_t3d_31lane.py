@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import math
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -70,13 +69,9 @@ def main() -> int:
     core0 = build_core(cfg, density=density0, backend="tidy3d")
     polygons0 = polygons.density_to_polygons(density0, cfg)
     component0, landings0 = blocks.freeform_core(cfg, core0, polygons0, cfg.freqs_hz)
-    core_gds = out_dir / "pta_core.gds"
-    with tempfile.TemporaryDirectory() as scratch:
-        gds0 = layout_module.export_gds(component0, Path(scratch) / "preflight_core.gds")
-        gds_bytes = gds0.stat().st_size
-    if not core_gds.exists():
-        layout_module.export_gds(component0, core_gds)
-        print(f"wrote preflight core GDS: {core_gds}", flush=True)
+    core_gds = layout_module.export_gds(component0, out_dir / "pta_core.gds")
+    gds_bytes = core_gds.stat().st_size
+    print(f"wrote preflight core GDS: {core_gds}", flush=True)
 
     verify_paths = t3d.write_verification_specs(cfg, core_gds, out_dir / "tidy3d")
     for path in verify_paths:

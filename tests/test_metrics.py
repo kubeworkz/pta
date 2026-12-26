@@ -253,7 +253,13 @@ def test_the_31_lane_envelope_matches_the_layout_build(cfg, tmp_path):
     """
     from pta import core, layout, polygons
 
-    built = cfg.with_overrides(N=31, artifacts_dir=tmp_path / "N31")
+    # Build on the shipped 31-lane region (configs/pta_31lane.yaml), not the golden 20 um one.
+    built = cfg.with_overrides(
+        N=31,
+        design_ly=124.0,
+        feature_sigma_um=1.2,
+        artifacts_dir=tmp_path / "N31",
+    )
     core_model = core.build_core(built)
     polygons_um = polygons.density_to_polygons(core_model.density, built)
     result = layout.build_chip(built, core_model, polygons_um, built.freqs_hz)

@@ -173,16 +173,21 @@ def test_design_region_matches_the_spec_filter_and_projection(cfg):
 
 
 def _objective_batch(cfg, weights, tasks, names, scale):
-    """Synthetic per-task mode amplitudes: ``measured = scale * W[k][:, i] e^{i phi}``."""
+    """Synthetic per-task mode amplitudes: ``measured = scale * W[k][:, i] e^{i phi}``.
+
+    ``scale`` is a scalar or a callable of the task's input index, so a test can give
+    each lane its own gain or phase.
+    """
     import xarray as xr
 
     batch = {}
     for (line, index), name in zip(tasks, names):
         target = weights[line][:, index] * np.exp(1j * cfg.phi_ref[line])
+        task_scale = scale(index) if callable(scale) else scale
         datasets = {}
         for out in range(cfg.N):
             amps = xr.DataArray(
-                (scale * target[out]).reshape(1, 1, -1),
+                (task_scale * target[out]).reshape(1, 1, -1),
                 coords={
                     "direction": ["+"],
                     "mode_index": [0],
@@ -194,7 +199,7 @@ def _objective_batch(cfg, weights, tasks, names, scale):
     return batch
 
 
-def test_design_objective_is_phase_and_gain_invariant(cfg):
+def test_design_objective_keeps_a_perfect_kernel_at_a_common_gain(cfg):
     from pta.t3d import design_objective
 
     weights = build_core(cfg).weights
@@ -202,11 +207,40 @@ def test_design_objective_is_phase_and_gain_invariant(cfg):
     names = [f"synthetic_{index}" for index in range(len(tasks))]
     objective = design_objective(cfg, weights, tasks=tasks, task_names=names)
 
-    # A perfect kernel shape at an arbitrary complex gain must score full overlap; the
-    # receiver calibrates that gain and phase away, so the objective must not punish it.
+    # A perfect kernel at a common complex gain shares the same lane gains, so it must
+    # score full overlap; the receiver calibrates that common gain and phase away.
     batch = _objective_batch(cfg, weights, tasks, names, 0.3 * np.exp(1.2j))
 
     assert float(objective(batch)) == pytest.approx(len(tasks), abs=1e-6)
+
+
+def test_design_objective_penalizes_unequal_lane_gains(cfg):
+    from pta.t3d import design_objective
+
+    weights = build_core(cfg).weights
+    tasks = design_tasks(cfg)
+    names = [f"synthetic_{index}" for index in range(len(tasks))]
+    objective = design_objective(cfg, weights, tasks=tasks, task_names=names)
+
+    # The verification gate divides each output by lane 0's pilot, so a gain difference
+    # between input lanes is visible to it; an independent per-lane gain must lower the
+    # score. Lane phases are free because the gate trims them.
+    gains = np.array([1.0, 0.7, 1.2, 0.8])
+    batch = _objective_batch(
+        cfg, weights, tasks, names, lambda index: gains[index] * np.exp(0.7j * index)
+    )
+    score = float(objective(batch))
+    expected = sum(
+        cfg.N
+        * (np.sum(np.sum(weights[line] ** 2, axis=0) * gains) ** 2)
+        / (
+            np.sum(np.sum(weights[line] ** 2, axis=0))
+            * np.sum(np.sum(weights[line] ** 2, axis=0) * gains**2)
+        )
+        for line in range(cfg.K)
+    )
+    assert score == pytest.approx(expected, abs=1e-6)
+    assert score < len(tasks) - 0.1
 
 
 def test_design_objective_rejects_a_dark_mask(cfg):

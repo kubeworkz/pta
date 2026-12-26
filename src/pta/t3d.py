@@ -335,18 +335,22 @@ def design_objective(
     tasks: list[tuple[int, int]],
     task_names: list[str],
 ):
-    """Phase- and gain-invariant overlap over every ``(line, input)`` simulation.
+    """Per-line overlap with balanced lane gains, minus a throughput shortfall.
 
-    Verification fits a pilot gain and per-lane phases before it scores the kernel, so the
-    design objective must be blind to the same two quantities: a per-element error against an
-    absolute ``alpha * W * exp(i phi_ref)`` spends gradient on a constant the receiver
-    calibrates away. Each task contributes the normalised overlap
+    The verification gate trims each lane's phase on the reference output row and divides
+    every output by its lane-0 pilot. It is blind to a common gain per comb line and to a
+    per-lane phase; it is not blind to a gain difference between input lanes, because an
+    output's readout sums the lanes weighted by their measured field relative to lane 0.
+    Each ``(line, input)`` task therefore contributes its aligned overlap magnitude
+    ``|<t, g>|`` (phase-invariant, not gain-invariant), and a line scores
 
-        |<g, t>|^2 / (||g||^2 ||t||^2),   g = W[k][:, i] * exp(i phi_ref[k])
+        N * (sum_j |<t_j, g_j>|)^2 / (sum_j ||t_j||^2 * sum_j ||g_j||^2)
 
-    minus a throughput shortfall, so a mask that transmits nothing cannot score merely by
-    being self-consistent. It is differentiable, and one gradient step updates the density
-    shared by every comb line.
+    with ``t_j = W[k][:, j] * exp(i phi_ref[k])`` and ``g_j`` the measured output column.
+    By Cauchy-Schwarz that is N only when every column matches its target up to a per-lane
+    phase and all lane gains are equal; unequal lane gains lower the score. A per-task
+    throughput shortfall against ``alpha * ||t_j||`` keeps a dark mask from scoring. It is
+    differentiable, and one gradient step updates the density shared by every comb line.
     """
     import autograd.numpy as anp
 
@@ -365,26 +369,41 @@ def design_objective(
         for line, index in tasks
         for out in range(cfg.N)
     }
+    grouped: dict[int, list[tuple[int, str]]] = {}
+    for (line, index), task_name in zip(tasks, task_names):
+        grouped.setdefault(int(line), []).append((int(index), task_name))
 
     def post_process_fn(batch) -> object:
         total = anp.zeros(())
-        for (line, index), task_name in zip(tasks, task_names):
-            data = batch[task_name]
-            measured = anp.stack(
-                [amps[(line, index, out)].evaluate(data) for out in range(cfg.N)]
-            )
-            target = targets[line][:, index]
-            target_norm2 = float(np.sum(np.abs(target) ** 2))
-            measured_norm2 = anp.sum(anp.abs(measured) ** 2)
-            inner = anp.sum(anp.conj(target) * measured)
-            total = total + anp.abs(inner) ** 2 / (target_norm2 * measured_norm2 + 1e-30)
+        for line, members in grouped.items():
+            aligned = anp.zeros(())
+            target_norm_sum = 0.0
+            measured_norm_sum = anp.zeros(())
+            for index, task_name in members:
+                data = batch[task_name]
+                measured = anp.stack(
+                    [amps[(line, index, out)].evaluate(data) for out in range(cfg.N)]
+                )
+                target = targets[line][:, index]
+                target_norm2 = float(np.sum(np.abs(target) ** 2))
+                measured_norm2 = anp.sum(anp.abs(measured) ** 2)
+                inner = anp.sum(anp.conj(target) * measured)
+                aligned = aligned + anp.abs(inner)
+                target_norm_sum = target_norm_sum + target_norm2
+                measured_norm_sum = measured_norm_sum + measured_norm2
 
-            reference = cfg.alpha_scale * float(np.sqrt(target_norm2))
-            shortfall = anp.maximum(
-                0.0,
-                DESIGN_THROUGHPUT_FLOOR * reference - anp.sqrt(measured_norm2 + 1e-30),
+                reference = cfg.alpha_scale * float(np.sqrt(target_norm2))
+                shortfall = anp.maximum(
+                    0.0,
+                    DESIGN_THROUGHPUT_FLOOR * reference
+                    - anp.sqrt(measured_norm2 + 1e-30),
+                )
+                total = total - DESIGN_THROUGHPUT_WEIGHT * shortfall**2 / (
+                    reference**2 + 1e-30
+                )
+            total = total + len(members) * aligned**2 / (
+                target_norm_sum * measured_norm_sum + 1e-30
             )
-            total = total - DESIGN_THROUGHPUT_WEIGHT * shortfall**2 / (reference**2 + 1e-30)
         return total
 
     return post_process_fn
@@ -542,9 +561,12 @@ def design_spec(cfg: AcceleratorConfig, weights: np.ndarray) -> dict[str, Any]:
         "objective": {
             "type": "phase_invariant_overlap",
             "description": (
-                "Maximise, for every comb line and input port, the phase- and gain-invariant "
-                "overlap |<alpha * W[k] * exp(i phi_ref[k]), T>|^2 / (norms), with a floor on "
-                "the transmitted norm so a dark mask cannot score."
+                "Maximise, for every comb line, the aligned overlap summed over input lanes: "
+                "N * (sum_j |<t_j, g_j>|)^2 / (sum_j ||t_j||^2 * sum_j ||g_j||^2), with "
+                "t_j = W[k][:, j] * exp(i phi_ref[k]) and g_j the measured output column. "
+                "By Cauchy-Schwarz the score reaches N only when lane gains are equal and "
+                "each column matches its target up to a per-lane phase; a floor on each "
+                "column's transmitted norm keeps a dark mask from scoring."
             ),
             "throughput_floor": DESIGN_THROUGHPUT_FLOOR,
             "throughput_weight": DESIGN_THROUGHPUT_WEIGHT,

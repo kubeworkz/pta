@@ -284,9 +284,11 @@ a `layout_manifest.json` with the bank's `IN_*` and `OUT_*` core ports, the buil
 `CH_IN_*` line ports, the bank's die bounds and an em_verified core status. The
 floorplan check and `configs/em_solve_plan.yaml` read that manifest. The 31 lanes also span
 120 µm at the 4 µm `port_pitch`, with 2 µm clear at each edge inside the 124 µm
-`design_ly`, so the port row fits the region and the outer stubs reach the surrogate fill.
-The cell card carries that bank's freeform core variant with 62 ports in the same 24 × 130 µm
-cell, so a 31-lane build picks its core cell by port count.
+`design_ly` of `configs/pta_31lane.yaml`, so that config's port row fits its region; the
+golden build stays at 20 µm and its throughput report says the region would have to grow
+before the bank is drawn. The cell card carries that bank's freeform core variant with 62
+ports in a 24 × 130 µm cell, beside the golden 24 × 26 µm core cell, so a 31-lane build
+picks its core cell by port count.
 
 **Lightmatter metric mapping.** The table maps the published Lightmatter figures to our report files. "Same definition" means the same operation count and power boundary.
 

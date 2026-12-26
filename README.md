@@ -9,7 +9,7 @@ checks DRC, solves the circuit, verifies the signed MVM and writes the portal bu
 
 ```
 COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform core ──► 180° hybrid ──► balanced PD
-   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×124 µm)    ▲
+   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×20 µm)     ▲
                                                                         │
                                               COMB_LO_IN_i (off-chip LO comb)
 ```
@@ -20,7 +20,7 @@ COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform cor
 |---|---|
 | Chip | 11.889 × 2.251 mm, 21 blocks, 24 ports, 24 routes |
 | Kernel | 4×4 signed complex, K = 3 lines @ 1545/1550/1555 nm |
-| Signed MVM error | **0.51 %** worst line (0.07 / 0.11 / 0.51 %) |
+| Signed MVM error | **0.51 %** worst line (0.06 / 0.10 / 0.51 %) |
 | Throughput | 2.4 TOPS at 25 GBd |
 | Power / efficiency | 2.62 W, 0.92 TOPS/W, 2184 fJ/MAC |
 | Receiver | 48.0 dB SNR, 7.68-bit ENOB |
@@ -84,7 +84,7 @@ Point the pipeline at an electromagnetic core with `pta all --core artifacts/cor
 the schema is the one `pta design` writes, so the Tidy3D S-matrix drops in without code
 changes. The shipped `artifacts/core_smatrix.npz` is the 2-input Meep replica on its 6 x 6 um
 region, not a golden 4 x 4 core, so the golden config refuses its density -- expected shape
-(450, 3100), got (150, 150) -- and it needs that geometry on the command line:
+(450, 500), got (150, 150) -- and it needs that geometry on the command line:
 
 ```bash
 pta all --core artifacts/core_smatrix.npz \
@@ -92,7 +92,7 @@ pta all --core artifacts/core_smatrix.npz \
 ```
 
 A core from `pta design`, or the golden import below that overwrites that path, is on the
-golden 18 x 124 um region (`N = 4`) and needs none of those overrides.
+golden 18 x 20 um region (`N = 4`) and needs none of those overrides.
 
 A core file also records the design region it was solved on, as `design_lx`, `design_ly` and
 `dl_opt` in um. `--core` refuses a core whose region differs from the config's even when the
@@ -148,10 +148,15 @@ per comb line and input port**, each with its own mode source at that line's fre
 `out_*` monitors sampled at that line only. One optimiser step updates the density every
 simulation shares.
 
-The objective is the phase- and gain-invariant overlap `|<g, t>|² / (‖g‖²‖t‖²)` with
-`g = α·W[k][:, i]·e^{iφ_ref[k]}`, minus a throughput shortfall. That is the quantity the
-receiver can actually see: verification fits a pilot gain and per-lane phases before it
-scores the kernel. The design region carries the conic filter
+The objective is the per-line, phase-invariant overlap with balanced lane gains. Each
+`(line, input)` column contributes its aligned overlap `|<t, g>|` with
+`t = W[k][:, j]·e^{iφ_ref[k]}`, and a line scores
+`N·(Σ_j |<t_j, g_j>|)² / (Σ_j ‖t_j‖² · Σ_j ‖g_j‖²)`, minus a throughput shortfall. That is what the
+receiver can actually see: the verification gate trims each lane's phase and divides every
+output by its lane-0 pilot, so a common gain per line and per-lane phase are free, but a
+gain difference between lanes is not. By Cauchy-Schwarz the score reaches `N` only when
+every column matches its target up to a per-lane phase and all lane gains are equal. The
+design region carries the conic filter
 (`radius = drc_min_feature = 0.14 µm`) and tanh projection with the advertised beta schedule
 (`2.0·1.08^step`, one beta per step), plus an erosion/dilation penalty at the 0.14 µm
 freeform scale so the mask is binarised while it is optimised. Every port is seeded with a
@@ -178,7 +183,7 @@ those results are not retrievable from the portal afterwards.
 to cost Z"). The optimizer aborts and the script exits non-zero. No density, GDS or
 verification artifact is written by that attempt — those are produced after the loop — but
 the epochs that did finish are in `artifacts/tidy3d/design_v8_history.hdf5`. Top up and
-continue with `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1> PTA_STEPS=<40 - completed epochs>`. Set `PTA_STEPS` explicitly: it defaults to 1, so a resume without it runs one step and then goes on to verification.
+continue with `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1> PTA_STEPS=<40 - completed epochs>`. Set `PTA_STEPS` explicitly: it defaults to 1, so a resume without it runs one step and then goes on to verification. The 3 saved epochs were scored with the earlier per-task overlap, so their stored objective values use the old score; a resume keeps their design parameters and applies the corrected per-line score from step 4.
 
 Before the full-core solve, upload `tidy3d/tidy3d_validate_straight.json` and work through
 [`docs/tidy3d-validation.md`](docs/tidy3d-validation.md): a straight guide must show a

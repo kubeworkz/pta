@@ -1,4 +1,9 @@
 # 31-lane Lightmatter-target configuration for the Tidy3D solve setup.
-# Omitted fields use AcceleratorConfig defaults, which equal configs/pta.yaml.
+# Omitted fields use AcceleratorConfig defaults.  The 31-lane row spans 120 um at the 4 um
+# port pitch and needs 2 um clear at each edge, so its design region is 124 um tall; the
+# golden build in configs/pta.yaml stays at 18 x 20 um for its four lanes.  The taller
+# region uses the 1.2 um surrogate correlation length.
 N: 31
+design_ly: 124.0
+feature_sigma_um: 1.200
 artifacts_dir: artifacts/tidy3d_31lane

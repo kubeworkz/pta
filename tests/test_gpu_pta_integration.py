@@ -2643,7 +2643,8 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
         f"check prints them: {sentence!r}"
     )
 
-    # The port row is the second geometry fact: the 31 lanes fit with edge margin.
+    # The port row is the second geometry fact: the golden region cannot hold 31 lanes,
+    # and the 31-lane config grows it to 124 um.
     ports = report["ports"]
     span = next(
         entry for entry in ports["targets"] if entry["name"] == "lightmatter_target"
@@ -2651,12 +2652,14 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
     assert span["span_um"] == pytest.approx(120.0)
     assert span["edge_margin_um"] == pytest.approx(cfg.port_edge_margin_um)
     assert span["required_um"] == pytest.approx(120.0 + 2 * cfg.port_edge_margin_um)
-    assert span["fits"] is True
+    assert span["fits"] is False
     region = (
         f"The {target['lanes']} lanes also span {span['span_um']:g} µm at the "
         f"{ports['port_pitch_um']:g} µm `port_pitch`, with {span['edge_margin_um']:g} µm "
-        f"clear at each edge inside the {ports['design_ly_um']:g} µm `design_ly`, so the "
-        "port row fits the region and the outer stubs reach the surrogate fill."
+        f"clear at each edge inside the {span['required_um']:g} µm `design_ly` of "
+        f"`configs/pta_31lane.yaml`, so that config's port row fits its region; the golden "
+        f"build stays at {ports['design_ly_um']:g} µm and its throughput report says the region "
+        "would have to grow before the bank is drawn."
     )
     assert region in prose, (
         "§6's Lightmatter paragraph does not state the port row the grown region holds: "
@@ -2669,6 +2672,6 @@ def test_the_section_6_lightmatter_paragraph_names_the_bank_it_has_to_build(cfg)
     assert "`die_envelope_um` arithmetic" in check["detail"]
     port_check = next(entry for entry in report["checks"] if entry["check"] == "ports")
     assert port_check["passes"] is True
-    assert "lightmatter_target" not in port_check["detail"]
+    assert "lightmatter_target's 31 lanes span 120 um" in port_check["detail"]
     assert "need 140 um with edge margin" in port_check["detail"]
     assert "would have to grow" in port_check["detail"]

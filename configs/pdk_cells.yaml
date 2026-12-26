@@ -28,15 +28,15 @@ cells:
   - name: FREEFORM_CORE_2LINE
     kind: freeform_core
     layers: [sin_core, tfln_slab, exclude]
-    size_um: [24.0, 130.0]
+    size_um: [24.0, 26.0]
     ports: 4
   - name: FREEFORM_CORE_4LINE
     kind: freeform_core
     layers: [sin_core, tfln_slab, exclude]
-    size_um: [24.0, 130.0]
+    size_um: [24.0, 26.0]
     ports: 8
-  # 31 lanes: 31 input + 31 output ports, the Lightmatter target bank's core cell, same
-  # footprint as the 2-line and 4-line variants.
+  # 31 lanes: 31 input + 31 output ports, the Lightmatter target bank's core cell on its
+  # grown 18 x 124 um region (24 x 130 um cell).
   - name: FREEFORM_CORE_31LINE
     kind: freeform_core
     layers: [sin_core, tfln_slab, exclude]

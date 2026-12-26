@@ -439,19 +439,19 @@ def test_generated_core_clears_the_freeform_rule(tmp_path, cfg):
     The lattice fill emits 2.00 um blocks with 0.28 um gaps, so the rule holds by
     construction; ``feature_sigma_um`` only clusters blocks and cannot shrink a feature or
     close a gap. This loops over seeds, a short and the full design region, and sigmas on
-    both sides of the configured 1.2 um.
+    both sides of the configured 0.5 um.
     """
     from pta import core, polygons
 
-    cases = [(seed, 124.0, 1.2) for seed in (3, 7, 11, 42)]
-    cases += [(7, 20.0, 1.2), (7, 124.0, 0.5), (7, 124.0, 1.5)]
+    cases = [(seed, 20.0, 0.5) for seed in (3, 7, 11, 42)]
+    cases += [(7, 124.0, 1.2), (7, 20.0, 1.2), (7, 20.0, 1.5)]
     sigma_fields = {}
     for seed, design_ly, feature_sigma in cases:
         varied = cfg.with_overrides(
             seed=seed, design_ly=design_ly, feature_sigma_um=feature_sigma
         )
         density = core.surrogate_density(varied)
-        if seed == 7 and design_ly == 124.0:
+        if seed == 7 and design_ly == 20.0:
             sigma_fields[feature_sigma] = density
         boundaries = polygons.density_to_polygons(density, varied)
         library = gdstk.Library()

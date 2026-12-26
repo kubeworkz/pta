@@ -13,13 +13,14 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import replace
+from pathlib import Path
 
 import yaml
 
 import pytest
 
 from pta import throughput as throughput_module
-from pta.config import AcceleratorConfig
+from pta.config import AcceleratorConfig, load_config
 
 
 def _payload() -> dict:
@@ -1142,32 +1143,51 @@ def test_run_writes_the_report_and_holds_it_to_the_artifact(tmp_path):
 def test_the_ports_check_names_the_region_a_target_bank_would_need():
     """Lanes sit at `port_pitch`, and outer ports need `port_edge_margin_um` clear.
 
-    The lightmatter target's 31 lanes span 120 um at the 4 um port pitch and need 2 um
-    clear at each edge, 124 um against the 124 um design_ly; the compatible and gpu_league
-    targets span 136 and 156 um and need 140 and 160 um, so the region would have to grow
-    before the core takes them. The check states that requirement for every target bank and
-    fails a drawing whose own port row cannot fit with the margin.
+    The golden build's 20 um `design_ly` holds its four lanes. The lightmatter target's
+    31 lanes span 120 um at the 4 um port pitch and need 2 um clear at each edge, 124 um;
+    the compatible and gpu_league targets span 136 and 156 um and need 140 and 160 um, so
+    the golden region would have to grow before it draws them. `configs/pta_31lane.yaml`
+    grows it to 124 um for the 31-lane bank. The check states that requirement for every
+    target bank and fails a drawing whose own port row cannot fit with the margin.
     """
     payload = throughput_module.report(throughput_module.load_card(), AcceleratorConfig())
     check = next(entry for entry in payload["checks"] if entry["check"] == "ports")
     assert check["passes"] is True
+    assert "lightmatter_target's 31 lanes span 120 um and need 124 um" in check["detail"]
     assert "compatible's 35 lanes span 136 um" in check["detail"]
     assert "gpu_league's 40 lanes span 156 um" in check["detail"]
     assert "140 um" in check["detail"]
     assert "160 um" in check["detail"]
     assert "would have to grow" in check["detail"]
     assert payload["ports"]["edge_margin_um"] == pytest.approx(2.0)
-    assert payload["ports"]["design_ly_um"] == pytest.approx(124.0)
+    assert payload["ports"]["design_ly_um"] == pytest.approx(20.0)
 
     targets = {entry["name"]: entry for entry in payload["ports"]["targets"]}
     target = targets["lightmatter_target"]
     assert target["span_um"] == pytest.approx(120.0)
     assert target["edge_margin_um"] == pytest.approx(2.0)
     assert target["required_um"] == pytest.approx(124.0)
-    assert target["design_ly_um"] == pytest.approx(124.0)
-    assert target["fits"] is True
+    assert target["design_ly_um"] == pytest.approx(20.0)
+    assert target["fits"] is False
+    assert targets["compatible"]["required_um"] == pytest.approx(140.0)
+    assert targets["gpu_league"]["required_um"] == pytest.approx(160.0)
+    assert all(entry["fits"] is False for entry in targets.values())
 
-    # A manifest that claims a 35-lane bank cannot hold its port row in the 124 um region.
+    # The 31-lane config grows the region to 124 um, where the Lightmatter row fits.
+    cfg31 = load_config(Path(__file__).resolve().parents[1] / "configs" / "pta_31lane.yaml")
+    payload31 = throughput_module.report(throughput_module.load_card(), cfg31)
+    lightmatter31 = next(
+        entry
+        for entry in payload31["ports"]["targets"]
+        if entry["name"] == "lightmatter_target"
+    )
+    assert lightmatter31["design_ly_um"] == pytest.approx(124.0)
+    assert lightmatter31["fits"] is True
+    assert next(
+        entry for entry in payload31["checks"] if entry["check"] == "ports"
+    )["passes"] is True
+
+    # A manifest that claims a 35-lane bank cannot hold its port row in the golden region.
     cfg = AcceleratorConfig()
     manifest = _manifest(cfg, lanes=35, lines=3)
     manifest["drc"] = {"passes": True}
@@ -1205,14 +1225,14 @@ def test_the_lightmatter_bank_outer_stubs_land_in_the_surrogate():
     """The grown design_ly puts every 31-lane port in front of surrogate material.
 
     The surrogate forces a boundary block only in rows that touch a port's width band.
-    At the 124 um design_ly the outer IN_0/OUT_0 and IN_30/OUT_30 rows touch lattice
-    blocks, so every access stub lands within `stub_landing_max_um`.
+    At the 31-lane config's 124 um design_ly the outer IN_0/OUT_0 and IN_30/OUT_30 rows
+    touch lattice blocks, so every access stub lands within `stub_landing_max_um`.
     """
     import gdstk
 
     from pta import blocks, core, polygons
 
-    cfg = AcceleratorConfig(N=31)
+    cfg = load_config(Path(__file__).resolve().parents[1] / "configs" / "pta_31lane.yaml")
     density = core.surrogate_density(cfg)
     boundaries = polygons.density_to_polygons(density, cfg)
     islands = [gdstk.Polygon(points) for points in boundaries]

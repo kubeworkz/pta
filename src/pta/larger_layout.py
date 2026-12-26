@@ -8,7 +8,8 @@ placement and checks it against the plan:
 * **bank** — the 16 lanes are placed at the floorplan's lane pitch: 8 TFLN MZM cells and
   one ring mux per lane, one homodyne hybrid per lane, all at the columns from
   :func:`pta.layout.floorplan_um`. A placeholder slab marks the unsolved freeform core
-  site; no 16-lane core scatterer or full-chip routing is drawn.
+  site on the grown 18 × 124 um region; no 16-lane core scatterer or full-chip routing is
+  drawn.
 * **splitter** — one 1x16 MMI star splitter from ``pta.blocks.lo_splitter`` sits in the
   gap between the core site and the hybrid column, with its output ports facing the
   hybrids. One LO feedthrough route enters from the top die edge and lands on its
@@ -60,6 +61,11 @@ CARD_PATH = REPO_ROOT / "configs" / "larger_layout.yaml"
 #: Top GDS cell name and the layer a shuttle reserves for its frame and alignment marks.
 TOP_CELL = "PTA_LARGER_BANK"
 RESERVED_LAYER = (0, 0)
+
+#: Design length of the larger bank's placeholder core site, um. The 16-lane bank spans
+#: 60 um at the 4 um port pitch and needs 64 um with edge margin, so the placeholder sits
+#: on the grown 124 um region used by `configs/pta_31lane.yaml`, not the golden 20 um one.
+LARGER_CORE_SITE_LY_UM = 124.0
 
 #: Slack when comparing a drawn figure with the plan, um.
 _UM_TOLERANCE = 1e-3
@@ -405,6 +411,7 @@ def _scaled_from_plan(cfg: AcceleratorConfig, planned: dict[str, Any]) -> Accele
         N=scale["lanes"],
         wavelengths_um=tuple(scale["wavelengths_um"]),
         baud_ghz=scale["baud_ghz"],
+        design_ly=max(float(cfg.design_ly), LARGER_CORE_SITE_LY_UM),
     )
 
 
@@ -437,11 +444,12 @@ def plan(
     geometry = card.geometry
     splitter_x = fp["core_out_x"] + geometry.splitter_gap_um
     feed_x = splitter_x - geometry.feed_offset_um
+    site_ly = max(float(scaled_cfg.design_ly), LARGER_CORE_SITE_LY_UM)
     core_site = [
         fp["core_center_x"] - 0.5 * scaled_cfg.design_lx,
-        -0.5 * scaled_cfg.design_ly,
+        -0.5 * site_ly,
         fp["core_center_x"] + 0.5 * scaled_cfg.design_lx,
-        0.5 * scaled_cfg.design_ly,
+        0.5 * site_ly,
     ]
     splitter_slab_half = (
         (n - 1) * blocks.LO_SPLITTER_PITCH_UM + blocks.LO_SPLITTER_SLAB_MARGIN_UM

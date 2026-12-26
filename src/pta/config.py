@@ -101,7 +101,7 @@ class AcceleratorConfig:
 
     # Freeform design region (um)
     design_lx: float = 18.0
-    design_ly: float = 124.0
+    design_ly: float = 20.0
     port_pitch: float = 4.0
     # Clear region required beyond the outer port centre: the bank's port row and
     # the surrogate fill rows that meet it have to sit inside the design region.
@@ -120,7 +120,7 @@ class AcceleratorConfig:
     port_pad_depth_um: float = 0.30
     port_pad_margin_um: float = 0.02
     dl_opt: float = 0.040
-    feature_sigma_um: float = 1.200
+    feature_sigma_um: float = 0.500
     core_loss_db: float = 0.35
 
     # Foundry DRC (um)

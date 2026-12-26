@@ -309,7 +309,8 @@ def test_the_card_carries_a_62_port_variant_for_the_31_lane_core():
     variant = by_ports[62]
     assert variant.name == "FREEFORM_CORE_31LINE"
     assert variant.layers == by_ports[8].layers
-    assert variant.size_um == by_ports[8].size_um
+    assert tuple(by_ports[8].size_um) == (24.0, 26.0)
+    assert tuple(variant.size_um) == (24.0, 130.0)
 
 
 def test_a_31_lane_core_without_the_62_port_variant_is_reported(tmp_path):

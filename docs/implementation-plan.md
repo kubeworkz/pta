@@ -32,13 +32,13 @@ mechanical design, and the foundry's proprietary DRC deck.
 
 ```
 COMB_SIG_IN_i,k ──► TFLN MZM ──► ring WDM mux ──► freeform core ──► 180° hybrid ──► balanced PD
-   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×124 µm)    ▲
+   (12 fibres)      (V=Vπ eval)     (3 rings)       (4×4, 18×20 µm)     ▲
                                                                         │
                                               COMB_LO_IN_i (off-chip LO comb)
 ```
 
 * **Comb**: K = 3 lines at 1545 / 1550 / 1555 nm (625 GHz spacing), 4 mW per line.
-* **Core**: 4 inputs × 4 outputs, 18 × 124 µm freeform region, 140 nm feature limit,
+* **Core**: 4 inputs × 4 outputs, 18 × 20 µm freeform region, 140 nm feature limit,
   0.1 dB excess loss, one complex S-matrix per line.
 * **Signed weights**: null-biased push-pull MZMs set the magnitude, the 180° hybrid plus
   balanced detector difference gives the sign — no negative optical amplitudes are needed.
@@ -49,7 +49,7 @@ Golden-build results (`configs/pta.yaml`, seed 7):
 
 | Metric | Value |
 |---|---|
-| Signed MVM error (worst line) | **0.51 %** (0.07 / 0.11 / 0.51 %) |
+| Signed MVM error (worst line) | **0.51 %** (0.06 / 0.10 / 0.51 %) |
 | Throughput | 2.4 TOPS at 25 GBd |
 | Wall-plug power | 2.62 W (laser 1.20, RF 0.74, DAC/ADC 0.60, thermal 0.09) |
 | Energy efficiency | 0.92 TOPS/W, 2184 fJ/MAC |
@@ -131,9 +131,9 @@ normalization half of that check: one slab simulation compares a 2.0 µm and an 
 monitor on the same plane and fits the group index from the phase slope.
 1. Run `run_design_submit_v8.py`. It builds the `InverseDesignMulti` (one simulation per
    comb line and input port, each with its own mode source), optimises the mask against the
-   phase/gain-invariant overlap under the conic filter and beta schedule with the
-   erosion/dilation penalty, and writes the density, the design `SimulationData` and the
-   core GDS. `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1> PTA_STEPS=<40 - completed epochs>` continues the schedule from the history; `PTA_STEPS` defaults to 1, so a resume must set it or it runs one step and goes on to verification.
+   per-line overlap with balanced lane gains under the conic filter and beta schedule
+   with the erosion/dilation penalty, and writes the density, the design `SimulationData`
+   and the core GDS. `PTA_RESUME=1 PTA_START_STEP=<completed epochs + 1> PTA_STEPS=<40 - completed epochs>` continues the schedule from the history; `PTA_STEPS` defaults to 1, so a resume must set it or it runs one step and goes on to verification. The 3 saved epochs were scored with the earlier per-task overlap, so a resume keeps their design parameters and applies the corrected per-line score from step 4.
 2. Re-run the 4 `tidy3d_verify_in*.json` simulations, export each input's `(K, N)`
    output amplitudes, and assemble `core_smatrix.npz` with
    `pta import-em --density <mask.npy> --monitors <dir>` (validates the density grid,

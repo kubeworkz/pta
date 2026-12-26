@@ -171,7 +171,8 @@ portal bundle. The card gives local placement offsets in micrometres (`status: l
 The drawing places the 16-lane bank with the project's model cells at the floorplan
 columns: 128 TFLN MZM cells at 127 µm line pitch within each lane, 16 ring muxes and 16
 homodyne hybrids, with the lanes at 1266 µm pitch (y = −9495 to +9495 µm). A placeholder
-slab marks the freeform core site; the core scatterer is not solved. The 1×16 MMI star
+18 × 124 µm slab marks the freeform core site on the grown region (the golden build stays
+at 20 µm); the 16-lane core scatterer is not solved. The 1×16 MMI star
 splitter sits at x = 10569 µm, 300 µm right of the core output, with its 16 outputs
 facing the hybrid LO_IN column at x = 12399 µm. One LO feedthrough route enters at the
 top edge at x = 10369 µm and turns through a 40 µm bend into the splitter input.

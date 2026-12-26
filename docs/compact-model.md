@@ -580,9 +580,9 @@ Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. 
 
 | Parameter | Value | Unit |
 |---|---|---|
-| `design_lx × design_ly` | 18.0 × 124.0 | µm |
+| `design_lx × design_ly` | 18.0 × 20.0 | µm |
 | `dl_opt` (pixel) | 0.040 | µm |
-| grid | 450 × 3100 | px |
+| grid | 450 × 500 | px |
 | `port_pitch` | 4.0 | µm |
 | `port_edge_margin_um` | 2.0 | µm |
 | `stub_len` (access waveguide) | 1.5 | µm |
@@ -801,7 +801,7 @@ order of strictness:
 | Reciprocity `\|S − Sᵀ\|` | 0 | `< 1e-9` | `core.physics_report` |
 | Passivity `‖S‖₂` | 0.45 | `≤ 1` | `core.physics_report` |
 | Port names and order | §2 table | exact set, exact order | `chip_smatrix.npz → ports` |
-| Signed MVM, worst line | 0.51 % (0.07 / 0.11 / 0.51) | `< 2 %` (gate), 10 % default | `verification.json` |
+| Signed MVM, worst line | 0.51 % (0.06 / 0.10 / 0.51) | `< 2 %` (gate), 10 % default | `verification.json` |
 | ENOB | 7.68 bits | `> 4` | `metrics.json` |
 | TOPS/W | 0.92 | model, not a measurement | `metrics.json` |
 | Core off-diagonal blocks | `Tᵀ` | exact transpose | `core_smatrix.npz` |

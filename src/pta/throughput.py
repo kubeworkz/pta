@@ -1181,11 +1181,12 @@ def report(
     # ports fit: the ports sit at `port_pitch`, and each outer port needs
     # `port_edge_margin_um` clear to the design edge, so a bank needs
     # (lanes - 1) * `port_pitch` + 2 * `port_edge_margin_um` of region height. The drawn
-    # build's four lanes fit the 124 um region, and the 31-lane Lightmatter bank needs
-    # 124 um, so it fits; the 35- and 40-lane banks need 140 and 160 um, so their numbers
-    # describe a solve the config cannot host until the region grows. This check states
-    # the requirement for every target bank and fails a drawing whose own port row cannot
-    # fit the region with that margin.
+    # build's four lanes fit the golden 20 um region; the 31-lane Lightmatter bank needs
+    # 124 um (configs/pta_31lane.yaml sets design_ly 124 um for it), and the 35- and
+    # 40-lane banks need 140 and 160 um, so their numbers describe a solve the golden
+    # region cannot host until it grows. This check states the requirement for every
+    # target bank and fails a drawing whose own port row cannot fit the region with that
+    # margin.
     ports: dict[str, Any] = {
         "port_pitch_um": float(cfg.port_pitch),
         "edge_margin_um": float(cfg.port_edge_margin_um),

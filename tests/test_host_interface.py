@@ -914,7 +914,7 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
     `verify.verify_mvm`'s own signature.
 
     Not checked here, and not checkable in this repository: the signed-MVM worst line
-    (`0.51 %`, `0.07 / 0.11 / 0.51`) and the `2 %` gate — those are in the golden
+    (`0.51 %`, `0.06 / 0.10 / 0.51`) and the `2 %` gate — those are in the golden
     `verification.json`, which is gitignored, and reproducing them means a full 4x3 pipeline
     run the suite does not make — and the `20 µm` the phase slope is fitted over, which is the
     source-to-monitor distance of a loaded Tidy3D simulation. This test holds the doc to still
@@ -989,8 +989,8 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
     # make, so the guard is that the figure is still there to be found and explained.
     unchecked = {
         "0.51": "the signed-MVM worst line is the golden `verification.json`, which is gitignored",
-        "0.07": "the per-line MVM errors are the golden `verification.json`, which is gitignored",
-        "0.11": "the per-line MVM errors are the golden `verification.json`, which is gitignored",
+        "0.06": "the per-line MVM errors are the golden `verification.json`, which is gitignored",
+        "0.10": "the per-line MVM errors are the golden `verification.json`, which is gitignored",
         "2 %": "the 2 % gate is a review policy, not a constant in this repository",
         "20 µm": "the fit window is the source-to-monitor distance of a loaded Tidy3D simulation",
     }
@@ -1326,7 +1326,7 @@ def test_the_figures_section_5_quotes_are_the_configs(cfg):
     Checked here: the config-backed rows of §5.1-5.6 hold the figures this config gives, at the
     precision each row states, including the two indices `n_eff` is derived from in its own
     row; the figures §5 computes rather than reads (`V_π` from `v_pi_l` and `mod_length_mm`,
-    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 3100
+    FWHM from the centre line and `ring_q`, the ring-bus gap from `drc_min_gap`, the 450 × 500
     grid from the design region and `dl_opt`, and the stub-landing and port-pad rows that pack
     two fields each); and the row list cannot shrink, so a rewrite that drops one fails here.
 
@@ -1647,7 +1647,7 @@ def test_the_change_rules_sign_rule_points_at_the_anchor_it_moves():
     Checked here: §10 still names §8 and the MVM error, and §8 still carries the signed-MVM
     row the rule would move. Not checked, and not checkable from a test: the rule itself —
     re-running the suite and restating the anchor — and the figures it would move. The
-    recorded error is in the gitignored `verification.json` (`0.51 %`, `0.07 / 0.11 / 0.51`,
+    recorded error is in the gitignored `verification.json` (`0.51 %`, `0.06 / 0.10 / 0.51`,
     the 2 % gate), which needs a full 4x3 run to reproduce; the §8 test declares the same
     three and takes §10 at its word that they are what a sign change invalidates.
     """
