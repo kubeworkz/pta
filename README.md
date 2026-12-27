@@ -66,6 +66,7 @@ pta bench-carrier            # probe-card/carrier fan-out for the 80 pads, check
 pta pdk                      # cell library: every device against its cell, checked (no solve)
 pta em-blocks                # which block models came from an EM solve, checked (no solve)
 pta em-plan                  # the order the EM solves the build still needs (no solve)
+pta g6                       # score the 2 % MVM gate and EM/surrogate agreement (no solve)
 pta throughput               # scaling options: TOPS, power and die per lever, checked (no solve)
 pta module-card              # stage-2 module/card: driver, TIA, data, clock, MCU, link, memory (no solve)
 pta laser-tile               # stage-3 in-package laser tile and fibre feedthrough plan, checked (no solve)
@@ -368,6 +369,7 @@ src/pta/
   layout.py             floorplan, routing, chip assembly, GDSII export
   drc.py                width, gap, spacing, opening, shorts, connectivity
   verify.py             homodyne reconstruction, calibration, signed MVM
+  g6.py                 gate G6: 2 % MVM limit and surrogate kernel agreement
   metrics.py            TOPS, power, SNR, ENOB, Pareto sweep
   throughput.py         scaling options: TOPS, power and die per lever
   module_card.py        stage-2 module/card plan: driver, TIA, data, clock, MCU, link, memory

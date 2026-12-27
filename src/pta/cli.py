@@ -498,6 +498,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="evidence report the plan is held to (default: em_block_report.json)",
     )
+    g6_parser = subparsers.add_parser(
+        "g6",
+        help="score a core against the 2 %% MVM gate and surrogate agreement",
+        parents=[common],
+    )
+    g6_parser.add_argument(
+        "--surrogate",
+        default=None,
+        help="analytic surrogate core npz (default: built from the configuration)",
+    )
     scale_parser = subparsers.add_parser(
         "throughput",
         help="evaluate the throughput options the card lists",
@@ -743,6 +753,51 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     run_drc = not getattr(args, "no_drc", False)
     core_path = getattr(args, "core", None)
+    if args.command == "g6":
+        from . import g6 as g6_module
+
+        path = Path(core_path) if core_path else cfg.path("core_npz")
+        try:
+            core = g6_module.load_core(path)
+            surrogate = None
+            if getattr(args, "surrogate", None):
+                surrogate = g6_module.load_core(args.surrogate)
+            report = g6_module.check_g6(
+                core, cfg, inputs=inputs, surrogate=surrogate
+            )
+        except g6_module.G6Error as exc:
+            print(f"pta: error: {exc}", file=sys.stderr)
+            return 1
+        print(f"  {path}")
+        print(
+            f"  backend {report['backend']} | EM-extracted "
+            f"{'yes' if report['em_extracted'] else 'no'}"
+        )
+        print(
+            f"  MVM error       {100 * report['mvm_worst_relative_error']:.2f} %"
+            f" (limit {100 * report['mvm_limit']:.0f} %)"
+            f" {'PASS' if report['mvm_passes'] else 'FAIL'}"
+        )
+        print(
+            f"  phase agreement {1000 * report['phase_error_rad']:.1f} mrad"
+            f" (limit {1000 * report['phase_limit_rad']:.0f} mrad)"
+            f" {'PASS' if report['phase_passes'] else 'FAIL'}"
+        )
+        print(
+            f"  amplitude agreement {report['amplitude_error_db']:.2f} dB"
+            f" (limit {report['amplitude_limit_db']:.2f} dB)"
+            f" {'PASS' if report['amplitude_passes'] else 'FAIL'}"
+        )
+        for line in report["lines"]:
+            print(
+                f"    {line['wavelength_nm']:.0f} nm | MVM "
+                f"{100 * line['relative_error']:.2f} % | phase "
+                f"{1000 * line['phase_error_rad']:.1f} mrad | amplitude "
+                f"{line['amplitude_error_db']:.2f} dB"
+            )
+        print(f"  Gate G6 {'PASS' if report['passes'] else 'FAIL'}")
+        return 0 if report["passes"] else 1
+
     # ``--out`` moves the whole run, portal bundle included, so a throwaway build
     # cannot overwrite the shipped ``dist`` bundle; without it both commands keep
     # that historical directory.

@@ -146,7 +146,7 @@ monitor on the same plane and fits the group index from the phase slope.
 3. `pta all --core artifacts/core_smatrix.npz` — the layout, DRC, verification and metrics
    regenerate against the EM kernel with no code changes.
 4. Re-issue the bundle with `backend="tidy3d"`.
-**Gate G6**: EM-extracted MVM error < 2 %; the EM and surrogate kernels agree within the
+**Gate G6** (`pta g6`): EM-extracted MVM error < 2 %; the EM and surrogate kernels agree within the
 fabrication tolerance budget (60 mrad phase, 0.2 dB amplitude).
 
 ---
