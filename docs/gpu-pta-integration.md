@@ -198,6 +198,16 @@ the ratios below are the only place the two bases are mixed.
 | Xu et al., vector convolver | 11.3 TOPS vector, 3.8 matrix | — | measured | [4] |
 | Q.ANT NPU Gen 2 | 8 GOPS | — | **vendor spec, not measured** | [5] |
 
+**Current status.** Lightmatter's 65.5 TOPS result is a research demo, not a
+current compute product. Its write-up presents the work as a photonic AI
+acceleration research breakthrough and says the problem to solve today is
+interconnecting chips; its current product pages list Passage interconnect and
+Guide light engines, with Envise under Research [8]. Q.ANT's NPU Gen 2 is a
+shipping PCIe card and server [5]. LRZ tested the Gen 2 cards in operation and
+reports 500 Mops/s on each of eight optical channels, about 4 Gops/s in total [9].
+Q.ANT's 8 GOPS stays the vendor's product-page figure, not measured here; the
+LRZ total is a separate evaluation figure [5][9].
+
 **Against a GPU the gap is two gaps, not one.** The H100 SXM row states 989 TFLOPS of
 dense fp16 tensor math, 1,979 with structured sparsity, beside 3.35 TB/s of HBM3
 bandwidth [7]. The 2.4 TOPS here is about 400× below the first figure. The second has
@@ -337,6 +347,14 @@ https://doi.org/10.1145/3721145.3734529
 [7] NVIDIA, "NVIDIA H100 Tensor Core GPU" datasheet, H100 SXM column: 1,979
 TFLOPS fp16 tensor with sparsity (989.4 without), 3.35 TB/s, 80 GB HBM3, up to 700 W
 TDP. https://www.nvidia.com/en-us/data-center/h100
+[8] Lightmatter, "A New Kind of Computer", blog, 9 April 2025 (describes the 65.5
+TOPS work as research and names chip interconnect as today's problem); Lightmatter,
+"Passage M-Series Photonic Superchip" product page, accessed 27 December 2026
+(lists Passage and Guide as products and Envise under Research).
+https://lightmatter.co/blog/a-new-kind-of-computer
+https://lightmatter.co/products/m1000
+[9] Leibniz-Rechenzentrum (LRZ), "LRZ Puts Photonic Computers to Real World Test",
+21 April 2026. https://www.lrz.de/en/news/detail/photonic-computers-in-real-world-test
 
 ## Confirming the speed
 
