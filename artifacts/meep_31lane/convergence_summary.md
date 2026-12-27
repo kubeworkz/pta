@@ -3,21 +3,20 @@
 ## Setup
 
 - Geometry: `meep_31lane_geometry.json`; density from `optimized_density.npz` (450 x 3100).
-- Solves: `verify_meep_31lane.py`, 50 periods, 16 MPI ranks.
-- Period-count warning: the 30 px/µm runs used 50 periods, while the first 40 px/µm runs used 500 periods (the script default). Do not compare those archives until the period counts match.
-- Time-test p50 note: the 20 px/µm 50-period archive (`time_conv_in2_r20/p50/verify_in2.npz`) has no resolution or periods metadata because it started before the script update. Its peak lane 2 strength (0.014310712397) matches the earlier 20 px/µm 50-period value (0.014310712400).
-- Time-test convergence note: 20 px/µm input 2 `p50` is under-converged (t = 77.5, lane 2 strength 0.0143). `p100` (0.430426), `p200` (0.430629), and `p500` (0.430627630635) agree within 0.05%. Thus 50 periods is insufficient, and the chosen period count is 100 periods.
-- 30 px/µm period-count caution: the existing 30 px/µm 50-period archives may also be under-converged. Do not use them for resolution comparisons until they are rerun at 100 periods.
-- Resolution 10 and 20 px/µm: double precision.
-- Resolution 30 px/µm: single precision.
+- Solves: `verify_meep_31lane.py`, 100 periods.
+- 20 px/µm leg: x86 host, 8 MPI ranks, single precision.
+- 30 px/µm leg: ARM host, 16 MPI ranks, single precision.
+- Period-count decision: 20 px/µm input 2 `p50` is under-converged (t = 77.5, lane 2 strength 0.0143). `p100` (0.430426), `p200` (0.430629), and `p500` (0.430627630635) agree within 0.05%. Thus 50 periods is insufficient, and the chosen period count is 100 periods.
+- All 7 check inputs (2, 3, 11, 12, 16, 19, 23) were rerun at 20 and 30 px/µm with 100 periods. The old 50-period `monitors_r20/` and `monitors_r30/` archives are under-converged and are not used in this report.
+- Metadata check: all 14 fresh archives are shape (3, 31), all values are finite, and each archive stores its resolution (20 or 30) and 100 periods.
+- 10 px/µm reference: old archives in `monitors/`. They have no resolution or periods metadata (double precision) and are shown for trend only.
 - Monitors: 3 lines. The script records 31 lane amplitudes on each line.
 - Lane strength: mean of the absolute peak amplitude over the 3 lines.
 - Lane ratio: second lane amplitude divided by peak lane amplitude, averaged over the 3 lines.
 - Lane indices below are 0-based (0 to 30).
-- Correlation: mean over the 3 lines of Pearson correlation of the lane amplitudes versus the lower resolution.
+- Correlation: mean over the 3 lines of Pearson correlation of the lane amplitudes versus 20 px/µm.
 
-Archive folders: `monitors/` (10), `monitors_r20/` (20), `monitors_r30/` (30).
-All archives are shape (3, 31) and all values are finite.
+Archive folders: `monitors/` (10 px/µm, old reference), `monitors_r20_p100/` (20 px/µm, 100 periods), `monitors_r30_p100/` (30 px/µm, 100 periods).
 
 ## Acceptance rule
 
@@ -29,68 +28,74 @@ They are also recorded in the freeform core acceptance line in `configs/em_solve
 - Lane order: no change, unless the swapped lane ratio is within 0.05 of the old second lane (a near tie).
 - A lane flip does not count when the two lanes are within 0.05 of each other.
 
-Under this rule, inputs 16 and 19 pass; inputs 2, 3, 11, 12, and 23 fail.
-Input 16 is borderline: its strength change is +19.8%, against the 20% limit.
+Under this rule, all 7 inputs pass at 100 periods.
 
 ## Precision control check
 
-Input 16 was solved at 20 px/µm in both single and double precision
-(`monitors_r20_single/verify_in16.npz` versus `monitors_r20/verify_in16.npz`).
-Maximum relative difference at the peak lanes: 4.0e-7.
-Maximum absolute amplitude difference: 8.1e-9.
-This shows that single precision gives the same result as double precision at the same resolution.
+Input 2 was solved at 20 px/µm and 100 periods in both single and double precision (`monitors_r20_p100/verify_in2.npz` versus `time_conv_in2_r20/p100/verify_in2.npz`).
+- Peak lane: 2 in both.
+- Peak strength: 0.4304262821 (single) versus 0.4304261850 (double).
+- Maximum relative difference at the peak lane: 2.36e-7.
+- Maximum absolute amplitude difference over all lanes and lines: 3.45e-7.
+
+Earlier input 16 control at 20 px/µm (`monitors_r20_single/verify_in16.npz` versus `monitors_r20/verify_in16.npz`): maximum relative difference at the peak lanes 4.0e-7; maximum absolute amplitude difference 8.1e-9.
+These checks show that single precision gives the same result as double precision at the same resolution.
 
 ## Results
 
 | Input | Resolution | Peak lane | Second lane | Mean lane ratio | Peak strength | Strength vs 20 | Ratio vs 20 | Corr vs 20 |
 |---|---|---|---|---|---|---|---|---|
 | 2 | 10 | 2 | 3 | 0.9623 | 0.00653 | | | |
-| 2 | 20 | 2 | 3 | 0.7402 | 0.01431 | | | |
-| 2 | 30 | 2 | 3 | 0.6782 | 0.02347 | +64.0% | -8.4% | 0.9888 |
+| 2 | 20 | 2 | 3 | 0.7201 | 0.43043 | | | |
+| 2 | 30 | 2 | 3 | 0.7022 | 0.43204 | +0.4% | -2.5% | 0.9999 |
 | 3 | 10 | 4 | 2 | 0.5865 | 0.00681 | | | |
-| 3 | 20 | 3 | 4, 2, 2 | 0.5221 | 0.01604 | | | |
-| 3 | 30 | 3 | 2 | 0.7129 | 0.01774 | +10.7% | +36.5% | 0.9825 |
+| 3 | 20 | 3 | 4 | 0.8501 | 0.30166 | | | |
+| 3 | 30 | 3 | 4 | 0.8340 | 0.30023 | -0.5% | -1.9% | 0.9999 |
 | 11 | 10 | 10 | 12 | 0.7404 | 0.00789 | | | |
-| 11 | 20 | 10 | 12, 11, 11 | 0.6511 | 0.01446 | | | |
-| 11 | 30 | 10 | 11 | 0.8129 | 0.01265 | -12.5% | +24.9% | 0.9856 |
+| 11 | 20 | 10 | 12 | 0.6943 | 0.34729 | | | |
+| 11 | 30 | 10 | 12 | 0.7014 | 0.33758 | -2.8% | +1.0% | 0.9997 |
 | 12 | 10 | 12 | 11 | 0.8132 | 0.00797 | | | |
-| 12 | 20 | 12 | 11, 13, 13 | 0.7726 | 0.01186 | | | |
-| 12 | 30 | 12 | 13 | 0.7779 | 0.01046 | -11.8% | +0.7% | 0.9933 |
+| 12 | 20 | 12 | 11 | 0.7946 | 0.33180 | | | |
+| 12 | 30 | 12 | 11 | 0.7701 | 0.33620 | +1.3% | -3.1% | 0.9999 |
 | 16 | 10 | 16 | 15 | 0.7408 | 0.00937 | | | |
-| 16 | 20 | 16 | 15 | 0.2794 | 0.02327 | | | |
-| 16 | 30 | 16 | 15 | 0.3136 | 0.02789 | +19.8% | +12.2% | 0.9945 |
+| 16 | 20 | 16 | 15 | 0.5460 | 0.47000 | | | |
+| 16 | 30 | 16 | 15 | 0.5262 | 0.47335 | +0.7% | -3.6% | 0.9998 |
 | 19 | 10 | 20 | 19 | 0.8481 | 0.00662 | | | |
-| 19 | 20 | 19 | 20 | 0.6239 | 0.01651 | | | |
-| 19 | 30 | 19 | 20 | 0.7000 | 0.01768 | +7.1% | +12.2% | 0.9864 |
+| 19 | 20 | 19 | 18 | 0.9117 | 0.30455 | | | |
+| 19 | 30 | 19 | 18 | 0.8960 | 0.30654 | +0.7% | -1.7% | 1.0000 |
 | 23 | 10 | 22 | 23 | 0.5280 | 0.00757 | | | |
-| 23 | 20 | 22 | 23 | 0.5802 | 0.01227 | | | |
-| 23 | 30 | 22 | 23 | 0.6306 | 0.01749 | +42.6% | +8.7% | 0.9798 |
+| 23 | 20 | 22 | 23 | 0.6633 | 0.34362 | | | |
+| 23 | 30 | 22 | 23 | 0.6996 | 0.33680 | -2.0% | +5.5% | 0.9997 |
 
-For "Second lane" with three values, the order is line 0, line 1, line 2.
-Single value: the same second lane on all three lines.
+The 10 px/µm rows come from old archives without metadata and are shown for trend only.
+The second lane is the same on all three lines for every 20 and 30 px/µm row.
 
 ## Per-line lane ratios at 20 and 30 px/µm
 
 | Input | Line ratios at 20 | Line ratios at 30 |
 |---|---|---|
-| 2 | 0.6602, 0.7825, 0.7778 | 0.6813, 0.6782, 0.6753 |
-| 3 | 0.5147, 0.5207, 0.5311 | 0.7021, 0.7129, 0.7237 |
-| 11 | 0.6673, 0.6405, 0.6454 | 0.8107, 0.8130, 0.8151 |
-| 12 | 0.7239, 0.7944, 0.7995 | 0.7982, 0.7776, 0.7578 |
-| 16 | 0.4054, 0.2146, 0.2181 | 0.3046, 0.3136, 0.3225 |
-| 19 | 0.5765, 0.6458, 0.6495 | 0.6969, 0.6999, 0.7031 |
-| 23 | 0.8252, 0.4548, 0.4607 | 0.6202, 0.6307, 0.6407 |
+| 2 | 0.7168, 0.7201, 0.7234 | 0.6988, 0.7022, 0.7057 |
+| 3 | 0.8509, 0.8501, 0.8493 | 0.8343, 0.8340, 0.8336 |
+| 11 | 0.6960, 0.6942, 0.6926 | 0.7032, 0.7014, 0.6996 |
+| 12 | 0.7883, 0.7946, 0.8009 | 0.7636, 0.7702, 0.7766 |
+| 16 | 0.5446, 0.5461, 0.5472 | 0.5249, 0.5263, 0.5273 |
+| 19 | 0.9116, 0.9119, 0.9116 | 0.8956, 0.8962, 0.8963 |
+| 23 | 0.6718, 0.6632, 0.6551 | 0.7088, 0.6994, 0.6907 |
+
+Line order is line 0, line 1, line 2.
 
 ## Convergence verdict
 
-Check against the acceptance rule for the 20 to 30 px/µm change:
+Check against the acceptance rule for the 20 to 30 px/µm change (both legs at 100 periods):
 
-- **Input 2:** Fail. Peak and second lane stay the same. Peak strength rises by 64% (limit ±20%). Mean ratio falls by 8% (pass).
-- **Input 3:** Fail. Peak lane is 3 at both. Mean ratio rises by 36% (limit ±15%). Peak strength rises by 11% (pass). The line 0 second lane changes from 4 to 2, but the two ratios at 20 px/µm are 0.5147 and 0.4694, a gap of 0.0453, so this is a near tie and does not count.
-- **Input 11:** Fail. Peak lane stays 10. Mean ratio rises by 25% (limit ±15%). Peak strength falls by 13% (pass). The line 0 second lane changes from 12 to 11; the ratio gap at 20 px/µm is 0.148, so this is a real lane flip.
-- **Input 12:** Fail. Peak strength falls by 12% (pass). Mean ratio rises by 1% (pass). The line 0 second lane changes from 11 to 13; the ratio gap at 20 px/µm is 0.201, so this is a real lane flip. The line ratios shift (line 0: 0.724 to 0.798; line 2: 0.800 to 0.758).
-- **Input 16:** Pass. Peak and second lane stay 16 and 15. Peak strength rises by 19.8% (borderline, limit ±20%). Mean ratio rises by 12% (pass).
-- **Input 19:** Pass. Peak and second lane stay 19 and 20. Peak strength rises by 7%. Mean ratio rises by 12%.
-- **Input 23:** Fail. Peak and second lane stay 22 and 23. Peak strength rises by 43% (limit ±20%). Mean ratio rises by 9% (pass). The line ratios change from uneven (0.825, 0.455, 0.461) to even (0.620, 0.631, 0.641).
+- **Input 2:** Pass. Peak lane 2 and second lane 3 stay the same. Peak strength rises by 0.4%. Mean ratio falls by 2.5%. Correlation 0.9999.
+- **Input 3:** Pass. Peak lane 3 and second lane 4 stay the same. Peak strength falls by 0.5%. Mean ratio falls by 1.9%. Correlation 0.9999.
+- **Input 11:** Pass. Peak lane 10 and second lane 12 stay the same. Peak strength falls by 2.8%. Mean ratio rises by 1.0%. Correlation 0.9997.
+- **Input 12:** Pass. Peak lane 12 and second lane 11 stay the same. Peak strength rises by 1.3%. Mean ratio falls by 3.1%. Correlation 0.9999.
+- **Input 16:** Pass. Peak lane 16 and second lane 15 stay the same. Peak strength rises by 0.7%. Mean ratio falls by 3.6%. Correlation 0.9998.
+- **Input 19:** Pass. Peak lane 19 and second lane 18 stay the same. Peak strength rises by 0.7%. Mean ratio falls by 1.7%. Correlation 1.0000.
+- **Input 23:** Pass. Peak lane 22 and second lane 23 stay the same. Peak strength falls by 2.0%. Mean ratio rises by 5.5%. Correlation 0.9997.
 
-The main trend is that peak strength is still rising from 10 to 20 px/µm for all inputs, and from 20 to 30 px/µm for most inputs. Lane order also changes for inputs 11 and 12.
+The main result: at 100 periods, the 20 to 30 px/µm change is small for all 7 inputs. Peak strength changes by 2.8% or less, mean lane ratio changes by 5.5% or less, lane order does not change, and the correlation is 0.9997 or higher. The earlier 50-period failures came from under-converged runs.
+
+The 10 px/µm rows are still far from the 20 and 30 px/µm values for every input. Use 20 px/µm or finer for design work.
