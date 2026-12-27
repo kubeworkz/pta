@@ -515,8 +515,8 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | Parameter | Value | Unit |
 |---|---|---|
 | `ring_radius_um` | 12.0 | µm |
-| ring radius, rings 0 / 1 / 2 | 12.034 / 12.081 / 12.127 | µm |
-| radius offset, rings 0 / 1 / 2 | +33.8 / +80.6 / +127.2 | nm |
+| ring radius, rings 0 / 1 / 2 | 12.035 / 12.082 / 12.129 | µm |
+| radius offset, rings 0 / 1 / 2 | +34.6 / +81.8 / +129.2 | nm |
 | `ring_q` | 263 | — |
 | FWHM | `λ_c / Q` ≈ 5.8935 | nm |
 | `mux_loss_db` | 0.60 | dB |
@@ -538,10 +538,20 @@ Ring 1, at the old setup radius 12.074020 µm, fitted 1549.1496 nm with Q = 261.
 1553.8359 nm with Q = 260.59 and -1164.1 pm detuning from 1555 nm. The ring 1 and
 ring 2 Q values are 0.6 % and 0.9 % below ring 0.
 
-The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
-on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
-80.6 nm above, and ring 2 (1555 nm) is 127.2 nm above. Each offset is the ring's fitted
-radius plus the radius correction that moves the fitted resonance onto the comb line.
+Fresh trials at the first config radii (12.033771, 12.080643 and 12.127223 µm) fitted
+1544.9153 nm (Q 251.43), 1549.8529 nm (Q 248.37) and 1554.7960 nm (Q 245.32). Their
+remaining detuning (-84.7, -147.1 and -204.0 pm) and the measured
+wavelength-versus-radius slopes (106.3, 106.2 and 105.8 nm/µm) give extra radius of
+0.797, 1.386 and 1.929 nm.
+
+A second ring 1 trial at 12.082028 µm fitted 1550.0224 nm with Q = 249.08, which is
++22.4 pm from 1550 nm. The same 106.2 nm/µm slope gives an extra -0.211 nm, so ring 1
+moves to 12.081818 µm. A verification trial at 12.081818 µm fitted 1549.9944 nm with
+Q = 248.92, which is -5.6 pm from 1550 nm and inside the 20 pm limit.
+
+The rings do not all share the nominal 12.0 µm radius. Each ring sits on its comb line:
+ring 0 (1545 nm) is 34.6 nm above nominal, ring 1 (1550 nm) is 81.8 nm above, and
+ring 2 (1555 nm) is 129.2 nm above (radii 12.034568, 12.081818 and 12.129153 µm).
 The through bus and the drop waveguide move with each ring, so every ring keeps the
 0.300 µm gap to both the shared through bus and its own drop waveguide. The ring centers
 and the drop-port y positions stay on the nominal 40 µm grid.

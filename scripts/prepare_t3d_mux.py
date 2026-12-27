@@ -34,16 +34,26 @@ CONFIG_PATH = ROOT / "configs" / "pta.yaml"
 OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 
 # Fit notes for the ring radius offsets in configs/pta.yaml (wide-band Meep
-# fits at 16 px/um: ring 0 1544.507 nm at 12.029932 um, Q 263.01; ring 1
-# 1549.150 nm at 12.074020 um, Q 261.41; ring 2 1553.836 nm at 12.118145 um,
-# Q 260.59). The radii themselves come from cfg.ring_radius_offsets_nm, so setup
-# and schematic use the same numbers.
+# fits at 16 px/um). The first trials gave ring 0 1544.507 nm at 12.029932 um
+# (Q 263.01), ring 1 1549.150 nm at 12.074020 um (Q 261.41), and ring 2
+# 1553.836 nm at 12.118145 um (Q 260.59). Fresh trials at the first config radii
+# measured the remaining detuning and the wavelength-versus-radius slope; the
+# offsets correct each radius onto its comb line. A second ring 1 trial at
+# 12.082028 um fitted 1550.022 nm (+22.4 pm); the same 106.2 nm/um slope moved
+# the offset by -0.211 nm. A verification trial at 12.081818 um fitted
+# 1549.994 nm (-5.6 pm, Q 248.92), within the 20 pm limit. The radii themselves
+# come from cfg.ring_radius_offsets_nm, so setup and schematic use the same
+# numbers.
 RING_RADIUS_CALIBRATION_META = {
     0: {
         "source": "Meep 16 px/um wide-band ring 0 fit",
         "trial": "artifacts/meep_mux/ring0_r16_band15_fit12",
         "fitted_wavelength_nm": 1544.507100782081,
         "fitted_q": 263.01,
+        "fresh_trial": "artifacts/meep_mux/ring0_r16_band15_fit12_config",
+        "fresh_fitted_wavelength_nm": 1544.9152678654316,
+        "fresh_fitted_q": 251.43,
+        "slope_nm_per_um": 106.3179494136745,
         "target_wavelength_nm": 1545.0,
         "mode_order": 81,
     },
@@ -52,6 +62,20 @@ RING_RADIUS_CALIBRATION_META = {
         "trial": "artifacts/meep_mux/ring1_r16_band15_fit12",
         "fitted_wavelength_nm": 1549.1496373281043,
         "fitted_q": 261.41,
+        "fresh_trial": "artifacts/meep_mux/ring1_r16_band15_fit12_config",
+        "fresh_fitted_wavelength_nm": 1549.8528843410027,
+        "fresh_fitted_q": 248.37,
+        "second_trial": "artifacts/meep_mux/ring1_r16_band15_fit12_corrected",
+        "second_fitted_wavelength_nm": 1550.022378955407,
+        "second_fitted_q": 249.08,
+        "second_radius_shift_nm": -0.21077027394474454,
+        "verification_trial": "artifacts/meep_mux/ring1_r16_band15_fit12_corrected2",
+        "verification_fitted_wavelength_nm": 1549.9944029575076,
+        "verification_fitted_q": 248.92,
+        "verification_detuning_pm": -5.597042492354376,
+        "verification_tolerance_pm": 20.0,
+        "verification_accepted": True,
+        "slope_nm_per_um": 106.17700014418399,
         "target_wavelength_nm": 1550.0,
         "mode_order": 81,
     },
@@ -60,6 +84,10 @@ RING_RADIUS_CALIBRATION_META = {
         "trial": "artifacts/meep_mux/ring2_r16_band15_fit12",
         "fitted_wavelength_nm": 1553.835923195882,
         "fitted_q": 260.59,
+        "fresh_trial": "artifacts/meep_mux/ring2_r16_band15_fit12_config",
+        "fresh_fitted_wavelength_nm": 1554.7959813934153,
+        "fresh_fitted_q": 245.32,
+        "slope_nm_per_um": 105.75111201277277,
         "target_wavelength_nm": 1555.0,
         "mode_order": 81,
     },

@@ -161,15 +161,19 @@ class AcceleratorConfig:
     lo_boost_db: float = 6.0
     ring_radius_um: float = 12.0
     ring_q: float = 263.0
-    #: Per-ring radius offsets from ``ring_radius_um``, one per comb line. Each value
-    #: comes from that ring's own wide-band Meep fit, with the radius corrected to put
-    #: the fitted resonance on the comb line: ring 0 1544.507 nm at 12.029932 um
-    #: (Q 263.01), ring 1 1549.150 nm at 12.074020 um (Q 261.41), ring 2 1553.836 nm
-    #: at 12.118145 um (Q 260.59).
+    #: Per-ring radius offsets from ``ring_radius_um``, one per comb line. Each
+    #: ring's wide-band Meep fit set its first radius; a fresh 16 px/um trial at
+    #: that radius measured the remaining detuning and the wavelength-versus-radius
+    #: slope. Rings 0/1/2: fresh fits 1544.915/1549.853/1554.796 nm at
+    #: 12.033771/12.080643/12.127223 um, slopes 106.3/106.2/105.8 nm/um, so the
+    #: offsets move each radius onto its comb line (12.034568/12.081818/12.129153 um).
+    #: A second ring 1 trial at 12.082028 um fitted 1550.022 nm (+22.4 pm); the
+    #: same 106.2 nm/um slope moved its offset by -0.211 nm. A verification trial
+    #: at 12.081818 um fitted 1549.994 nm (-5.6 pm, Q 248.92), within 20 pm.
     ring_radius_offsets_nm: tuple[float, ...] = (
-        33.77095686375853,
-        80.6428528855907,
-        127.22332805580017,
+        34.56792609647685,
+        81.81765254484789,
+        129.152561731944,
     )
 
     # System model

@@ -45,23 +45,34 @@ peak at 1538.309 nm and the `m = 80` peak at 1555.282 nm. That dispersion set
 the radii used in the Meep wide-band ring trials: 12.029932, 12.074020 and
 12.118145 um for rings 0, 1 and 2.
 
-Each ring trial fit its own resonance (`ring{0,1,2}_r16_band15_fit12`): ring 0
+Each first trial fit its own resonance (`ring{0,1,2}_r16_band15_fit12`): ring 0
 fitted 1544.507 nm at 12.029932 um with Q = 263.01; ring 1 fitted 1549.150 nm at
 12.074020 um with Q = 261.41; ring 2 fitted 1553.836 nm at 12.118145 um with
-Q = 260.59. The config offsets shift each fitted radius onto its comb line, so
-the current radii are 12.033771, 12.080643 and 12.127223 um. The offsets live in
+Q = 260.59. The first config offsets moved those radii onto the comb lines and
+gave 12.033771, 12.080643 and 12.127223 um. Fresh trials at those radii
+(`ring{0,1,2}_r16_band15_fit12_config`) fitted 1544.915 nm, 1549.853 nm and
+1554.796 nm, with detuning -84.7, -147.1 and -204.0 pm. Using the measured
+wavelength-versus-radius slopes of 106.3, 106.2 and 105.8 nm/um, the corrected
+radii are 12.034568, 12.082028 and 12.129153 um. A second ring 1 trial at
+12.082028 um (`ring1_r16_band15_fit12_corrected`) fitted 1550.022 nm with
+Q = 249.08, +22.4 pm from 1550 nm. The same 106.2 nm/um slope gives -0.211 nm,
+so ring 1 moves to 12.081818 um. A verification trial at 12.081818 um
+(`ring1_r16_band15_fit12_corrected2`) fitted 1549.994 nm with Q = 248.92, which
+is -5.6 pm from 1550 nm and inside the 20 pm limit. The offsets live in
 `configs/pta.yaml` (`ring_radius_offsets_nm`), and `ring_q` is 263.0 from the
 ring 0 fit. `scripts/prepare_t3d_mux.py` reads the config offsets and records
-each ring's fit in `RING_RADIUS_CALIBRATION_META`; the EM setup and the drawn
-mux in `src/pta/blocks.py` (`mux_ring_radii`) use the same offsets.
+the first, fresh, second and verification ring 1 trials and the slopes in
+`RING_RADIUS_CALIBRATION_META`; the
+EM setup and the drawn mux in `src/pta/blocks.py` (`mux_ring_radii`) use the
+same offsets.
 
 | Ring | Comb line | Radius (um) | Offset from 12.0 um |
 |---|---|---|---|
-| 0 | 1545 nm | 12.033771 | +33.8 nm |
-| 1 | 1550 nm | 12.080643 | +80.6 nm |
-| 2 | 1555 nm | 12.127223 | +127.2 nm |
+| 0 | 1545 nm | 12.034568 | +34.6 nm |
+| 1 | 1550 nm | 12.081818 | +81.8 nm |
+| 2 | 1555 nm | 12.129153 | +129.2 nm |
 
-Ring 1 is +46.9 nm from ring 0 and ring 2 is +93.5 nm from ring 0. Both buses
+Ring 1 is +47.2 nm from ring 0 and ring 2 is +94.6 nm from ring 0. Both buses
 move with each ring's radius, so the 0.3 um coupling gap stays exact. The drawn
 mux in `src/pta/blocks.py` applies these offsets through `mux_ring_radii`, and
 the EM setup reads the same `ring_radius_offsets_nm` values. The drop-port y
