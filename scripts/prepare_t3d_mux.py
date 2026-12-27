@@ -33,9 +33,11 @@ from pta.config import load_config  # noqa: E402
 CONFIG_PATH = ROOT / "configs" / "pta.yaml"
 OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 
-# Fit notes for the ring radius offsets in configs/pta.yaml (ring 0 wide-band
-# Meep fit: 1544.507 nm at 12.029932 um, Q 263.01). The radii themselves come
-# from cfg.ring_radius_offsets_nm, so setup and schematic use the same numbers.
+# Fit notes for the ring radius offsets in configs/pta.yaml (wide-band Meep
+# fits at 16 px/um: ring 0 1544.507 nm at 12.029932 um, Q 263.01; ring 1
+# 1549.150 nm at 12.074020 um, Q 261.41; ring 2 1553.836 nm at 12.118145 um,
+# Q 260.59). The radii themselves come from cfg.ring_radius_offsets_nm, so setup
+# and schematic use the same numbers.
 RING_RADIUS_CALIBRATION_META = {
     0: {
         "source": "Meep 16 px/um wide-band ring 0 fit",
@@ -46,18 +48,18 @@ RING_RADIUS_CALIBRATION_META = {
         "mode_order": 81,
     },
     1: {
-        "source": "Meep 16 px/um wide-band ring 0 fit",
-        "trial": "artifacts/meep_mux/ring0_r16_band15_fit12",
-        "fitted_wavelength_nm": 1544.507100782081,
-        "fitted_q": 263.01,
+        "source": "Meep 16 px/um wide-band ring 1 fit",
+        "trial": "artifacts/meep_mux/ring1_r16_band15_fit12",
+        "fitted_wavelength_nm": 1549.1496373281043,
+        "fitted_q": 261.41,
         "target_wavelength_nm": 1550.0,
         "mode_order": 81,
     },
     2: {
-        "source": "Meep 16 px/um wide-band ring 0 fit",
-        "trial": "artifacts/meep_mux/ring0_r16_band15_fit12",
-        "fitted_wavelength_nm": 1544.507100782081,
-        "fitted_q": 263.01,
+        "source": "Meep 16 px/um wide-band ring 2 fit",
+        "trial": "artifacts/meep_mux/ring2_r16_band15_fit12",
+        "fitted_wavelength_nm": 1553.835923195882,
+        "fitted_q": 260.59,
         "target_wavelength_nm": 1555.0,
         "mode_order": 81,
     },

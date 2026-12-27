@@ -515,8 +515,8 @@ change: it moves every chip phase and therefore the recorded MVM error.
 | Parameter | Value | Unit |
 |---|---|---|
 | `ring_radius_um` | 12.0 | µm |
-| ring radius, rings 0 / 1 / 2 | 12.034 / 12.081 / 12.122 | µm |
-| radius offset, rings 0 / 1 / 2 | +33.8 / +80.6 / +122.0 | nm |
+| ring radius, rings 0 / 1 / 2 | 12.034 / 12.081 / 12.127 | µm |
+| radius offset, rings 0 / 1 / 2 | +33.8 / +80.6 / +127.2 | nm |
 | `ring_q` | 263 | — |
 | FWHM | `λ_c / Q` ≈ 5.8935 | nm |
 | `mux_loss_db` | 0.60 | dB |
@@ -531,25 +531,20 @@ limited by the mesh resolution at r16, not a final physical Q. Higher-resolution
 need about 64 GB of RAM, more than the 30 GiB server has, so 263 is a conservative
 model value for now.
 
-Two wide-band ring fits at r16 support that value. Ring 0, at the old setup radius
+Three wide-band ring fits at r16 support that value. Ring 0, at the old setup radius
 12.029932 µm, fitted 1544.5071 nm with Q = 263.01 and -492.9 pm detuning from 1545 nm.
 Ring 1, at the old setup radius 12.074020 µm, fitted 1549.1496 nm with Q = 261.41 and
--850.4 pm detuning from 1550 nm. The ring 1 Q agrees with the ring 0 Q (about 0.6 % apart).
-
-
-The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
-on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
-80.6 nm above, and ring 2 (1555 nm) is 122.0 nm above. The through bus and the drop
-waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the shared
-through bus and its own drop waveguide. The ring centers and the drop-port y positions
-stay on the nominal 40 µm grid.
+-850.4 pm detuning from 1550 nm. Ring 2, at the old setup radius 12.118145 µm, fitted
+1553.8359 nm with Q = 260.59 and -1164.1 pm detuning from 1555 nm. The ring 1 and
+ring 2 Q values are 0.6 % and 0.9 % below ring 0.
 
 The rings do not all share the nominal 12.0 µm radius. Each ring is offset so it sits
 on its comb line: ring 0 (1545 nm) is 33.8 nm above nominal, ring 1 (1550 nm) is
-80.6 nm above, and ring 2 (1555 nm) is 122.0 nm above. The through bus and the drop
-waveguide move with each ring, so every ring keeps the 0.300 µm gap to both the shared
-through bus and its own drop waveguide. The ring centers and the drop-port y positions
-stay on the nominal 40 µm grid.
+80.6 nm above, and ring 2 (1555 nm) is 127.2 nm above. Each offset is the ring's fitted
+radius plus the radius correction that moves the fitted resonance onto the comb line.
+The through bus and the drop waveguide move with each ring, so every ring keeps the
+0.300 µm gap to both the shared through bus and its own drop waveguide. The ring centers
+and the drop-port y positions stay on the nominal 40 µm grid.
 
 With an imported `mux_smatrix.npz`, the model uses only the drawn block's port subset:
 `CH_IN_k -> BUS_OUT` at each comb line and its reciprocal transpose. Reflections, channel

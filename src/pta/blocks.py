@@ -116,8 +116,8 @@ def _mux_mode_neff(wavelength_um: float) -> float:
 def mux_ring_radii(cfg: AcceleratorConfig) -> list[float]:
     """Centreline radius of each mux ring, one per comb line.
 
-    The config carries an explicit offset per ring, measured from the ring 0
-    wide-band Meep fit: +33.8, +77.9 and +122.0 nm from ``ring_radius_um`` at the
+    The config carries an explicit offset per ring, taken from each ring's own
+    wide-band Meep fit: +33.8, +80.6 and +127.2 nm from ``ring_radius_um`` at the
     golden comb.  When the offsets do not match the comb-line count, the older
     mode-index estimate is used.  The through and drop buses move with each ring,
     so the 0.3 um gap to both buses is kept.

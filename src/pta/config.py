@@ -161,13 +161,15 @@ class AcceleratorConfig:
     lo_boost_db: float = 6.0
     ring_radius_um: float = 12.0
     ring_q: float = 263.0
-    #: Per-ring radius offsets from ``ring_radius_um``, one per comb line. The values
-    #: come from the ring 0 wide-band Meep fit (1544.507 nm at 12.029932 um, Q 263.01):
-    #: the same relative radius correction is applied to all three calibrated rings.
+    #: Per-ring radius offsets from ``ring_radius_um``, one per comb line. Each value
+    #: comes from that ring's own wide-band Meep fit, with the radius corrected to put
+    #: the fitted resonance on the comb line: ring 0 1544.507 nm at 12.029932 um
+    #: (Q 263.01), ring 1 1549.150 nm at 12.074020 um (Q 261.41), ring 2 1553.836 nm
+    #: at 12.118145 um (Q 260.59).
     ring_radius_offsets_nm: tuple[float, ...] = (
         33.77095686375853,
         80.6428528855907,
-        122.01212780555082,
+        127.22332805580017,
     )
 
     # System model

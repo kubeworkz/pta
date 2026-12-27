@@ -38,7 +38,7 @@ def test_freeform_core_and_mux_ports_with_boundary_filter(chip_gds):
     assert module.main([str(chip_gds), "--leaves-only", "--ports-json"]) == 0
     all_ports = json.loads(out.read_text(encoding="utf-8"))["cells"]
     assert len(all_ports["FREEFORM_CORE"]["ports"]) == 16
-    assert len(all_ports["WDM_MUX_L0"]["ports"]) == 474
+    assert len(all_ports["WDM_MUX_L0"]["ports"]) == 476
 
     assert (
         module.main([str(chip_gds), "--leaves-only", "--boundary", "xy", "--ports-json"])

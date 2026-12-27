@@ -11,7 +11,7 @@ It is a local setup and cost estimate only. Nothing is uploaded or submitted.
 - Solver: Tidy3D 3D FDTD, `min_steps_per_wvl = 25` at 1.55 um.
 - Source geometry: the mux in `src/pta/blocks.py` (`wdm_mux`).
   - SiN strip, width 0.8 um, thickness 0.3 um, buried in SiO2.
-  - Ring radius 12.0 um (centreline), width 0.8 um.
+  - Ring radius 12.0 um nominal (centreline) plus a per-ring offset, width 0.8 um.
   - Coupling gap 0.3 um (`drc_min_gap + 0.05`).
   - Upper through bus and lower drop bus, centred 13.1 um either side of the
     ring centre.
@@ -41,25 +41,32 @@ integer that keeps the radii closest to the drawn 12.0 um: `m = 81`.
 
 All three rings use measured dispersion from the Meep 16 px/um wide-band ring 0
 trial in `artifacts/meep_mux/full_r16_band30`. That trial measured the `m = 81`
-peak at 1538.309 nm and the `m = 80` peak at 1555.282 nm. The calibrated radii
-apply that dispersion at fixed `m = 81` and add +58.94 nm, +58.84 nm, and
-+58.77 nm to the base mode-solve radii for rings 0, 1, and 2. The calibration is
-stored as `RING_RADIUS_CALIBRATION_UM` and `RING_RADIUS_CALIBRATION_META` in
-`scripts/prepare_t3d_mux.py`, so setup generation keeps it and records the source
-in each ring entry.
+peak at 1538.309 nm and the `m = 80` peak at 1555.282 nm. That dispersion set
+the radii used in the Meep wide-band ring trials: 12.029932, 12.074020 and
+12.118145 um for rings 0, 1 and 2.
+
+Each ring trial fit its own resonance (`ring{0,1,2}_r16_band15_fit12`): ring 0
+fitted 1544.507 nm at 12.029932 um with Q = 263.01; ring 1 fitted 1549.150 nm at
+12.074020 um with Q = 261.41; ring 2 fitted 1553.836 nm at 12.118145 um with
+Q = 260.59. The config offsets shift each fitted radius onto its comb line, so
+the current radii are 12.033771, 12.080643 and 12.127223 um. The offsets live in
+`configs/pta.yaml` (`ring_radius_offsets_nm`), and `ring_q` is 263.0 from the
+ring 0 fit. `scripts/prepare_t3d_mux.py` reads the config offsets and records
+each ring's fit in `RING_RADIUS_CALIBRATION_META`; the EM setup and the drawn
+mux in `src/pta/blocks.py` (`mux_ring_radii`) use the same offsets.
 
 | Ring | Comb line | Radius (um) | Offset from 12.0 um |
 |---|---|---|---|
-| 0 | 1545 nm | 12.029932 | +29.9 nm |
-| 1 | 1550 nm | 12.074020 | +74.0 nm |
-| 2 | 1555 nm | 12.118145 | +118.1 nm |
+| 0 | 1545 nm | 12.033771 | +33.8 nm |
+| 1 | 1550 nm | 12.080643 | +80.6 nm |
+| 2 | 1555 nm | 12.127223 | +127.2 nm |
 
-Ring 1 is +44.1 nm from ring 0 and ring 2 is +88.2 nm from ring 0. Both buses
+Ring 1 is +46.9 nm from ring 0 and ring 2 is +93.5 nm from ring 0. Both buses
 move with each ring's radius, so the 0.3 um coupling gap stays exact. The drawn
-mux in `src/pta/blocks.py` applies the original mode-solve offsets through
-`mux_ring_radii`; the calibrated radii are currently only in the EM setup
-source. The drop-port y positions stay on their 40 um pitch and the s-bend
-absorbs the small per-ring drop-plane shift.
+mux in `src/pta/blocks.py` applies these offsets through `mux_ring_radii`, and
+the EM setup reads the same `ring_radius_offsets_nm` values. The drop-port y
+positions stay on their 40 um pitch and the s-bend absorbs the small per-ring
+drop-plane shift.
 
 The radius offset is the coarse placement. After the FDTD run, fit each ring's
 resonance. A residual inside the heater reach (0.73 nm at the design heater,
@@ -90,12 +97,12 @@ The monitors sample 10 pm steps in +/-1.0 nm bands around each comb line
 
 ## Run time and cost
 
-- `ring_q = 20 000` gives a photon lifetime `tau = Q / (2 pi f0) = 16.46 ps`.
-- `run_time = 10 tau = 164.6 ps`. Tidy3D warns of 2.82e6 time steps; that is
-  expected for this Q. Early shutoff can lower the bill.
+- `ring_q = 263` gives a photon lifetime `tau = Q / (2 pi f0) = 0.216 ps`.
+- `run_time = 10 tau = 2.16 ps`, or about 37,000 time steps at ring 0. Early
+  shutoff can lower the bill.
 - Grid cells: about 142 million per task.
 - Cost estimate, scaled from the 31-lane core verification task by grid cells
-  and run time: about **142.3 credits per task**, **854.8 credits for all six**.
+  and run time: about **1.88 credits per task**, **11.26 credits for all six**.
   This is a maximum charge; no API quote was requested.
 
 ## Extraction and acceptance checks
@@ -121,8 +128,8 @@ For each ring k and its comb line:
    the ring divided by the dropped power at that line, in dB.
 3. **Resonance**: find the local maximum of the drop response near the comb
    line and fit a Lorentzian to get the centre and Q. Require
-   `|lambda_res - lambda_line| <= 0.020 nm` (a quarter linewidth), and report
-   the fitted Q against `ring_q = 20 000`.
+   `|lambda_res - lambda_line| <= 0.020 nm` (20 pm), and report the fitted Q
+   against `ring_q = 263`.
 
 The same extraction from both launch ports checks the mirror-path balance: the
 drop-launch and bus-launch `other_right` columns must agree within the numerical
