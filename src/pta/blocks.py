@@ -118,11 +118,11 @@ def mux_ring_radii(cfg: AcceleratorConfig) -> list[float]:
 
     The config carries an explicit offset per ring from each ring's wide-band
     Meep fits and fresh slope trial: +34.6, +81.8 and +129.2 nm from
-    ``ring_radius_um`` at the golden comb. Ring 1 also includes its second fit
-    and passing verification trial (-5.6 pm at 12.081818 um). When the offsets
-    do not match the comb-line count, the older mode-index estimate is used.
-    The through and drop buses move with each ring, so the 0.3 um gap to both
-    buses is kept.
+    ``ring_radius_um`` at the golden comb. Verification trials at the final radii
+    keep all three rings within 20 pm (ring 0 +15.3 pm, ring 1 -5.6 pm, ring 2
+    +0.3 pm), and ring 1 also includes its second fit. When the offsets do not
+    match the comb-line count, the older mode-index estimate is used. The through
+    and drop buses move with each ring, so the 0.3 um gap to both buses is kept.
     """
     wavelengths = [float(value) for value in cfg.wavelengths_um]
     if not wavelengths:

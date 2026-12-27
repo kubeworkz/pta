@@ -547,7 +547,11 @@ wavelength-versus-radius slopes (106.3, 106.2 and 105.8 nm/µm) give extra radiu
 A second ring 1 trial at 12.082028 µm fitted 1550.0224 nm with Q = 249.08, which is
 +22.4 pm from 1550 nm. The same 106.2 nm/µm slope gives an extra -0.211 nm, so ring 1
 moves to 12.081818 µm. A verification trial at 12.081818 µm fitted 1549.9944 nm with
-Q = 248.92, which is -5.6 pm from 1550 nm and inside the 20 pm limit.
+Q = 248.92, which is -5.6 pm from 1550 nm and inside the 20 pm limit. Verification
+trials at the final ring 0 and ring 2 radii also pass: ring 0 at 12.034568 µm fitted
+1545.0153 nm with Q = 251.84 (+15.3 pm from 1545 nm), and ring 2 at 12.129153 µm
+fitted 1555.0003 nm with Q = 245.98 (+0.3 pm from 1555 nm). All three final radii
+land within the 20 pm limit.
 
 The rings do not all share the nominal 12.0 µm radius. Each ring sits on its comb line:
 ring 0 (1545 nm) is 34.6 nm above nominal, ring 1 (1550 nm) is 81.8 nm above, and

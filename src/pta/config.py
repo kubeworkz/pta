@@ -169,7 +169,9 @@ class AcceleratorConfig:
     #: offsets move each radius onto its comb line (12.034568/12.081818/12.129153 um).
     #: A second ring 1 trial at 12.082028 um fitted 1550.022 nm (+22.4 pm); the
     #: same 106.2 nm/um slope moved its offset by -0.211 nm. A verification trial
-    #: at 12.081818 um fitted 1549.994 nm (-5.6 pm, Q 248.92), within 20 pm.
+    #: at 12.081818 um fitted 1549.994 nm (-5.6 pm, Q 248.92). Verification trials
+    #: at the final radii also fitted 1545.015 nm (+15.3 pm, Q 251.84) for ring 0
+    #: and 1555.000 nm (+0.3 pm, Q 245.98) for ring 2, all within 20 pm.
     ring_radius_offsets_nm: tuple[float, ...] = (
         34.56792609647685,
         81.81765254484789,

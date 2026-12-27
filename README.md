@@ -316,9 +316,10 @@ a paragraph.
 The WDM mux setup is an estimate, not a result. The plan uses six Tidy3D tasks: one per ring and
 launch port. To place each ring on its comb line (1545, 1550 and 1555 nm), the plan shifts the
 radius offsets to +34.6, +81.8 and +129.2 nm from 12.0 µm (radii 12.035, 12.082 and 12.129 µm),
-using `ring_q` = 263 from the ring 0 wide-band fit. The final ring 1 radius (12.081818 µm)
-passed a 16 px/µm verification trial at 1549.994 nm, -5.6 pm from the 1550 nm line
-(Q 248.92, within 20 pm). The cost estimate is 11.26 credits for all six
+using `ring_q` = 263 from the ring 0 wide-band fit. Verification trials at the final radii
+fitted 1545.015 nm (+15.3 pm, Q 251.84) for ring 0, 1549.994 nm (-5.6 pm, Q 248.92)
+for ring 1, and 1555.000 nm (+0.3 pm, Q 245.98) for ring 2; all three are within
+20 pm of their comb lines. The cost estimate is 11.26 credits for all six
 tasks. No mux task has been submitted. See [`docs/mux-em-solve-plan.md`](docs/mux-em-solve-plan.md)
 for the plan and acceptance checks.
 

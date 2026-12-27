@@ -40,10 +40,11 @@ OUT_DIR = ROOT / "artifacts" / "tidy3d_mux"
 # measured the remaining detuning and the wavelength-versus-radius slope; the
 # offsets correct each radius onto its comb line. A second ring 1 trial at
 # 12.082028 um fitted 1550.022 nm (+22.4 pm); the same 106.2 nm/um slope moved
-# the offset by -0.211 nm. A verification trial at 12.081818 um fitted
-# 1549.994 nm (-5.6 pm, Q 248.92), within the 20 pm limit. The radii themselves
-# come from cfg.ring_radius_offsets_nm, so setup and schematic use the same
-# numbers.
+# the offset by -0.211 nm. Verification trials at the final radii fitted
+# 1545.015 nm (+15.3 pm, Q 251.84) for ring 0, 1549.994 nm (-5.6 pm, Q 248.92)
+# for ring 1, and 1555.000 nm (+0.3 pm, Q 245.98) for ring 2, all within 20 pm.
+# The radii themselves come from cfg.ring_radius_offsets_nm, so setup and
+# schematic use the same numbers.
 RING_RADIUS_CALIBRATION_META = {
     0: {
         "source": "Meep 16 px/um wide-band ring 0 fit",
@@ -53,6 +54,12 @@ RING_RADIUS_CALIBRATION_META = {
         "fresh_trial": "artifacts/meep_mux/ring0_r16_band15_fit12_config",
         "fresh_fitted_wavelength_nm": 1544.9152678654316,
         "fresh_fitted_q": 251.43,
+        "verification_trial": "artifacts/meep_mux/ring0_r16_band15_fit12_corrected",
+        "verification_fitted_wavelength_nm": 1545.015270998682,
+        "verification_fitted_q": 251.84,
+        "verification_detuning_pm": 15.270998681899073,
+        "verification_tolerance_pm": 20.0,
+        "verification_accepted": True,
         "slope_nm_per_um": 106.3179494136745,
         "target_wavelength_nm": 1545.0,
         "mode_order": 81,
@@ -87,6 +94,12 @@ RING_RADIUS_CALIBRATION_META = {
         "fresh_trial": "artifacts/meep_mux/ring2_r16_band15_fit12_config",
         "fresh_fitted_wavelength_nm": 1554.7959813934153,
         "fresh_fitted_q": 245.32,
+        "verification_trial": "artifacts/meep_mux/ring2_r16_band15_fit12_corrected",
+        "verification_fitted_wavelength_nm": 1555.000314132448,
+        "verification_fitted_q": 245.98,
+        "verification_detuning_pm": 0.3141324480111507,
+        "verification_tolerance_pm": 20.0,
+        "verification_accepted": True,
         "slope_nm_per_um": 105.75111201277277,
         "target_wavelength_nm": 1555.0,
         "mode_order": 81,

@@ -58,10 +58,14 @@ radii are 12.034568, 12.082028 and 12.129153 um. A second ring 1 trial at
 Q = 249.08, +22.4 pm from 1550 nm. The same 106.2 nm/um slope gives -0.211 nm,
 so ring 1 moves to 12.081818 um. A verification trial at 12.081818 um
 (`ring1_r16_band15_fit12_corrected2`) fitted 1549.994 nm with Q = 248.92, which
-is -5.6 pm from 1550 nm and inside the 20 pm limit. The offsets live in
+is -5.6 pm from 1550 nm and inside the 20 pm limit. Verification trials at the
+final ring 0 and ring 2 radii (`ring0_r16_band15_fit12_corrected`,
+`ring2_r16_band15_fit12_corrected`) fitted 1545.015 nm with Q = 251.84 (+15.3 pm
+from 1545 nm) and 1555.000 nm with Q = 245.98 (+0.3 pm from 1555 nm). All three
+final radii land within the 20 pm limit. The offsets live in
 `configs/pta.yaml` (`ring_radius_offsets_nm`), and `ring_q` is 263.0 from the
 ring 0 fit. `scripts/prepare_t3d_mux.py` reads the config offsets and records
-the first, fresh, second and verification ring 1 trials and the slopes in
+the first, fresh, second and verification trials and the slopes in
 `RING_RADIUS_CALIBRATION_META`; the
 EM setup and the drawn mux in `src/pta/blocks.py` (`mux_ring_radii`) use the
 same offsets.

@@ -80,13 +80,15 @@ ring_radius_um: 12.0        # microring radius (FSR 14.6 nm by lambda^2/(n_g*2*p
 # remaining detuning and the wavelength-versus-radius slope. The offset adds
 # the radius needed to move the resonance to the comb line.
 # Ring 0: fit 1544.507 nm at 12.029932 um; fresh 1544.915 nm at 12.033771 um,
-#   slope 106.3 nm/um, -84.7 pm, radius now 12.034568 um.
+#   slope 106.3 nm/um, -84.7 pm; verification at 12.034568 um fitted 1545.015 nm
+#   (+15.3 pm, Q 251.84, within 20 pm); radius now 12.034568 um.
 # Ring 1: fit 1549.150 nm at 12.074020 um; fresh 1549.853 nm at 12.080643 um,
 #   slope 106.2 nm/um, -147.1 pm; first corrected radius 12.082028 um fitted
 #   1550.022 nm (+22.4 pm), so -0.211 nm more; verification at 12.081818 um
 #   fitted 1549.994 nm (-5.6 pm, Q 248.92, within 20 pm); radius now 12.081818 um.
 # Ring 2: fit 1553.836 nm at 12.118145 um; fresh 1554.796 nm at 12.127223 um,
-#   slope 105.8 nm/um, -204.0 pm, radius now 12.129153 um.
+#   slope 105.8 nm/um, -204.0 pm; verification at 12.129153 um fitted 1555.000 nm
+#   (+0.3 pm, Q 245.98, within 20 pm); radius now 12.129153 um.
 ring_radius_offsets_nm: [34.56792609647685, 81.81765254484789, 129.152561731944]
 # Loaded Q from the r16 (16 px/um) ring 0 wide-band Meep fit (was 20000). The
 # fitted Q is likely limited by the mesh resolution at r16; treat 263 as a
