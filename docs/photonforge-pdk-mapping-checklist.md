@@ -118,7 +118,43 @@ Open deck questions to resolve with the foundry:
 - [ ] Are minimum width/gap, bend radius, enclosure, notch and curvature rules different at
       the design cells than in the current local checks?
 
-## 5. Replacement and sign-off sequence
+## 5. Validate a filled mapping
+
+Copy `configs/foundry_pdk_mapping.template.yaml`, fill every required foundry field, and run
+the validator from the repository root:
+
+```bash
+pta foundry-mapping path/to/filled_mapping.yaml
+pta foundry-mapping path/to/filled_mapping.yaml \
+  --map configs/layer_map.yaml \
+  --deck configs/electrical_deck.yaml
+```
+
+`--map` and `--deck` select other local layer-map or electrical-deck files. Without them,
+the validator uses the repository defaults. The common `--config` option selects another
+local PTA configuration for the optical-rule checks. The command exits 0 when the mapping
+is valid, or exits 1 and lists every issue in one run.
+
+If the `pta` command is not installed, run the same arguments as
+`python -m pta.cli foundry-mapping ...` from the repository root.
+
+## 6. Community and open PDK comparison
+
+These public PDKs show how to package a PhotonForge technology and cell library. None
+can fill our foundry mapping or replace the foundry DRC/LVS deck.
+
+| PDK | What it provides | Why it cannot fill our mapping | Reusable for a custom TFLN-on-SiN technology |
+|---|---|---|---|
+| SiEPIC (`siepic-forge`, `siepic-sin-forge`) | Open Si and SiN PDKs: `ebeam()` technology, layer stack, port specs and `component()` cell library with models | Si 220 nm SOI and SiN processes, not our hybrid stack; layer numbers collide with different meanings (`1/0` Si vs our SiN core, `2/0` Si slab vs our TFLN slab, `12/0` routing metal vs our RF metal); no DRC deck in the package | PDK package layout, port and component examples, and model wiring for a custom technology |
+| Luxtelligence (`luxtelligence-lnoi400-forge`, `luxtelligence-ltoi300-forge`) | Standalone x-cut TFLN (400 nm film, 200 nm slab) and lithium tantalate PDKs: EO phase shifters, MZMs, MMIs, couplers, resonators, CPW pads and heaters with Tidy3D/Circuit models | Other material stacks with no SiN core; layer numbers collide (`2/0` LN ridge vs our TFLN slab; `22/0` LTOI M2 vs our photodiode); design rules and KLayout DRC runsets need access from Luxtelligence | TFLN slab/ridge extrusion patterns, EO/MZM cell structure, CPW and edge-coupler utilities, and model setup |
+| Cornerstone (`cornerstone-forge`) | Open SOI220P passive 220 nm silicon PDK with heaters, fixed GDS cells and ports; source install; SiN300 listed as coming soon | Silicon process with no TFLN or available SiN platform; its own KLayout DRC rules apply only to Cornerstone; not yet on PyPI | Open PDK packaging structure, technology and component wiring, and KLayout DRC deck organization; watch SiN300 for a future standard SiN process |
+
+Use these packages as design references for a custom TFLN-on-SiN PhotonForge technology:
+extrusion specs, port specs, p-cell APIs, models and DRC deck layout. Do not copy their
+layer numbers or rule values into the foundry mapping. Our mapping fields stay `TBD`
+until the actual foundry PDK, DRM and DRC/LVS deck arrive.
+
+## 7. Replacement and sign-off sequence
 
 Do this after the mapping table is complete; do not touch the current layout first.
 
