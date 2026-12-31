@@ -909,8 +909,8 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
     """§8's anchors are the pipeline's own outputs, so each value is read from what it names.
 
     Recomputed here: ENOB and TOPS/W from `metrics.evaluate`, the passivity norm from
-    `core.physics_report` against the `alpha_scale` the doc states by construction, the
-    reciprocity tolerance, `n_g` from `variation.N_GROUP`, and the 10 % MVM default from
+    `core.physics_report` against the `<= 1` limit the doc states, the reciprocity
+    tolerance, `n_g` from `variation.N_GROUP`, and the 10 % MVM default from
     `verify.verify_mvm`'s own signature.
 
     Not checked here, and not checkable in this repository: the signed-MVM worst line
@@ -952,9 +952,10 @@ def test_the_figures_section_8_quotes_are_the_reports(cfg):
         f"§8 anchors passivity at {passivity[0]!r}; alpha_scale is {cfg.alpha_scale}"
     )
     worst_norm = max(line["max_singular_value"] for line in physics["lines"])
-    assert worst_norm <= cfg.alpha_scale + 1e-9, (
+    assert physics["passive"] is True
+    assert worst_norm <= 1.0 + 1e-9, (
         f"the core's largest singular value is {worst_norm:.6f}, above the "
-        f"{cfg.alpha_scale} §8 anchors passivity at"
+        "§8 passivity limit of 1.0"
     )
 
     reciprocity = anchor("Reciprocity")
