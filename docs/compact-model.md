@@ -427,9 +427,11 @@ exp(j(φ_ref[k] + δ))`, so the realized kernel is the target *shape* times a pe
 the scalar is calibrated away, the shape is the specification.
 
 **Core block structure.** `S = [[0, T], [Tᵀ, 0]]` with `T[o,i] = transmission IN_i → OUT_o`.
-Passivity `‖S‖₂ = ‖T‖₂ = alpha_scale·‖W‖₂ = 0.45 ≤ 1` holds at every line by construction;
-clipping a replacement model's S-matrix after the fact is a contract violation, it must be
-passive as built.
+The modeled loss multiplies `T` by `10^(−core_loss_db/20)` and the per-entry phase error
+`δ` perturbs it, so the analytic surrogate's largest singular value sits slightly above
+`alpha_scale` (about 0.451 for the default ±0.06 rad phase error, not 0.45); passivity is
+the `‖S‖₂ ≤ 1` limit at every line, not equality to `alpha_scale`. Clipping a replacement
+model's S-matrix after the fact is a contract violation, it must be passive as built.
 
 **Hybrid.** `PD_POS = (SIG + LO)/√2`, `PD_NEG = (SIG − LO)/√2`, both scaled by
 `10^(−hybrid_excess_db/20)`. Balanced detection then gives
@@ -600,7 +602,7 @@ Ideal 2×2: no imbalance, no wavelength dependence, no fabrication phase error. 
 | `alpha_scale` | 0.45 | — |
 | `core_loss_db` | 0.35 | dB |
 | analytic phase error | ±0.06 (uniform) | rad |
-| reciprocity / passivity | `S = Sᵀ`, `‖S‖₂ = 0.45` | — |
+| reciprocity / passivity | `S = Sᵀ`, `‖S‖₂ ≤ 1` (about 0.451 analytic) | — |
 
 Ports: `IN_0..IN_3` at `x = −(9 + 1.5) = −10.5`, `OUT_0..OUT_3` at `+10.5`, `y = (i − 1.5)·4.0`
 = `−6, −2, +2, +6`. Evaluation point: none, the core is passive.
@@ -808,7 +810,7 @@ order of strictness:
 | Anchor | Value | Tolerance | Where |
 |---|---|---|---|
 | Reciprocity `\|S − Sᵀ\|` | 0 | `< 1e-9` | `core.physics_report` |
-| Passivity `‖S‖₂` | 0.45 | `≤ 1` | `core.physics_report` |
+| Passivity `‖S‖₂` | 0.45 nominal (about 0.451 analytic) | `≤ 1` | `core.physics_report` |
 | Port names and order | §2 table | exact set, exact order | `chip_smatrix.npz → ports` |
 | Signed MVM, worst line | 0.51 % (0.06 / 0.10 / 0.51) | `< 2 %` (gate), 10 % default | `verification.json` |
 | ENOB | 7.68 bits | `> 4` | `metrics.json` |
