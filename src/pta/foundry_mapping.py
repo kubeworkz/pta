@@ -389,6 +389,7 @@ def _validate_lvs(
 def validate_foundry_mapping(
     path: str | Path,
     *,
+    cfg: AcceleratorConfig | None = None,
     config_path: str | Path | None = None,
     layer_map_path: str | Path | None = None,
     deck_path: str | Path | None = None,
@@ -397,11 +398,14 @@ def validate_foundry_mapping(
 
     Raises :class:`FoundryMappingError` with every missing or mismatched field. The local
     cards can be overridden in tests; by default they are ``configs/pta.yaml``,
-    ``configs/layer_map.yaml`` and ``configs/electrical_deck.yaml``.
+    ``configs/layer_map.yaml`` and ``configs/electrical_deck.yaml``. Pass ``cfg`` when the
+    caller already loaded the configuration, so CLI overrides are respected.
     """
     payload = _load_mapping(path)
     try:
-        cfg = load_config(CONFIG_PATH if config_path is None else config_path)
+        resolved_cfg = cfg if cfg is not None else load_config(
+            CONFIG_PATH if config_path is None else config_path
+        )
         layer_map = load_map(layer_map_path)
         deck = load_deck(deck_path)
     except (OSError, ValueError) as exc:
@@ -410,7 +414,7 @@ def validate_foundry_mapping(
     issues: list[str] = []
     _validate_layers(payload, layer_map, issues)
     _validate_reserved(payload, layer_map, issues)
-    _validate_optical(payload, cfg, issues)
+    _validate_optical(payload, resolved_cfg, issues)
     _validate_electrical(payload, deck, issues)
     _validate_lvs(payload, deck, issues)
 

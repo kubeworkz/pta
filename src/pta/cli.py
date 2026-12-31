@@ -364,6 +364,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="layout manifest with the declared nets (default: layout_manifest.json)",
     )
+    foundry_parser = subparsers.add_parser(
+        "foundry-mapping",
+        help="validate a filled foundry PDK mapping template against the local cards",
+        parents=[common],
+    )
+    foundry_parser.add_argument("path", help="filled foundry PDK mapping YAML file")
+    foundry_parser.add_argument(
+        "--map",
+        default=None,
+        help="local layer map (default: configs/layer_map.yaml at the repository root)",
+    )
+    foundry_parser.add_argument(
+        "--deck",
+        default=None,
+        help="local electrical deck (default: configs/electrical_deck.yaml at the repository root)",
+    )
     submission_parser = subparsers.add_parser(
         "submission",
         help="write the layer map and the device list a fab asks for, and check them",
@@ -1032,6 +1048,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         for defect in result.lvs["defects"][:20]:
             print(f"    lvs {defect['kind']:<16} {deck_module.describe(defect)}")
+        return 0
+
+    if args.command == "foundry-mapping":
+        from . import foundry_mapping as foundry_module
+
+        try:
+            report = foundry_module.validate_foundry_mapping(
+                args.path,
+                cfg=cfg,
+                layer_map_path=args.map,
+                deck_path=args.deck,
+            )
+        except foundry_module.FoundryMappingError as exc:
+            print(
+                f"pta: error: foundry PDK mapping failed validation "
+                f"({len(exc.issues)} issue(s)):",
+                file=sys.stderr,
+            )
+            for issue in exc.issues:
+                print(f"  - {issue}", file=sys.stderr)
+            return 1
+        print(f"  {report['file']}")
+        print(
+            f"  PASS foundry mapping: {report['layers_checked']} layer(s), "
+            f"{report['reserved_checked']} reserved layer(s), "
+            f"{report['optical_rules_checked']} optical rule(s), "
+            f"{report['electrical_rules_checked']} electrical rule(s), LVS checked"
+        )
         return 0
 
     if args.command == "frame":

@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from pta import foundry_mapping
+from pta.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "configs" / "foundry_pdk_mapping.template.yaml"
@@ -153,3 +154,26 @@ def test_empty_drc_and_lvs_foundry_fields_fail(tmp_path):
     assert "lvs.foundry_via_contact_layers" in issues
     assert "lvs.foundry_rule_id" in issues
     assert "lvs.verified" in issues
+
+
+def test_cli_prints_pass_for_filled_mapping(tmp_path, capsys):
+    path = _write(tmp_path / "filled.yaml", _filled())
+    assert main(["foundry-mapping", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "PASS foundry mapping" in output
+    assert "8 layer(s)" in output
+    assert "4 electrical rule(s)" in output
+
+
+def test_cli_prints_all_issues_in_one_run(tmp_path, capsys):
+    payload = _filled()
+    payload["layers"]["sin_core"]["foundry_layer"] = None
+    payload["drc"]["electrical"]["heater"]["foundry_width_rule"] = None
+    payload["lvs"]["foundry_rule_id"] = ""
+    path = _write(tmp_path / "broken.yaml", payload)
+    assert main(["foundry-mapping", str(path)]) == 1
+    error = capsys.readouterr().err
+    assert "3 issue(s)" in error
+    assert "layers.sin_core.foundry_layer" in error
+    assert "drc.electrical.heater.foundry_width_rule" in error
+    assert "lvs.foundry_rule_id" in error
