@@ -154,6 +154,9 @@ extrusion specs, port specs, p-cell APIs, models and DRC deck layout. Do not cop
 layer numbers or rule values into the foundry mapping. Our mapping fields stay `TBD`
 until the actual foundry PDK, DRM and DRC/LVS deck arrive.
 
+See the [custom TFLN-on-SiN PhotonForge technology plan](custom-tfln-sin-photonforge-plan.md)
+for the reuse table, foundry inputs and work sequence.
+
 ## 7. Replacement and sign-off sequence
 
 Do this after the mapping table is complete; do not touch the current layout first.
