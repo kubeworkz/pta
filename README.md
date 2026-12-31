@@ -334,6 +334,16 @@ overridden with `--set`. Key knobs: `N`, `wavelengths_um`, `mod_length_mm` (mm; 
 `drc_freeform_um`). DAC resolution is not among them: there is no `dac_bits` field to set, and
 §2.1.1 of `docs/compact-model.md` leaves it TBD for the host.
 
+`target_mode` selects the core target matrices. The default is `shared_hadamard`, and
+`configs/pta.yaml` uses it. In this mode every comb line uses the same real orthogonal
+matrix: `0.5 * H4` for `N = 4`, a normalized Sylvester Hadamard matrix for other
+power-of-two `N`, and a normalized real Hartley matrix for other `N`. To use the legacy
+random targets, where each comb line gets a different matrix from the configuration seed,
+set `target_mode: random` in `configs/pta.yaml` or pass `--set target_mode=random` on the
+command line. G6 and `--core` ingest reject a core whose weights do not match the selected
+mode. Use `--set target_mode=random` to ingest an old random-weight core, or re-export the
+core for `shared_hadamard`.
+
 `configs/process.yaml` holds the process card the variation margin reads: four effective-index
 sensitivities (per µm of geometry, per K) and the six 1σ tolerances plus the trimmer's
 efficiency sigma. They are order-of-magnitude placeholders, not EM or fab data, which is why
