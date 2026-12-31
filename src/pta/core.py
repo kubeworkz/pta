@@ -222,10 +222,13 @@ def build_core(
 
     Args:
         cfg: hardware configuration.
-        weights: ``(K, N, N)`` target matrices; generated from the config seed if omitted.
+        weights: ``(K, N, N)`` target matrices; generated from ``cfg.target_mode``
+            if omitted (shared balanced Hadamard by default, or seed-random).
         density: freeform density map; the surrogate fill is generated if omitted.
         phase_error_rad: peak per-element phase error, standing in for the residual
-            mismatch of a fabricated freeform core.
+            mismatch of a fabricated freeform core. Its seed depends only on
+            ``cfg.seed`` and the weights shape, so G6's surrogate uses the same
+            per-entry phase errors as the optimization target.
         backend: label recorded in the artifact metadata.
     """
     from .weights import target_matrices

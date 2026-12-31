@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import resource
 import sys
@@ -131,7 +132,12 @@ def build(task: str, resolution: float, checkpoint: Path, beta: float, monitor_w
     if density is None:
         density = np.load(checkpoint)["density"]
     projected = e1.project(e1.conic_filter(density, e1.FILTER_RADIUS / e1.PIXEL), beta=beta)
-    weights = e1.resample(projected, resolution)
+    if os.environ.get("PTA_BINARY_FORWARD") == "1":
+        weights = e1.resample_built_mask(projected, resolution)
+    elif os.environ.get("PTA_AREA_RESAMPLE") == "1":
+        weights = e1.resample_area(projected, resolution)
+    else:
+        weights = e1.resample(projected, resolution)
     sim, _plain = e1.build_simulation(line, index, weights, resolution, False, monitor_width)
     # build_simulation already registered the two plain port monitors; the differentiable
     # EigenmodeCoefficient below registers its own on the same planes, so drop the duplicates

@@ -39,6 +39,7 @@ from . import (
 )
 from .config import AcceleratorConfig
 from .variation import Process
+from .weights import weights_match_target
 
 
 class CoreIngestError(ValueError):
@@ -55,6 +56,10 @@ class CoreDesignRegionError(CoreIngestError):
 
 class CoreCombError(CoreIngestError):
     """An ingested core has a different comb-line count than this config."""
+
+
+class CoreTargetError(CoreIngestError):
+    """An ingested core has weights that do not match this config's targets."""
 
 
 @dataclass
@@ -277,6 +282,14 @@ def ingest_core(
             "Re-export the core for these wavelengths, or pass "
             "--set wavelengths_um=[...] to match the core."
         )
+    if core_path is not None:
+        if not weights_match_target(core.weights, cfg):
+            raise CoreTargetError(
+                f"ingested core {core_path} holds target weights that do not match "
+                f"this configuration's target matrices (target_mode={cfg.target_mode!r}); "
+                "re-export the core for these targets, or use --set target_mode=random "
+                "to build the old seed-driven target."
+            )
     return core
 
 
@@ -321,7 +334,10 @@ def run_pipeline(
     inputs = default_inputs(cfg) if inputs is None else np.asarray(inputs, dtype=float)
 
     # -- 2. standalone core GDS + DRC --------------------------------------
-    core_component, core_landings = blocks.freeform_core(cfg, core, polygons_um, freqs_hz)
+    core_repair: dict[str, Any] = {}
+    core_component, core_landings = blocks.freeform_core(
+        cfg, core, polygons_um, freqs_hz, repair_report=core_repair
+    )
     artifacts["core_gds"] = layout.export_gds(core_component, cfg.path("core_gds"))
     drc_core = (
         drc.check_gds(
@@ -360,6 +376,8 @@ def run_pipeline(
     drc_core["port_pads"] = port_pads
     drc_core["stub_landing_limit_um"] = landing_limit
     drc_core["warnings"] = list(layout_result.warnings)
+    if core_repair.get("disks_added") or core_repair.get("residuals_trimmed"):
+        drc_core["mask_repair"] = dict(core_repair)
 
     layout_payload = layout_result.manifest()
     layout_payload["drc"] = drc_chip

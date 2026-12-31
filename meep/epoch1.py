@@ -194,6 +194,88 @@ def resample(projected: np.ndarray, resolution: float) -> np.ndarray:
     return np.repeat(out[:, :, None], nz, axis=2)
 
 
+def _overlap_1d(n_dense: int, n_coarse: int, extent: float) -> np.ndarray:
+    """Area overlap of dense mask pixels with the solve-grid cells.
+
+    `polygons._contours_to_um` maps dense pixel i to [i - 0.5, i + 0.5] * dx, so the
+    dense cells are shifted by half a dense pixel. The solve-grid cells cover the
+    symmetric design box uniformly.
+    """
+    dx = extent / n_dense
+    dense_edges = -extent / 2.0 + (np.arange(n_dense + 1) - 0.5) * dx
+    coarse_edges = np.linspace(-extent / 2.0, extent / 2.0, n_coarse + 1)
+    matrix = np.zeros((n_coarse, n_dense))
+    for i in range(n_coarse):
+        lo, hi = coarse_edges[i], coarse_edges[i + 1]
+        overlap = np.maximum(
+            0.0,
+            np.minimum(dense_edges[1:], hi) - np.maximum(dense_edges[:-1], lo),
+        )
+        matrix[i] = overlap / (hi - lo)
+    return matrix
+
+
+def resample_area(projected: np.ndarray, resolution: float) -> np.ndarray:
+    """Area-average a dense map onto the simulation grid, tiled through the slab.
+
+    This matches the area-fraction weights of the built binary mask on the solve grid,
+    unlike the point-interpolation ``resample`` path.
+    """
+    nx, ny, nz = grid_shape(resolution)
+    rows, cols = projected.shape
+    wx = _overlap_1d(rows, nx, DESIGN_LX)
+    wy = _overlap_1d(cols, ny, DESIGN_LY)
+    out = wx @ projected @ wy.T
+    return np.repeat(out[:, :, None], nz, axis=2)
+
+
+def cleaned_mask(density: np.ndarray) -> np.ndarray:
+    """Apply the same Gaussian/opening/closing filter as `pta.polygons.clean_density`."""
+    from scipy.ndimage import binary_closing, binary_opening, gaussian_filter
+
+    pad = 4
+    padded = np.pad(np.asarray(density, dtype=float), pad, mode="constant", constant_values=0.0)
+    smoothed = gaussian_filter(padded, sigma=1.2, mode="constant")
+    mask = smoothed >= 0.5
+    radius_px = max(1, int(np.ceil(0.5 * 0.14 / PIXEL)))
+    y, x = np.ogrid[-radius_px:radius_px + 1, -radius_px:radius_px + 1]
+    disk = (x * x + y * y) <= radius_px * radius_px
+    mask = binary_opening(mask, structure=disk)
+    mask = binary_closing(mask, structure=disk)
+    return mask[pad:-pad, pad:-pad]
+
+
+def repaired_mask(projected: np.ndarray) -> np.ndarray:
+    """Cleaned binary mask with an optional dense GDS repair delta applied."""
+    import os
+
+    mask = cleaned_mask(projected)
+    path = os.environ.get("PTA_REPAIR_DELTA")
+    if path:
+        with np.load(path) as delta:
+            mask = (mask | np.asarray(delta["add"], dtype=bool)) & ~np.asarray(
+                delta["remove"], dtype=bool
+            )
+    return mask
+
+
+def resample_built_mask(projected: np.ndarray, resolution: float) -> np.ndarray:
+    """Area-average the cleaned/repaired binary mask onto the solve grid."""
+    import os
+
+    if os.environ.get("PTA_REPAIRED_MASK") == "1":
+        from repaired_geometry import repaired_weights
+
+        return repaired_weights(projected, resolution)
+    out = resample_area(repaired_mask(projected).astype(float), resolution)
+    path = os.environ.get("PTA_WEIGHT_BIAS")
+    if path:
+        with np.load(path) as bias_data:
+            bias = np.asarray(bias_data["bias"], dtype=float)
+        out = np.clip(out + bias[:, :, None], 0.0, 1.0)
+    return out
+
+
 def build_simulation(
     line: int,
     input_index: int,

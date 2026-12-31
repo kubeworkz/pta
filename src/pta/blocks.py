@@ -17,7 +17,7 @@ import gdstk
 import numpy as np
 import photonforge as pf
 
-from . import pdk, smodels
+from . import drc, pdk, polygons as polygon_tools, smodels
 from .config import AcceleratorConfig
 
 # PhotonForge samples a curve adaptively. The default leaves vertices ~5 um apart on a
@@ -275,6 +275,7 @@ def freeform_core(
     core,
     polygons: list[list[tuple[float, float]]],
     freqs_hz: np.ndarray,
+    repair_report: dict | None = None,
 ) -> tuple[pf.Component, dict[str, float]]:
     """Inverse-designed SiN scatterer with access waveguides and the bonded TFLN slab.
 
@@ -310,16 +311,27 @@ def freeform_core(
 
     stubs = [stub for stub, _, _, _ in placed]
     trimmed = _trim_near_stubs(cfg, islands, stubs)
-    for island in trimmed:
-        comp.add(layer, pf.Polygon(island.points))
+    material = drc.merge(list(trimmed) + list(stubs))
+    repaired, report = polygon_tools.repair_freeform_material(cfg, material)
+    if repair_report is not None:
+        repair_report.clear()
+        repair_report.update(report)
+    edited = bool(report["disks_added"] or report["residuals_trimmed"])
+    if edited:
+        for piece in repaired:
+            comp.add(layer, pf.Polygon(piece.points))
+    else:
+        for island in trimmed:
+            comp.add(layer, pf.Polygon(island.points))
+        for stub, y, sign, port_name in placed:
+            (x0, _), (x1, _) = stub.bounding_box()
+            comp.add(
+                layer,
+                pf.Rectangle(
+                    center=(0.5 * (x0 + x1), y), size=(x1 - x0, cfg.wg_width)
+                ),
+            )
     for stub, y, sign, port_name in placed:
-        (x0, _), (x1, _) = stub.bounding_box()
-        comp.add(
-            layer,
-            pf.Rectangle(
-                center=(0.5 * (x0 + x1), y), size=(x1 - x0, cfg.wg_width)
-            ),
-        )
         angle = 0.0 if sign < 0 else 180.0
         comp.add_port(
             pdk.port(cfg, (sign * (cfg.design_lx / 2 + cfg.stub_len), y), angle),

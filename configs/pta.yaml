@@ -6,6 +6,7 @@ N: 4                        # N x N freeform tensor core
 wavelengths_um: [1.545, 1.550, 1.555]   # K = 3 ITU grid comb lines
 alpha_scale: 0.45           # passive per-element field amplitude of the optimized core
 seed: 7
+target_mode: shared_hadamard   # one shared balanced Hadamard target for all comb lines
 
 # --- Hybrid TFLN-on-SiN stack (um) ------------------------------------------
 fiber_pitch: 127.0          # MZM stack and fiber-array pitch

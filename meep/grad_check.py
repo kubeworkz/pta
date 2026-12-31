@@ -100,6 +100,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -198,10 +199,25 @@ def resample_transpose(g: np.ndarray, projected_shape: tuple[int, int]) -> np.nd
     return out_t.T
 
 
+def resample_area_transpose(g: np.ndarray, projected_shape: tuple[int, int]) -> np.ndarray:
+    """Adjoint of `epoch1.resample_area`: area-average weights gradient -> dense map."""
+    rows, cols = projected_shape
+    nx, ny, nz = g.shape
+    planar = g.sum(axis=2)
+    wx = e1._overlap_1d(rows, nx, e1.DESIGN_LX)
+    wy = e1._overlap_1d(cols, ny, e1.DESIGN_LY)
+    return wx.T @ planar @ wy
+
+
 def chain_gradient(g_weights: np.ndarray, density: np.ndarray, beta: float) -> np.ndarray:
     """Pull a weights gradient back to the density through resample^T, proj' and filter^T."""
     u = e1.conic_filter(density, RADIUS_PX)
-    g_projected = resample_transpose(g_weights, u.shape)
+    if os.environ.get("PTA_AREA_RESAMPLE") == "1":
+        g_projected = resample_area_transpose(g_weights, u.shape)
+    else:
+        g_projected = resample_transpose(g_weights, u.shape)
+    if os.environ.get("PTA_NO_PROJ_WEIGHT") == "1":
+        return conic_filter_transpose(g_projected)
     return conic_filter_transpose(project_derivative(u, beta) * g_projected)
 
 

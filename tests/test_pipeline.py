@@ -12,7 +12,7 @@ from pta import io, layout
 from pta.cli import main
 from pta.config import load_config
 from pta.core import build_core
-from pta.pipeline import run_pipeline
+from pta.pipeline import CoreTargetError, ingest_core, run_pipeline
 
 
 def test_chip_ports_and_blocks(pipeline_result, small_cfg):
@@ -706,6 +706,41 @@ def test_cli_metrics_reports_core_from_a_different_comb(tmp_path, cfg, capsys):
     assert "--set wavelengths_um=" in captured.err
     assert "Traceback" not in captured.err
     assert captured.out == ""
+
+
+def test_ingest_core_rejects_old_random_weights_under_shared_hadamard(tmp_path, cfg):
+    """A core saved for the old random target must not pass the shared-Hadamard guard."""
+    assert cfg.target_mode == "shared_hadamard"
+    old_cfg = cfg.with_overrides(target_mode="random")
+    core = build_core(old_cfg, backend="tidy3d")
+    path = core.save(tmp_path / "old_random_core.npz")
+
+    with pytest.raises(CoreTargetError, match="target_mode='shared_hadamard'"):
+        ingest_core(cfg, path)
+
+    # The same file still ingests under the random mode it was built for.
+    loaded = ingest_core(old_cfg, path)
+    np.testing.assert_array_equal(loaded.weights, core.weights)
+
+
+def test_cli_reports_core_with_old_random_weights(tmp_path, cfg, capsys):
+    """``pta all --core`` must name the target mismatch and write no core artifact."""
+    assert cfg.target_mode == "shared_hadamard"
+    path = build_core(
+        cfg.with_overrides(target_mode="random"), backend="tidy3d"
+    ).save(tmp_path / "old_random_core.npz")
+
+    exit_code = main(["all", "--core", str(path), "--out", str(tmp_path / "artifacts")])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.err.startswith("pta: error:")
+    assert str(path) in captured.err
+    assert "target weights that do not match" in captured.err
+    assert "target_mode='shared_hadamard'" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert not (tmp_path / "artifacts" / "core_smatrix.npz").exists()
 
 
 def test_core_saved_without_a_design_region_still_ingests(tmp_path, cfg):

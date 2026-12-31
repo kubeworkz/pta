@@ -19,6 +19,7 @@ import numpy as np
 from .config import AcceleratorConfig
 from .core import CoreModel, build_core
 from .verify import gate_read_from_transmission
+from .weights import target_matrices, weights_match_target
 
 MVM_LIMIT = 0.02
 PHASE_LIMIT_RAD = 0.060
@@ -122,8 +123,14 @@ def check_g6(
 ) -> dict[str, Any]:
     """Score ``core`` against gate G6 and return the report dictionary."""
     _validate(core, cfg, "core")
+    if not weights_match_target(core.weights, cfg):
+        raise G6Error(
+            "core weights do not match the configuration target matrices "
+            f"(target_mode={cfg.target_mode!r}); re-export the core for the golden target"
+        )
+    expected_weights = target_matrices(cfg)
     if surrogate is None:
-        surrogate = build_core(cfg, weights=core.weights)
+        surrogate = build_core(cfg, weights=expected_weights)
     else:
         _validate(surrogate, cfg, "surrogate")
     if inputs is None:

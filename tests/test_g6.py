@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from pta import g6
 from pta.cli import main
@@ -37,6 +38,28 @@ def test_g6_rejects_an_analytic_core_even_when_it_matches_itself(cfg):
     assert report["passes"] is False
 
 
+def test_g6_rejects_a_core_with_old_random_weights(cfg):
+    assert cfg.target_mode == "shared_hadamard"
+    old_core = build_core(cfg.with_overrides(target_mode="random"), backend="tidy3d")
+    with pytest.raises(g6.G6Error, match="do not match the configuration target matrices"):
+        g6.check_g6(old_core, cfg)
+
+
+def test_g6_cli_rejects_a_core_with_old_random_weights(cfg, tmp_path, capsys):
+    assert cfg.target_mode == "shared_hadamard"
+    path = build_core(
+        cfg.with_overrides(target_mode="random"), backend="tidy3d"
+    ).save(tmp_path / "old_random_core.npz")
+    exit_code = main(["g6", "--core", str(path)])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err.startswith("pta: error:")
+    assert "core weights do not match the configuration target matrices" in captured.err
+    assert "target_mode='shared_hadamard'" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+
+
 def test_g6_accepts_an_em_core_matching_the_surrogate(cfg):
     report = g6.check_g6(_em_core(cfg, build_core(cfg).transmission()), cfg)
     assert report["em_extracted"] is True
@@ -61,8 +84,14 @@ def test_g6_fits_one_common_complex_scale_per_comb_line(cfg):
 
 def test_g6_uses_the_two_percent_limit_not_ten_percent(cfg):
     transmission = build_core(cfg).transmission().copy()
-    transmission[:, 0, 1] *= 1.02
-    transmission[:, 1, 0] *= 1.02
+    # On the shared Hadamard target, a two-entry change is only 1.77 % MVM error.
+    # Use a balanced 2 % pattern: each entry stays inside the 0.2 dB kernel limit,
+    # while the MVM error lands between the 2 % G6 limit and 10 %.
+    checker = np.array(
+        [[1, -1, 1, -1], [-1, 1, -1, 1], [1, -1, 1, -1], [-1, 1, -1, 1]],
+        dtype=float,
+    )
+    transmission *= (1.0 + 0.02 * checker)[None, :, :]
     report = g6.check_g6(_em_core(cfg, transmission), cfg)
     assert g6.MVM_LIMIT < report["mvm_worst_relative_error"] < 0.10
     assert report["mvm_passes"] is False

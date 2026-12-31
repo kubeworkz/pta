@@ -1,9 +1,12 @@
 """Signed weight matrices for the tensor core.
 
-Two sources of targets are supported:
+Target sources:
 
-* :func:`target_matrices` - deterministic synthetic matrices used for the golden build and
-  for regression tests.
+* :func:`target_matrices` - the golden build uses the same real orthogonal matrix on
+  every comb line when ``cfg.target_mode == "shared_hadamard"`` (Sylvester H4/2 for
+  N=4, following the 2x2 Hadamard precedent). ``target_mode == "random"`` keeps the
+  old seed-driven independent matrices.
+* :func:`shared_target_matrix` - one column-balanced real orthogonal matrix for N.
 * :func:`tile_weights` - a real trained layer, quantized and split into ``K`` ``N x N``
   hardware tiles, each spectrally normalized so the passive core can realize it
   (``||W_tile||_2 <= 1``). The per-tile scale is applied digitally after the ADC.
@@ -20,12 +23,50 @@ def spectral_norm(matrix: np.ndarray) -> float:
     return float(np.linalg.norm(matrix, ord=2))
 
 
+def shared_target_matrix(n: int) -> np.ndarray:
+    """Return one column-balanced real orthogonal target matrix for all lines.
+
+    For power-of-two N this is a normalized Sylvester Hadamard matrix: N=4 gives
+    exactly ``0.5 * [[1,1,1,1],[1,-1,1,-1],[1,1,-1,-1],[1,-1,-1,1]]``, with every
+    column norm 1 and every target entry amplitude 0.5 before alpha/loss scaling.
+    Other N use the normalized real Hartley orthogonal matrix, which also has equal
+    column norms and unit spectral norm.
+    """
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise ValueError("target matrix size must be a positive integer")
+    if n & (n - 1) == 0:
+        matrix = np.array([[1.0]], dtype=float)
+        while matrix.shape[0] < n:
+            matrix = np.block([[matrix, matrix], [matrix, -matrix]])
+        return matrix / np.sqrt(n)
+    index = np.arange(n, dtype=float)
+    angle = 2.0 * np.pi * index[:, None] * index[None, :] / n
+    return (np.cos(angle) + np.sin(angle)) / np.sqrt(n)
+
+
 def target_matrices(cfg: AcceleratorConfig) -> np.ndarray:
     """Return ``K`` signed target matrices of shape ``(K, N, N)`` with unit spectral norm."""
+    if cfg.target_mode == "shared_hadamard":
+        base = shared_target_matrix(cfg.N)
+        return np.broadcast_to(base, (cfg.K, cfg.N, cfg.N)).copy()
+    if cfg.target_mode != "random":
+        raise ValueError(f"unknown target_mode {cfg.target_mode!r}")
     rng = np.random.default_rng(cfg.seed)
     matrices = rng.uniform(-1.0, 1.0, size=(cfg.K, cfg.N, cfg.N))
     norms = np.linalg.norm(matrices, ord=2, axis=(1, 2), keepdims=True)
     return matrices / norms
+
+
+def weights_match_target(weights: np.ndarray, cfg: AcceleratorConfig,
+                         atol: float = 1e-12) -> bool:
+    """True when ``weights`` equals the target matrices selected by ``cfg``."""
+    weights = np.asarray(weights, dtype=float)
+    try:
+        expected = target_matrices(cfg)
+    except ValueError:
+        return False
+    return (weights.shape == expected.shape
+            and bool(np.allclose(weights, expected, rtol=0.0, atol=atol)))
 
 
 def quantize(matrix: np.ndarray, bits: int = 8) -> tuple[np.ndarray, float]:

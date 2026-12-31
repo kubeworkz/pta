@@ -19,6 +19,7 @@ import gdstk
 import numpy as np
 from scipy.ndimage import binary_closing, binary_opening, gaussian_filter
 
+from . import drc as drc_module
 from .config import AcceleratorConfig
 
 PRECISION = 1e-3  # 1 nm GDS grid
@@ -135,3 +136,140 @@ def density_to_polygons(
 
 def polygon_area(boundaries: list[list[tuple[float, float]]]) -> float:
     return _area(_to_gdstk(boundaries))
+
+
+def _repair_disk(cx: float, cy: float, radius: float, vertices: int = 64) -> gdstk.Polygon:
+    angles = np.linspace(0.0, 2.0 * np.pi, vertices, endpoint=False)
+    points = np.column_stack((cx + radius * np.cos(angles), cy + radius * np.sin(angles)))
+    return gdstk.Polygon(points)
+
+
+def _freeform_defects(cfg: AcceleratorConfig, material: list[gdstk.Polygon]):
+    radius_width = 0.5 * cfg.drc_freeform_um - drc_module.RESOLUTION
+    _, vanished, pinched = drc_module._erode_report(material, radius_width)
+    bridges = []
+    if len(material) > 1:
+        _, bridges = drc_module._dilate_report(material, radius_width)
+    opening = drc_module.opening_report(material, 0.5 * cfg.drc_freeform_um)
+    counts = {
+        "width": len(vanished) + len(pinched),
+        "gap": len(bridges),
+        "opening": int(opening["count"]),
+    }
+    counts["passes"] = counts["width"] == 0 and counts["gap"] == 0 and counts["opening"] == 0
+    return counts, vanished, pinched, bridges, opening
+
+
+def _opening_residuals(
+    material: list[gdstk.Polygon], defects: list[dict], radius: float
+) -> list[gdstk.Polygon]:
+    opened = drc_module.merge(drc_module._offset(drc_module._offset(material, -radius), radius))
+    residual = gdstk.boolean(material, opened, "not", precision=drc_module.GRID) or []
+    targets: list[gdstk.Polygon] = []
+    for item in defects:
+        box = item["bbox_um"]
+        for polygon in residual:
+            bounds = polygon.bounding_box()
+            found = [bounds[0][0], bounds[0][1], bounds[1][0], bounds[1][1]]
+            if np.allclose(found, box, atol=2e-4):
+                targets.append(polygon)
+                break
+    return targets
+
+
+def repair_freeform_material(
+    cfg: AcceleratorConfig,
+    material: list[gdstk.Polygon],
+    max_rounds: int = 10,
+) -> tuple[list[gdstk.Polygon], dict]:
+    """Repair local freeform DRC defects with the smallest geometric edit.
+
+    Width necks and narrow gaps get a small disk at each defect center; opening slivers
+    are trimmed by subtracting only the flagged opening residual.  The loop sees the
+    repair through the same morphological predicates as the core DRC check, so a core
+    that needs no repair is returned unchanged.  The S-matrix is not involved here: only
+    the mask geometry is edited, and the report records the counts and changed area.
+    """
+    merged = drc_module.merge([gdstk.Polygon(p.points) for p in material]) if material else []
+    report: dict = {
+        "initial": {"width": 0, "gap": 0, "opening": 0, "passes": True},
+        "final": {"width": 0, "gap": 0, "opening": 0, "passes": True},
+        "rounds": 0,
+        "disks_added": 0,
+        "residuals_trimmed": 0,
+        "changed_area_um2": 0.0,
+        "area_change_um2": 0.0,
+        "changed_fraction": 0.0,
+    }
+    if not merged:
+        return [], report
+
+    base = [gdstk.Polygon(p.points) for p in merged]
+    base_area = sum(polygon.area() for polygon in base)
+    initial, _, _, _, _ = _freeform_defects(cfg, merged)
+    report["initial"] = dict(initial)
+    if initial["passes"]:
+        report["final"] = dict(initial)
+        return base, report
+
+    radius_open = 0.5 * cfg.drc_freeform_um
+    radius_add = radius_open + 0.006
+    working = merged
+    for round_index in range(max_rounds):
+        stats, _, pinched, bridges, opened = _freeform_defects(cfg, working)
+        if stats["passes"]:
+            report["rounds"] = round_index
+            break
+        centers = []
+        for item in pinched + bridges:
+            box = item["bbox_um"]
+            centers.append((0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3])))
+        if centers:
+            working = drc_module.merge(
+                list(working) + [_repair_disk(x, y, radius_add) for x, y in centers]
+            )
+            report["disks_added"] += len(centers)
+            stats, _, pinched, bridges, opened = _freeform_defects(cfg, working)
+            if stats["passes"]:
+                report["rounds"] = round_index + 1
+                break
+        if opened["defects"]:
+            targets = _opening_residuals(working, opened["defects"], radius_open)
+            if targets:
+                buffered = gdstk.offset(
+                    targets, 0.004, join="round", tolerance=1e-4,
+                    precision=drc_module.GRID, use_union=True,
+                ) or []
+                working = gdstk.boolean(
+                    working, buffered, "not", precision=drc_module.GRID
+                ) or []
+                working = [p for p in working if p.area() > 1e-8]
+                report["residuals_trimmed"] += len(targets)
+                stats, _, pinched, bridges, opened = _freeform_defects(cfg, working)
+            if opened["defects"] and not stats["passes"]:
+                add_centers = []
+                for item in opened["defects"]:
+                    box = item["bbox_um"]
+                    add_centers.append((0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3])))
+                if add_centers:
+                    working = drc_module.merge(
+                        list(working) + [_repair_disk(x, y, radius_add) for x, y in add_centers]
+                    )
+                    report["disks_added"] += len(add_centers)
+        report["rounds"] = round_index + 1
+
+    final, _, _, _, _ = _freeform_defects(cfg, working)
+    report["final"] = dict(final)
+    if not final["passes"]:
+        raise RuntimeError(
+            "local core mask repair did not converge: "
+            f"width {final['width']}, gap {final['gap']}, opening {final['opening']}"
+        )
+    repaired = [gdstk.Polygon(p.points) for p in working]
+    area = sum(polygon.area() for polygon in repaired)
+    changed = gdstk.boolean(base, repaired, "xor", precision=drc_module.GRID) or []
+    changed_area = sum(polygon.area() for polygon in changed)
+    report["changed_area_um2"] = round(float(changed_area), 6)
+    report["area_change_um2"] = round(float(area - base_area), 6)
+    report["changed_fraction"] = round(float(changed_area / base_area), 8) if base_area else 0.0
+    return repaired, report

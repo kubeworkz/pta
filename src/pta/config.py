@@ -87,6 +87,10 @@ class AcceleratorConfig:
     wavelengths_um: tuple[float, ...] = (1.545, 1.550, 1.555)
     alpha_scale: float = 0.45
     seed: int = 7
+    #: Target matrix family. ``shared_hadamard`` gives one shared real orthogonal
+    #: matrix with balanced columns for every comb line (Sylvester H4/2 for N=4,
+    #: matching the 2x2 precedent); ``random`` keeps the old seed-driven matrices.
+    target_mode: str = "shared_hadamard"
 
     # Hybrid TFLN-on-SiN stack (um)
     fiber_pitch: float = 127.0
@@ -297,6 +301,8 @@ class AcceleratorConfig:
             raise ValueError("N must be >= 1")
         if self.K < 1:
             raise ValueError("at least one comb wavelength is required")
+        if self.target_mode not in ("shared_hadamard", "random"):
+            raise ValueError("target_mode must be 'shared_hadamard' or 'random'")
         if self.drc_min_width > self.wg_width + 1e-9:
             raise ValueError("drc_min_width must not exceed the waveguide width")
         if self.port_pad_depth_um < 0.0 or self.port_pad_margin_um < 0.0:
