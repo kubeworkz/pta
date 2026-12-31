@@ -7,6 +7,9 @@ This checklist does not edit the layout, regenerate GDS, or start EM solves. Com
 the mapping first, then update the config/code cards and re-run the layout checks in a
 separate change.
 
+Use the [foundry question list](photonforge-foundry-questions.md) to ask for the missing
+inputs.
+
 ## 1. PDK inputs to collect
 
 Record these before filling any mapping cell:
