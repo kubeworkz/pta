@@ -318,8 +318,27 @@ def freeform_core(
         repair_report.update(report)
     edited = bool(report["disks_added"] or report["residuals_trimmed"])
     if edited:
-        for piece in repaired:
+        # The repair can trim a port mouth or split its boundary edge. Draw the design
+        # interior from the repaired polygons and add clean external access leads on
+        # top; the leads lie outside the design box, so the solved mask weights do not
+        # change and PhotonForge sees a single 0.8 um edge at every port.
+        half_lx = 0.5 * cfg.design_lx
+        design_box = gdstk.rectangle(
+            (-half_lx, -0.5 * cfg.design_ly), (half_lx, 0.5 * cfg.design_ly)
+        )
+        inside = gdstk.boolean(repaired, [design_box], "and", precision=drc.GRID) or []
+        for piece in inside:
             comp.add(layer, pf.Polygon(piece.points))
+        for _stub, y, sign, _port_name in placed:
+            x0 = sign * half_lx
+            x1 = sign * (half_lx + cfg.stub_len)
+            comp.add(
+                layer,
+                pf.Rectangle(
+                    center=(0.5 * (x0 + x1), y),
+                    size=(abs(x1 - x0), cfg.wg_width),
+                ),
+            )
     else:
         for island in trimmed:
             comp.add(layer, pf.Polygon(island.points))

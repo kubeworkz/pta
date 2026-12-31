@@ -5,6 +5,7 @@ from pathlib import Path
 
 import gdstk
 import numpy as np
+import photonforge as pf
 import pytest
 from shapely.geometry import Polygon as SP
 from shapely.geometry import box
@@ -50,8 +51,10 @@ def _built_gds_weights(path: Path, cfg, resolution: float) -> np.ndarray:
     return out
 
 
-@pytest.mark.skipif(not STEP100_CORE.exists(), reason="step-100 Meep core artifact is missing")
-def test_dynamic_repaired_weights_match_built_gds(cfg, tmp_path):
+@pytest.fixture(scope="module")
+def built_core(cfg, tmp_path_factory):
+    if not STEP100_CORE.exists():
+        pytest.skip("step-100 Meep core artifact is missing")
     pdk.install(cfg)
     core = CoreModel.from_npz(STEP100_CORE)
     projected = core.density
@@ -61,8 +64,52 @@ def test_dynamic_repaired_weights_match_built_gds(cfg, tmp_path):
     component, _landings = blocks.freeform_core(
         cfg, core, polygons_um, cfg.freqs_hz
     )
-    path = layout.export_gds(component, tmp_path / "core.gds")
+    path = layout.export_gds(
+        component, tmp_path_factory.mktemp("core_gds") / "core.gds"
+    )
     exact = _built_gds_weights(path, cfg, 4.0)
     dynamic = repaired_geometry.repaired_weights(projected, 4.0)[:, :, 0]
+    return cfg, path, exact, dynamic
+
+
+def test_dynamic_repaired_weights_match_built_gds(built_core):
+    _cfg, _path, exact, dynamic = built_core
+    assert dynamic.shape == exact.shape == (72, 80)
+    np.testing.assert_allclose(dynamic, exact, rtol=0.0, atol=1e-9)
+
+
+def test_built_core_gds_ports_and_repaired_weights(built_core):
+    cfg, path, exact, dynamic = built_core
+    components = pf.load_layout(str(path))
+    top = pf.find_top_level(*components.values())[0]
+    ports = top.detect_ports([pdk.PORT_SPEC])
+    (x0, y0), (x1, y1) = top.bounds(
+        include_ports=False, layers=[cfg.layer("sin_core")]
+    )
+    tol = 1e-3
+    boundary = []
+    for port in ports:
+        center = port.center
+        if isinstance(center, complex):
+            x, y = center.real, center.imag
+        else:
+            x, y = float(center[0]), float(center[1])
+        if (
+            abs(x - x0) <= tol
+            or abs(x - x1) <= tol
+            or abs(y - y0) <= tol
+            or abs(y - y1) <= tol
+        ):
+            boundary.append((x, y, float(port.input_direction)))
+
+    assert len(boundary) == 8
+    expected = []
+    for y in (-6.0, -2.0, 2.0, 6.0):
+        expected.append((x0, y, 0.0))
+        expected.append((x1, y, 180.0))
+    assert {
+        (round(x, 4), round(y, 4), round(direction, 4))
+        for x, y, direction in boundary
+    } == {(round(x, 4), round(y, 4), direction) for x, y, direction in expected}
     assert dynamic.shape == exact.shape == (72, 80)
     np.testing.assert_allclose(dynamic, exact, rtol=0.0, atol=1e-9)
