@@ -1,0 +1,269 @@
+# Blank PhotonForge foundry PDK mapping template.
+#
+# Derived from docs/photonforge-pdk-mapping-checklist.md. Fill the null fields from the
+# foundry PDK, layer map, DRM and DRC/LVS decks. Do not use this template as a build card
+# until every required field is filled and the sign-off flags are true.
+
+version: 1
+name: PTA foundry PDK mapping template
+status: template
+source: blank template from docs/photonforge-pdk-mapping-checklist.md
+
+metadata:
+  foundry: null
+  process_name: null
+  pdk_package: null
+  pdk_version: null
+  drm_revision: null
+  drm_date: null
+  foundry_layer_map_file: null
+  drc_deck_file: null
+  drc_deck_version: null
+  lvs_deck_file: null
+  lvs_deck_version: null
+  photonforge_technology: null
+  photonforge_technology_version: null
+  k_layout_version: null
+
+port_spec:
+  # Current local SiN strip specification.
+  name: SiN
+  current_width_um: 0.800
+  current_detection_width_um: 2.800
+  current_polarization: TE
+  # Fill from the foundry PDK port specification.
+  foundry_port_spec: null
+  foundry_width_um: null
+  foundry_thickness_um: null
+  foundry_polarization: null
+  verified: false
+
+layers:
+  sin_core:
+    current_gds: [1, 0]
+    purpose: Etched SiN core, routing waveguides, tapers and pads
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null          # keep, rename, replace or remove
+    verified: false
+  tfln_slab:
+    current_gds: [2, 0]
+    purpose: Bonded X-cut TFLN slab over modulator arms
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+  heater:
+    current_gds: [10, 0]
+    purpose: TiN thermo-optic heater, leads and bond pads
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+  rf_metal:
+    current_gds: [12, 0]
+    purpose: Au travelling-wave electrode, leads and GSG pads
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+  photodiode:
+    current_gds: [22, 0]
+    purpose: On-die photodiode absorber at hybrid outputs (placeholder device)
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+  oxide_open:
+    current_gds: [70, 0]
+    purpose: Passivation opening over a bond pad
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+  exclude:
+    current_gds: [99, 0]
+    purpose: Device marker / DRC exclusion around the freeform core
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+  align_mark:
+    current_gds: [20, 0]
+    purpose: Alignment marks in the test-structure block only
+    foundry_layer: null
+    foundry_datatype: null
+    foundry_name: null
+    action: null
+    verified: false
+
+reserved:
+  - current_gds: [0, 0]
+    purpose: Reticle frame, scribe lane and shuttle alignment marks
+    must_remain_empty: true
+    foundry_layer: null
+    foundry_datatype: null
+    verified: false
+
+auxiliary_layers:
+  die_frame:
+    current_layers:
+      seal: [15, 0]
+      outline: [16, 0]
+      fill: [17, 0]
+    use: Local die frame, seal ring and dummy fill
+    foundry_replacement: null
+    verified: false
+  test_structures:
+    current_layers:
+      core: [1, 0]
+      mark: [20, 0]
+    use: Local optical monitors, cutbacks, kerfs and marks
+    foundry_replacement: null
+    verified: false
+  bench_carrier:
+    current_layers:
+      die_pad: [30, 0]
+      metal: [31, 0]
+      outline: [32, 0]
+    use: Bench probe carrier only
+    keep_separate: true
+    verified: false
+  laser_package:
+    current_layers:
+      package: [40, 0]
+      chip: [41, 0]
+      tile: [42, 0]
+      feedthrough: [43, 0]
+      fibre: [44, 0]
+      component: [45, 0]
+    use: Package assembly drawing only
+    keep_separate: true
+    verified: false
+
+drc:
+  optical:
+    freeform_width:
+      current_value_um: 0.140
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+    freeform_gap:
+      current_value_um: 0.140
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+    freeform_opening:
+      current_radius_um: 0.070
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+    waveguide_width:
+      current_value_um: 0.800
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+    waveguide_gap:
+      current_value_um: 0.250
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+    cross_reference_spacing:
+      current_joint_width_um: 0.800
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+    shorts_connectivity:
+      current_check: Positive-area overlaps and per-cell component counts
+      foundry_rule_id: null
+      foundry_check: null
+      action: null
+      verified: false
+    port_landing:
+      current_limit_um: 0.600
+      foundry_rule_id: null
+      foundry_value_um: null
+      action: null
+      verified: false
+
+  electrical:
+    heater:
+      current_gds: [10, 0]
+      current_min_width_um: 1.0
+      current_min_space_um: 1.0
+      current_min_pad_um: 30.0
+      foundry_layer: null
+      foundry_width_rule: null
+      foundry_space_rule: null
+      foundry_pad_rule: null
+      verified: false
+    rf_metal:
+      current_gds: [12, 0]
+      current_min_width_um: 4.0
+      current_min_space_um: 4.0
+      current_min_pad_um: 30.0
+      foundry_layer: null
+      foundry_width_rule: null
+      foundry_space_rule: null
+      foundry_pad_rule: null
+      verified: false
+    oxide_open:
+      current_gds: [70, 0]
+      current_min_width_um: 30.0
+      current_min_space_um: null
+      current_min_pad_um: null
+      foundry_layer: null
+      foundry_width_rule: null
+      foundry_space_rule: null
+      foundry_pad_rule: null
+      verified: false
+    pad_opening:
+      current_opening_layer: oxide_open
+      current_size_um: 40.0
+      current_tolerance_um: 1.0
+      foundry_opening_layer: null
+      foundry_size_um: null
+      foundry_tolerance_um: null
+      verified: false
+
+lvs:
+  current_metal_layers: [heater, rf_metal]
+  current_declared_nets: 80
+  foundry_metal_layers: []
+  foundry_source_netlist: null
+  foundry_via_contact_layers: []
+  foundry_rule_id: null
+  verified: false
+
+open_questions:
+  extra_metal_via_layers: null
+  recognition_or_exclusion_layer: null
+  shared_pad_opening_layer: null
+  lvs_source_netlist_format: null
+  density_dummy_fill_rules: null
+  seal_ring_die_edge_rules: null
+  alignment_mark_rules: null
+  test_structure_rules: null
+  bend_radius_notch_curvature_rules: null
+
+signoff:
+  layer_map_complete: false
+  drc_deck_complete: false
+  lvs_deck_complete: false
+  port_spec_checked: false
+  auxiliary_cards_checked: false
+  ready_for_layout_update: false
+  ready_for_em_or_tapeout: false
